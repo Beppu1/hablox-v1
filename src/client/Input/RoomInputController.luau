@@ -49,6 +49,9 @@ type ControllerState = {
 	_enabled: boolean,
 	_isDragging: boolean,
 	_lastDragPos: Vector2?,
+	_touchStartPos: Vector2?,
+	_touchLastPos: Vector2?,
+	_touchPanned: boolean,
 	_lastFurniClickId: string?,
 	_lastFurniClickAt: number,
 	_connections: { RBXScriptConnection },
@@ -56,6 +59,62 @@ type ControllerState = {
 
 local RoomInputController = {}
 RoomInputController.__index = RoomInputController
+
+local TOUCH_PAN_THRESHOLD_PX = 10
+
+local function handlePrimaryTap(self: ControllerState, sx: number, sy: number)
+	local ghost = self._renderer:getPlacementGhost()
+
+	-- Placement / Move Ghost Mode takes top priority on tap/left-click
+	if ghost ~= nil then
+		local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
+		if tx ~= nil and ty ~= nil then
+			self._callbacks.onGhostConfirm(ghost.mode, ghost.itemId, tx, ty, ghost.dir, ghost.valid)
+		else
+			self._callbacks.onGhostCancel()
+		end
+		return
+	end
+
+	-- Priority 1: Avatar click selection
+	local hitUserId = self._renderer:pickAvatarAtScreen(sx, sy)
+	if hitUserId ~= nil then
+		self._callbacks.onAvatarClicked(hitUserId)
+		return
+	end
+
+	-- Priority 2: Furni click selection (with double-click/double-tap quick toggle!)
+	local hitFurniId = self._renderer:pickFurniAtScreen(sx, sy)
+	if hitFurniId ~= nil then
+		local now = os.clock()
+		local isDouble = (self._lastFurniClickId == hitFurniId) and ((now - self._lastFurniClickAt) <= 0.42)
+		self._lastFurniClickId = hitFurniId
+		self._lastFurniClickAt = now
+		self._callbacks.onFurniClicked(hitFurniId, isDouble)
+		-- If it's a seat, bed, or rug, also walk onto it so sitting/laying feels instant like classic Habbo!
+		local inspect = self._renderer:getFurniInspectData(hitFurniId)
+		if inspect ~= nil and inspect.def ~= nil and (inspect.def.canSit or inspect.def.canLay or inspect.def.isRug) then
+			local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
+			if tx ~= nil and ty ~= nil then
+				self._callbacks.onTileClicked(tx, ty)
+			end
+		end
+		return
+	end
+
+	-- Priority 3: Tile / doorway click
+	local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
+	if tx ~= nil and ty ~= nil then
+		local doorX, doorY = self._renderer:getDoorTile()
+		if doorX == tx and doorY == ty then
+			self._callbacks.onDoorClicked(tx, ty)
+		else
+			self._callbacks.onTileClicked(tx, ty)
+		end
+	else
+		self._callbacks.onEmptyClicked()
+	end
+end
 
 function RoomInputController.new(
 	renderer: any,
@@ -69,6 +128,9 @@ function RoomInputController.new(
 		_enabled = true,
 		_isDragging = false,
 		_lastDragPos = nil,
+		_touchStartPos = nil,
+		_touchLastPos = nil,
+		_touchPanned = false,
 		_lastFurniClickId = nil,
 		_lastFurniClickAt = 0,
 		_connections = {},
@@ -97,56 +159,12 @@ function RoomInputController.new(
 
 			if input.UserInputType == Enum.UserInputType.MouseButton1 then
 				local sx, sy = toViewportScreenPos(input.Position)
-
-				-- Placement / Move Ghost Mode takes top priority on left-click
-				if ghost ~= nil then
-					local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
-					if tx ~= nil and ty ~= nil then
-						self._callbacks.onGhostConfirm(ghost.mode, ghost.itemId, tx, ty, ghost.dir, ghost.valid)
-					else
-						self._callbacks.onGhostCancel()
-					end
-					return
-				end
-
-				-- Priority 1: Avatar click selection
-				local hitUserId = self._renderer:pickAvatarAtScreen(sx, sy)
-				if hitUserId ~= nil then
-					self._callbacks.onAvatarClicked(hitUserId)
-					return
-				end
-
-				-- Priority 2: Furni click selection (with double-click quick toggle!)
-				local hitFurniId = self._renderer:pickFurniAtScreen(sx, sy)
-				if hitFurniId ~= nil then
-					local now = os.clock()
-					local isDouble = (self._lastFurniClickId == hitFurniId) and ((now - self._lastFurniClickAt) <= 0.42)
-					self._lastFurniClickId = hitFurniId
-					self._lastFurniClickAt = now
-					self._callbacks.onFurniClicked(hitFurniId, isDouble)
-					-- If it's a seat, bed, or rug, also walk onto it so sitting/laying feels instant like classic Habbo!
-					local inspect = self._renderer:getFurniInspectData(hitFurniId)
-					if inspect ~= nil and inspect.def ~= nil and (inspect.def.canSit or inspect.def.canLay or inspect.def.isRug) then
-						local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
-						if tx ~= nil and ty ~= nil then
-							self._callbacks.onTileClicked(tx, ty)
-						end
-					end
-					return
-				end
-
-				-- Priority 3: Tile / doorway click
-				local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
-				if tx ~= nil and ty ~= nil then
-					local doorX, doorY = self._renderer:getDoorTile()
-					if doorX == tx and doorY == ty then
-						self._callbacks.onDoorClicked(tx, ty)
-					else
-						self._callbacks.onTileClicked(tx, ty)
-					end
-				else
-					self._callbacks.onEmptyClicked()
-				end
+				handlePrimaryTap(self, sx, sy)
+			elseif input.UserInputType == Enum.UserInputType.Touch then
+				local p = Vector2.new(input.Position.X, input.Position.Y)
+				self._touchStartPos = p
+				self._touchLastPos = p
+				self._touchPanned = false
 			elseif
 				input.UserInputType == Enum.UserInputType.MouseButton2
 				or input.UserInputType == Enum.UserInputType.MouseButton3
@@ -181,6 +199,19 @@ function RoomInputController.new(
 				else
 					self._renderer:setHoverTile(nil, nil)
 				end
+			elseif input.UserInputType == Enum.UserInputType.Touch and self._touchStartPos ~= nil and self._touchLastPos ~= nil then
+				local pos = Vector2.new(input.Position.X, input.Position.Y)
+				local totalDx = pos.X - self._touchStartPos.X
+				local totalDy = pos.Y - self._touchStartPos.Y
+				if not self._touchPanned and (totalDx * totalDx + totalDy * totalDy) >= (TOUCH_PAN_THRESHOLD_PX * TOUCH_PAN_THRESHOLD_PX) then
+					self._touchPanned = true
+				end
+				if self._touchPanned then
+					local dx = pos.X - self._touchLastPos.X
+					local dy = pos.Y - self._touchLastPos.Y
+					self._camera:panBy(dx, dy)
+				end
+				self._touchLastPos = pos
 			end
 		end)
 	)
@@ -194,6 +225,15 @@ function RoomInputController.new(
 			then
 				self._isDragging = false
 				self._lastDragPos = nil
+			elseif input.UserInputType == Enum.UserInputType.Touch then
+				local wasTap = (self._touchStartPos ~= nil) and (not self._touchPanned) and self._enabled
+				self._touchStartPos = nil
+				self._touchLastPos = nil
+				self._touchPanned = false
+				if wasTap then
+					local sx, sy = toViewportScreenPos(input.Position)
+					handlePrimaryTap(self, sx, sy)
+				end
 			end
 		end)
 	)

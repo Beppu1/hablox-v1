@@ -44,8 +44,8 @@ type WindowLayoutState = {
 }
 
 local WINDOW_Z_STRIDE = 100
-local TOP_MARGIN = 6
-local BOTTOM_TOOLBAR_RESERVE = 46
+local TOP_MARGIN = 28 -- Clears the 26px HabboTopHeader cleanly on desktop & mobile
+local BOTTOM_TOOLBAR_RESERVE = 58 -- Clears the 54-56px Toolbar / HotelBlackBar cleanly
 local TITLEBAR_VISIBLE_MIN = 24
 
 local WindowLayoutLogic = {}

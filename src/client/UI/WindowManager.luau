@@ -82,6 +82,7 @@ export type WindowManagerInstance = {
 		onClose: (() -> ())?
 	) -> WindowHandle,
 	focusWindow: (self: WindowManagerInstance, id: string) -> (),
+	clampAllToViewport: (self: WindowManagerInstance) -> (),
 	hideAll: (self: WindowManagerInstance) -> (),
 	destroy: (self: WindowManagerInstance) -> (),
 }
@@ -139,7 +140,10 @@ function WindowManager.new(parent: GuiObject, _baseZ: number?): WindowManagerIns
 			if self._dragging == nil then
 				return
 			end
-			if input.UserInputType ~= Enum.UserInputType.MouseMovement then
+			if
+				input.UserInputType ~= Enum.UserInputType.MouseMovement
+				and input.UserInputType ~= Enum.UserInputType.Touch
+			then
 				return
 			end
 			local drag = self._dragging
@@ -160,7 +164,10 @@ function WindowManager.new(parent: GuiObject, _baseZ: number?): WindowManagerIns
 	table.insert(
 		self._connections,
 		UserInputService.InputEnded:Connect(function(input: InputObject)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			if
+				input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch
+			then
 				self._dragging = nil
 			end
 		end)
@@ -168,6 +175,20 @@ function WindowManager.new(parent: GuiObject, _baseZ: number?): WindowManagerIns
 
 	setmetatable(self :: any, WindowManager)
 	return (self :: any) :: WindowManagerInstance
+end
+
+function WindowManager.clampAllToViewport(self: ManagerState)
+	local vp = self._parent.AbsoluteSize
+	if vp.X <= 0 or vp.Y <= 0 then
+		return
+	end
+	self._layout:clampAllToViewport(vp.X, vp.Y)
+	for id, win in self._windows do
+		local rect = self._layout:getWindow(id)
+		if rect ~= nil then
+			win.root.Position = UDim2.fromOffset(rect.x, rect.y)
+		end
+	end
 end
 
 function WindowManager.focusWindow(self: ManagerState, id: string)
@@ -184,7 +205,10 @@ local function buildHandle(self: ManagerState, managed: InternalWindow): WindowH
 	local function bindDrag(dragArea: GuiObject)
 		dragArea.Active = true
 		dragArea.InputBegan:Connect(function(input: InputObject)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			if
+				input.UserInputType == Enum.UserInputType.MouseButton1
+				or input.UserInputType == Enum.UserInputType.Touch
+			then
 				WindowManager.focusWindow(self, id)
 				self._dragging = {
 					win = managed,
@@ -198,7 +222,10 @@ local function buildHandle(self: ManagerState, managed: InternalWindow): WindowH
 	end
 
 	root.InputBegan:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+		if
+			input.UserInputType == Enum.UserInputType.MouseButton1
+			or input.UserInputType == Enum.UserInputType.Touch
+		then
 			WindowManager.focusWindow(self, id)
 		end
 	end)

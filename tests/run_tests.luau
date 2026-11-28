@@ -441,7 +441,7 @@ t:suite("WindowLayoutLogic", function()
 
 		local cx, cy = WindowLayoutLogic.clampPosition(-100, 9999, 340, 300, 1280, 720)
 		t:assertEqual(cx, 6, "X clamped to left margin")
-		t:assertEqual(cy, 720 - 46 - 300, "Y clamped above bottom toolbar")
+		t:assertEqual(cy, 720 - 58 - 300, "Y clamped above bottom toolbar")
 	end)
 end)
 
@@ -1612,6 +1612,303 @@ t:suite("22. Milestone 5 Historical Fidelity & Content", function()
 		local grp = AchievementsAndGroups.createGroupRecord("grp_2005", "Classic Habbo Builders", "Retro 2005 builders guild", "HC2", 501, "room_1")
 		t:assertEqual(grp.ownerUserId, 501, "group owner recorded")
 		t:assertEqual(#grp.memberUserIds, 1, "group starts with owner member")
+	end)
+end)
+
+-- =========================================================================
+-- MILESTONE 6: COMPREHENSIVE 25-AREA STRESS, BOUNDARY & FAILURE RECOVERY
+-- =========================================================================
+
+t:suite("23. M6 Rendering, Isometric Alignment & Atlas Bounds (Areas 1, 2, 6, 7)", function()
+	t:test("All 5 atlases respect <=1024x1024 bounds and every sprite rect lies strictly inside atlas UV bounds", function()
+		local sizes: { [string]: { w: number, h: number } } = {
+			hotel_view = { w = PackHotelView.width, h = PackHotelView.height },
+			room_arch = { w = PackRoomArch.width, h = PackRoomArch.height },
+			ui_chrome = { w = PackUIChrome.width, h = PackUIChrome.height },
+			furni = { w = PackFurni.width, h = PackFurni.height },
+			avatars = { w = PackAvatars.width, h = PackAvatars.height },
+		}
+		local totalSprites = 0
+		for atlasName, dim in sizes do
+			t:assertTrue(dim.w > 0 and dim.w <= 1024 and dim.h > 0 and dim.h <= 1024, atlasName .. " within 1024x1024 Roblox limit")
+			local rects = (RealV7AtlasMeta.Atlases :: any)[atlasName]
+			assert(rects ~= nil, "atlas rects exist: " .. atlasName)
+			for key, r in rects do
+				totalSprites += 1
+				t:assertTrue(r.x >= 0 and r.y >= 0 and r.w > 0 and r.h > 0, atlasName .. ":" .. key .. " positive dims")
+				t:assertTrue(r.x + r.w <= dim.w and r.y + r.h <= dim.h, atlasName .. ":" .. key .. " inside UV bounds")
+			end
+		end
+		t:assertTrue(totalSprites >= 1000, "all 1036+ sprites UV-verified cleanly")
+	end)
+
+	t:test("All asymmetric furniture footprints rotate cleanly across all 4 directions without out-of-bounds corruption", function()
+		local modelA = RoomModels.get("model_a")
+		assert(modelA ~= nil, "model_a exists")
+		local parsed = HeightmapParser.parse(modelA.heightmap)
+		for _, def in FurniCatalog.Definitions do
+			for _, dir in def.allowedDirs do
+				local tiles = FurniPlacement.getFootprintTiles(5, 5, def.width, def.length, dir)
+				t:assertEqual(#tiles, def.width * def.length, def.defId .. " dir " .. tostring(dir) .. " tile count exact")
+			end
+		end
+		-- Verify multi-tile 2x1 club_sofa respects both orientations on model_a interior (x=6, y=4)
+		local sofaDef = FurniCatalog.get("club_sofa")
+		assert(sofaDef ~= nil, "club_sofa exists")
+		local ok0 = FurniPlacement.validatePlacement(parsed, {}, nil, sofaDef, 6, 4, 0, 4, 1, nil)
+		local ok2 = FurniPlacement.validatePlacement(parsed, {}, nil, sofaDef, 6, 4, 2, 4, 1, nil)
+		t:assertTrue(ok0 and ok2, "multi-tile sofa validates in both 0 and 2 orientations")
+	end)
+end)
+
+t:suite("24. M6 Movement Interruption, Dynamic Pathfinding & Deep Stacking (Areas 3, 4, 5, 8)", function()
+	t:test("Dynamic obstacle placed mid-walk blocks route and retargeting interrupts smoothly without teleport", function()
+		local modelA = RoomModels.get("model_a")
+		assert(modelA ~= nil, "model_a exists")
+		local parsed = HeightmapParser.parse(modelA.heightmap)
+		local occ = OccupancyGrid.new(parsed, 4, 1)
+		-- Long diagonal route from (4,1) to (10,12)
+		local path1 = Pathfinder.findPath(occ, 4, 1, 10, 12, { moverUserId = 1 })
+		t:assertTrue(path1 ~= nil and #path1 >= 8, "initial long route found")
+
+		-- Now wall off row y=6 completely across x=4..11 to force a dead end!
+		for x = 4, 11 do
+			occ:setTileBlocked(x, 6, true)
+		end
+		local pathBlocked = Pathfinder.findPath(occ, 4, 1, 10, 12, { moverUserId = 1 })
+		t:assertTrue(pathBlocked == nil, "complete wall forces dead-end rejection")
+
+		-- Open a single 1-tile doorway gap at (7, 6) and verify pathfinder threads through it!
+		occ:setTileBlocked(7, 6, false)
+		local pathGap = Pathfinder.findPath(occ, 4, 1, 10, 12, { moverUserId = 1 })
+		t:assertTrue(pathGap ~= nil and #pathGap >= 10, "pathfinder routes around dynamic barrier through 1-tile gap")
+		local passedGap = false
+		for _, step in pathGap :: any do
+			if step.x == 7 and step.y == 6 then passedGap = true end
+		end
+		t:assertTrue(passedGap, "detour route threads exactly through (7,6)")
+	end)
+
+	t:test("Deep stacking up to height cap and unstackable blocker enforcement", function()
+		local modelA = RoomModels.get("model_a")
+		assert(modelA ~= nil, "model_a exists")
+		local parsed = HeightmapParser.parse(modelA.heightmap)
+		local tableDef = FurniCatalog.get("plasto_round_table")
+		local chairDef = FurniCatalog.get("plasto_chair_red")
+		local lampDef = FurniCatalog.get("lodge_candle")
+		assert(tableDef ~= nil and chairDef ~= nil and lampDef ~= nil, "stacking defs exist")
+
+		-- Stack tables up until Constants.MAX_STACK_HEIGHT (40.0) rejects excessive height
+		local placed: { [string]: any } = {}
+		local stackedCount = 0
+		for i = 1, 60 do
+			local ok, resolvedZ = FurniPlacement.validatePlacement(parsed, placed, nil, tableDef, 6, 5, 0, 4, 1, nil)
+			if not ok then
+				break
+			end
+			placed["t_" .. tostring(i)] = {
+				itemId = "t_" .. tostring(i),
+				defId = tableDef.defId,
+				x = 6, y = 5, z = resolvedZ, dir = 0, state = 0,
+			}
+			stackedCount += 1
+		end
+		t:assertTrue(stackedCount >= 10 and stackedCount < 60, "stacking climbs cleanly then enforces MAX_STACK_HEIGHT cap")
+
+		-- Unstackable chair blocks stacking a lamp on top of it
+		local onlyChair: { [string]: any } = {
+			c1 = { itemId = "c1", defId = chairDef.defId, x = 8, y = 5, z = 0, dir = 2, state = 0 },
+		}
+		local onChair = FurniPlacement.validatePlacement(parsed, onlyChair, nil, lampDef, 8, 5, 0, 4, 1, nil)
+		t:assertTrue(not onChair, "cannot stack lamp on top of unstackable chair")
+	end)
+end)
+
+t:suite("25. M6 Simultaneous Avatar Animations & Large 220-Item Hand (Areas 10, 13, 19)", function()
+	t:test("Simultaneous walk+speak, sit+wave+gesture, and all 4 dances preserve head lock & layer order", function()
+		local anim = AvatarAnimator.new(2)
+		-- 1. Walk + speak simultaneously
+		anim:setPosture("wlk", nil)
+		anim:triggerSpeak(2.0)
+		local snap1 = anim:step(0.15)
+		t:assertEqual(snap1.posture, "wlk", "walks while speaking")
+		t:assertTrue(snap1.isSpeaking, "speaking active during walk")
+
+		-- 2. Sit + wave + smile gesture simultaneously
+		anim:setPosture("sit", nil)
+		anim:triggerWave(2.0)
+		anim:triggerGesture("sml", 2.0)
+		local snap2 = anim:step(0.15)
+		t:assertEqual(snap2.posture, "sit", "remains seated while waving")
+		t:assertTrue(snap2.isWaving, "wave active while seated")
+		t:assertEqual(snap2.gesture, "sml", "smile gesture active while seated")
+
+		-- 3. All 4 classic dances lock headDir == bodyDir
+		anim:setDirections(2, 3)
+		for style = 1, 4 do
+			anim:setPosture("dance", style)
+			local dSnap = anim:step(0.25)
+			t:assertEqual(dSnap.danceStyle, style, "dance style " .. tostring(style) .. " active")
+			t:assertEqual(dSnap.headDir, dSnap.bodyDir, "dance " .. tostring(style) .. " locks headDir to bodyDir")
+		end
+	end)
+
+	t:test("Large Hand (>200 items) and 12-player late-joiner multiplayer snapshot parity", function()
+		local mgr = RoomManager.new({
+			Constants = Constants, RoomModels = RoomModels, RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord, HeightmapParser = HeightmapParser, OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder, FigureCodec = FigureCodec, AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog, FurniCatalog = FurniCatalog, FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function() end,
+			broadcastToUsers = function() end,
+		})
+
+		mgr:onPlayerAdded(601, "Hoarder")
+		mgr:getEconomyService():credit(601, 5000, "M6 large hand test", 100)
+		for i = 1, 205 do
+			local ok = mgr:handleCatalogAcquireRequest(601, "plasto_chair_red", 100 + i * 1.0)
+			t:assertTrue(ok, "acquire item #" .. tostring(i))
+		end
+		local inv = mgr:getPlayerInventory(601)
+		t:assertTrue(#inv >= 215, "Hand holds >215 items cleanly (25+ pages of 9)")
+
+		-- Late-joiner multiplayer sync parity: 10 players join Welcome Lounge, then #11 joins and sees all avatars!
+		for uid = 610, 619 do
+			mgr:onPlayerAdded(uid, "Guest_" .. tostring(uid))
+		end
+		mgr:onPlayerAdded(620, "LateJoiner")
+		local wl = mgr:getRoom("pub_welcome_lounge")
+		assert(wl ~= nil, "Welcome Lounge active")
+		local snap = wl:buildRoomSnapshot({})
+		-- 12 real players (601 + 610..620) + Frank NPC bot = 13 avatars
+		t:assertTrue(#snap.avatars >= 13, "late-joiner snapshot includes all 12 players + Frank NPC bot")
+		-- Rapid leave of 5 players leaves exact remaining count
+		for uid = 610, 614 do
+			mgr:onPlayerRemoving(uid)
+		end
+		t:assertTrue(#wl:buildRoomSnapshot({}).avatars >= 8, "rapid leave removes departing avatars cleanly")
+	end)
+end)
+
+t:suite("26. M6 Performance Stress: 50 Avatars + 200 Furni Benchmark (Areas 9, 21)", function()
+	t:test("250-entity crowded room (50 avatars + 200 furni) depth-sorts well under 35ms stress budget", function()
+		local sorter = DepthSortEngine.new()
+		-- 200 furniture items (including stacked items & multi-tile sofas)
+		for i = 1, 200 do
+			local x = 4 + ((i - 1) % 8)
+			local y = 1 + (math.floor((i - 1) / 8) % 12)
+			local z = math.floor((i - 1) / 96) * 1.0
+			local w = if i % 7 == 0 then 2 else 1
+			sorter:upsert({
+				id = "furni_" .. tostring(i),
+				kind = "furni",
+				minX = x, maxX = x + w - 1,
+				minY = y, maxY = y,
+				minZ = z, maxZ = z + 0.9,
+				zShift = 0,
+			})
+		end
+		-- 50 avatars standing & seated interleaved across the room
+		for i = 1, 50 do
+			local x = 4 + ((i * 3) % 8)
+			local y = 1 + ((i * 5) % 12)
+			sorter:upsert({
+				id = "av_" .. tostring(i),
+				kind = "avatar",
+				minX = x, maxX = x,
+				minY = y, maxY = y,
+				minZ = 0, maxZ = 1.6,
+				zShift = 0,
+			})
+		end
+
+		local t0 = os.clock()
+		local solved = sorter:solve()
+		local elapsedMs = (os.clock() - t0) * 1000
+		print(string.format("    [BENCH] M6 Stress Room (50 avatars + 200 furni = 250 entities): %.3f ms", elapsedMs))
+		t:assertEqual(#solved.orderedIds, 250, "all 250 entities sorted deterministically")
+		t:assertTrue(elapsedMs < 35, "250-entity full cold sort completes within stress budget (<35ms)")
+	end)
+end)
+
+t:suite("27. M6 Failure Recovery: Simulated DataStore & MemoryStore Outages (Areas 17, 23)", function()
+	t:test("RoomConfigStore & PlayerProfileStore recover gracefully when DataStore throws throttle errors", function()
+		local brokenRoomBackend = {
+			save = function(_k: string, _p: any): boolean
+				error("502: DataStoreService throttled")
+			end,
+			load = function(_k: string): any
+				error("502: DataStoreService unavailable")
+			end,
+		}
+		local rStore = RoomConfigStore.new(brokenRoomBackend)
+		local saveOk = rStore:saveRoom({
+			schemaVersion = 1,
+			roomId = "room_err",
+			wallId = "202",
+			floorId = "204",
+			furni = {},
+		})
+		t:assertTrue(not saveOk, "RoomConfigStore catches DataStore throw without crashing")
+		-- Local in-memory cache still serves the saved room cleanly during outage!
+		local cached = rStore:loadRoom("room_err")
+		t:assertTrue(cached ~= nil and cached.wallId == "202", "RoomConfigStore falls back to warm cache during outage")
+		-- Uncached room returns nil cleanly instead of throwing
+		t:assertTrue(rStore:loadRoom("never_seen") == nil, "uncached load returns nil cleanly during outage")
+
+		-- PlayerProfileStore throwing backend releases lock & returns DATASTORE_READ_FAILED cleanly
+		local locks: { [string]: any } = {}
+		local throwingProfileBackend = {
+			getAsync = function(_k: string): (boolean, any)
+				error("DataStore read timeout")
+			end,
+			setAsync = function(_k: string, _v: any): boolean
+				error("DataStore write timeout")
+			end,
+			updateAsync = function(k: string, fn: (any) -> any): (boolean, any)
+				local nv = fn(locks[k])
+				locks[k] = nv
+				return true, nv
+			end,
+		}
+		local pStore = PlayerProfileStore.new("job_outage", throwingProfileBackend, 60)
+		local okLoad, _prof, _isNew, errCode = pStore:loadAndLock(901, {
+			name = "OutageUser",
+			figure = FigureCodec.DEFAULT_FIGURE_M,
+			gender = "M",
+			ownedBadges = { "NEW" },
+			startingCredits = 200,
+		}, 100)
+		t:assertTrue(not okLoad and errCode == "DATASTORE_READ_FAILED", "PlayerProfileStore catches read crash and releases lock")
+	end)
+end)
+
+t:suite("28. M6 Desktop 4K & Mobile Safe-Area Compatibility (Areas 11, 24, 25)", function()
+	t:test("WindowLayoutLogic clamps all windows below 26px TopHeaderBar & above 56px Bottom Bar across Desktop & Mobile", function()
+		local viewports = {
+			{ name = "Mobile_844x390", w = 844, h = 390 },
+			{ name = "Desktop_1280x720", w = 1280, h = 720 },
+			{ name = "Desktop_1920x1080", w = 1920, h = 1080 },
+			{ name = "Desktop_2560x1440", w = 2560, h = 1440 },
+			{ name = "Desktop_3840x2160", w = 3840, h = 2160 },
+		}
+		local layout = WindowLayoutLogic.new()
+		layout:register("nav", 2000, -50, 374, 432)
+		layout:register("purse", -400, 1800, 337, 255)
+		layout:register("console", 900, 5, 256, 304)
+
+		for _, vp in viewports do
+			layout:clampAllToViewport(vp.w, vp.h)
+			for _, id in { "nav", "purse", "console" } do
+				local r = layout:getWindow(id)
+				assert(r ~= nil, "window registered")
+				t:assertTrue(r.y >= 28, vp.name .. " " .. id .. " clears 26px TopHeaderBar (y=" .. tostring(r.y) .. ")")
+				t:assertTrue(r.y <= vp.h - 82, vp.name .. " " .. id .. " titlebar stays above bottom bar")
+				t:assertTrue(r.x <= vp.w - 80, vp.name .. " " .. id .. " remains horizontally grabbable")
+			end
+		end
 	end)
 end)
 

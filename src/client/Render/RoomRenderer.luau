@@ -66,6 +66,7 @@ export type RoomRendererInstance = {
 	getAvatarShirtRgb: (self: RoomRendererInstance, userId: number) -> { number },
 	getAvatarCount: (self: RoomRendererInstance) -> number,
 	getAvatarList: (self: RoomRendererInstance) -> { any },
+	getPoolStats: (self: RoomRendererInstance) -> SpritePool.PoolStats,
 	updateAndRender: (self: RoomRendererInstance, nowSec: number, dt: number) -> (),
 	destroy: (self: RoomRendererInstance) -> (),
 }
@@ -675,6 +676,10 @@ function RoomRenderer.getAvatarList(self: RendererState): { any }
 		return a.userId < b.userId
 	end)
 	return out
+end
+
+function RoomRenderer.getPoolStats(self: RendererState): SpritePool.PoolStats
+	return self._pool:getStats()
 end
 
 function RoomRenderer.destroy(self: RendererState)

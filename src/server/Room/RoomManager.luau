@@ -184,7 +184,7 @@ export type RoomManagerInstance = {
 local RoomManager = {}
 RoomManager.__index = RoomManager
 
-local MAX_INVENTORY_ITEMS = 120
+local MAX_INVENTORY_ITEMS = 500 -- Milestone 6 Area 13: supports large Hands (>200 items) safely within DataStore limits
 
 local function getRoomUserIds(self: RoomManagerState, roomId: string, excludeUserId: number?): { number }
 	local list: { number } = {}

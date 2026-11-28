@@ -1,9 +1,14 @@
 --!strict
 --[[
 	CatalogWindow.luau
-	Classic 2005-2006 Habbo Catalogue window (mirrors Catalogue plasto Class.ls & Catalogue spaces Class.ls).
-	- Classic Furniture Lines: Plasto, Mode, Area, Iced, Deco (instant free acquire into Hand for M3 sandbox!)
-	- Classic "Spaces" Tab: 8 classic Wallpapers & 8 classic Floor patterns with live RGB preview & instant Apply!
+	Authentic 1:1 2005-2007 Habbo Hotel Spiral-Bound Catalogue
+	(exact layout & bitmaps from hh_cat_gfx_all.cst `habbo_catalogue.window` +
+	hh_patch_uk.cst category headline banners + Habbo Ages 2007 Catalogue reference).
+	- Left (325px): White spiral-bound notebook with real metal spiral coil binding (`cat_beam`),
+	  real Sulake section headline banner (`cat_hdr_*`), "Select product:" 3-column `cat_slot`
+	  thumbnail grid, right-hand full furni preview, `cat_price_box`, and [Buy] button!
+	- Right (123px, offset +14px down): Attached steel-blue `#6794A7` tabbed index drawer with
+	  dotted titlebar grille, real 13x13 [X] close button, and seamlessly-merging white active tab!
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,8 +39,21 @@ type CatalogState = {
 	window: WindowManager.WindowHandle,
 	_callbacks: CatalogCallbacks,
 	_activeTab: string,
+	_selectedDefId: string?,
+	_credits: number,
 	_tabButtons: { [string]: TextButton },
-	_scroll: ScrollingFrame,
+	_headlineImg: ImageLabel,
+	_furniArea: Frame,
+	_gridWrap: ScrollingFrame,
+	_spacesScroll: ScrollingFrame,
+	_previewImg: ImageLabel,
+	_previewName: TextLabel,
+	_previewTags: TextLabel,
+	_previewDesc: TextLabel,
+	_priceLabel: TextLabel,
+	_balanceLabel: TextLabel,
+	_buyBtn: TextButton,
+	_slotHighlights: { [string]: Frame },
 }
 
 local CatalogWindow = {}
@@ -43,293 +61,682 @@ CatalogWindow.__index = CatalogWindow
 
 local TABS = { "Plasto", "Mode", "Area", "Iced", "Deco", "Spaces" }
 
+local TAB_HEADLINES: { [string]: string } = {
+	Plasto = "cat_hdr_plasto",
+	Mode = "cat_hdr_mode",
+	Area = "cat_hdr_area",
+	Iced = "cat_hdr_iced",
+	Deco = "cat_hdr_extra",
+	Spaces = "cat_hdr_spaces",
+}
+
 local function rgb(t: { number }): Color3
 	return Color3.fromRGB(t[1], t[2], t[3])
 end
 
-local function clearScroll(scroll: ScrollingFrame)
-	for _, child in scroll:GetChildren() do
-		if not child:IsA("UIListLayout") then
-			child:Destroy()
-		end
+local function applyFurniSprite(img: ImageLabel, defId: string, boxW: number, boxH: number)
+	local key = defId .. "_2_0"
+	if RealV7SpriteCache.getRect("furni", key) == nil then
+		key = defId .. "_0_0"
+	end
+	local rect = RealV7SpriteCache.applySprite(img, "furni", key)
+	if rect ~= nil then
+		local scale = math.min((boxW - 6) / math.max(1, rect.w), (boxH - 6) / math.max(1, rect.h), 1.5)
+		local sw = math.max(14, math.round(rect.w * scale))
+		local sh = math.max(14, math.round(rect.h * scale))
+		img.Size = UDim2.fromOffset(sw, sh)
+		img.Position = UDim2.fromOffset(math.floor((boxW - sw) * 0.5), math.floor((boxH - sh) * 0.5))
+		img.Visible = true
+	else
+		img.Visible = false
 	end
 end
 
-local function renderTab(self: CatalogState)
-	for tabName, btn in self._tabButtons do
-		local active = (tabName == self._activeTab)
-		btn.BackgroundColor3 = if active then ClassicTheme.Colors.GoldAccent else ClassicTheme.Colors.ButtonBg
+local function refreshSelectedProduct(self: CatalogState)
+	for defId, hl in self._slotHighlights do
+		hl.Visible = (defId == self._selectedDefId)
 	end
 
-	clearScroll(self._scroll)
-
-	if self._activeTab == "Spaces" then
-		-- Wallpapers section
-		local wallHeader = ClassicTheme.createLabel(
-			self._scroll,
-			"WallHeader",
-			"  Classic Wallpapers (Applies to your Guest Room)",
-			UDim2.new(1, -8, 0, 22),
-			UDim2.fromOffset(0, 0),
-			11,
-			true,
-			ClassicTheme.Colors.TitleBarBg
-		)
-		wallHeader.LayoutOrder = 1
-
-		for idx, wallId in RoomStyles.WallOrder do
-			local wp = RoomStyles.WallStyles[wallId]
-			local row = Instance.new("Frame")
-			row.Name = "Wall_" .. wallId
-			row.Size = UDim2.new(1, -8, 0, 34)
-			row.BackgroundColor3 = ClassicTheme.Colors.PanelInset
-			row.BorderColor3 = ClassicTheme.Colors.BorderDark
-			row.BorderSizePixel = 1
-			row.LayoutOrder = 10 + idx
-			row.Parent = self._scroll
-
-			local swR = Instance.new("Frame")
-			swR.Size = UDim2.fromOffset(22, 24)
-			swR.Position = UDim2.fromOffset(6, 5)
-			swR.BackgroundColor3 = rgb(wp.rightRGB)
-			swR.BorderColor3 = ClassicTheme.Colors.BorderDark
-			swR.BorderSizePixel = 1
-			swR.Parent = row
-
-			local swL = Instance.new("Frame")
-			swL.Size = UDim2.fromOffset(10, 24)
-			swL.Position = UDim2.fromOffset(28, 5)
-			swL.BackgroundColor3 = rgb(wp.leftRGB)
-			swL.BorderColor3 = ClassicTheme.Colors.BorderDark
-			swL.BorderSizePixel = 1
-			swL.Parent = row
-
-			ClassicTheme.createLabel(
-				row,
-				"Title",
-				wp.name .. " (#" .. wallId .. ")",
-				UDim2.fromOffset(240, 24),
-				UDim2.fromOffset(46, 5),
-				11,
-				true
-			)
-
-			local applyBtn = ClassicTheme.createButton(
-				row,
-				"ApplyWall",
-				"Apply Wall",
-				UDim2.fromOffset(82, 22),
-				UDim2.new(1, -88, 0, 6),
-				ClassicTheme.Colors.ButtonPrimary
-			)
-			applyBtn.TextColor3 = ClassicTheme.Colors.TextLight
-			applyBtn.TextSize = 10
-			applyBtn.MouseButton1Click:Connect(function()
-				self._callbacks.onApplyWall(wallId)
-			end)
-		end
-
-		-- Floors section
-		local floorHeader = ClassicTheme.createLabel(
-			self._scroll,
-			"FloorHeader",
-			"  Classic Floors & Tiles (Applies to your Guest Room)",
-			UDim2.new(1, -8, 0, 22),
-			UDim2.fromOffset(0, 0),
-			11,
-			true,
-			ClassicTheme.Colors.TitleBarBg
-		)
-		floorHeader.LayoutOrder = 100
-
-		for idx, floorId in RoomStyles.FloorOrder do
-			local fs = RoomStyles.FloorStyles[floorId]
-			local row = Instance.new("Frame")
-			row.Name = "Floor_" .. floorId
-			row.Size = UDim2.new(1, -8, 0, 34)
-			row.BackgroundColor3 = ClassicTheme.Colors.PanelInset
-			row.BorderColor3 = ClassicTheme.Colors.BorderDark
-			row.BorderSizePixel = 1
-			row.LayoutOrder = 110 + idx
-			row.Parent = self._scroll
-
-			local swA = Instance.new("Frame")
-			swA.Size = UDim2.fromOffset(16, 24)
-			swA.Position = UDim2.fromOffset(6, 5)
-			swA.BackgroundColor3 = rgb(fs.topRGB)
-			swA.BorderColor3 = ClassicTheme.Colors.BorderDark
-			swA.BorderSizePixel = 1
-			swA.Parent = row
-
-			local swB = Instance.new("Frame")
-			swB.Size = UDim2.fromOffset(16, 24)
-			swB.Position = UDim2.fromOffset(22, 5)
-			swB.BackgroundColor3 = rgb(fs.altTopRGB)
-			swB.BorderColor3 = ClassicTheme.Colors.BorderDark
-			swB.BorderSizePixel = 1
-			swB.Parent = row
-
-			ClassicTheme.createLabel(
-				row,
-				"Title",
-				fs.name .. " (#" .. floorId .. ")",
-				UDim2.fromOffset(240, 24),
-				UDim2.fromOffset(46, 5),
-				11,
-				true
-			)
-
-			local applyBtn = ClassicTheme.createButton(
-				row,
-				"ApplyFloor",
-				"Apply Floor",
-				UDim2.fromOffset(82, 22),
-				UDim2.new(1, -88, 0, 6),
-				ClassicTheme.Colors.ButtonPrimary
-			)
-			applyBtn.TextColor3 = ClassicTheme.Colors.TextLight
-			applyBtn.TextSize = 10
-			applyBtn.MouseButton1Click:Connect(function()
-				self._callbacks.onApplyFloor(floorId)
-			end)
-		end
-
-		self._scroll.CanvasSize = UDim2.fromOffset(0, (#RoomStyles.WallOrder + #RoomStyles.FloorOrder) * 38 + 64)
+	local defId = self._selectedDefId
+	local def = if defId ~= nil then FurniCatalog.get(defId) else nil
+	if def == nil then
+		self._previewImg.Visible = false
+		self._previewName.Text = "Select an item"
+		self._previewTags.Text = ""
+		self._previewDesc.Text = "Click any product thumbnail on the left to inspect it and buy it for your Hand."
+		self._priceLabel.Text = "Cost: --"
+		self._buyBtn.Visible = false
 		return
 	end
 
-	-- Furniture Category Tab
-	local defs = FurniCatalog.getByCategory(self._activeTab :: any)
-	for idx, def in defs do
-		local row = Instance.new("Frame")
-		row.Name = "Item_" .. def.defId
-		row.Size = UDim2.new(1, -8, 0, 52)
-		row.BackgroundColor3 = ClassicTheme.Colors.PanelInset
-		row.BorderColor3 = ClassicTheme.Colors.BorderDark
-		row.BorderSizePixel = 1
-		row.LayoutOrder = idx
-		row.Parent = self._scroll
+	applyFurniSprite(self._previewImg, def.defId, 148, 126)
+	self._previewName.Text = def.name
+	local tags: { string } = { string.format("%dx%d", def.width, def.length) }
+	if def.canSit then
+		table.insert(tags, "Seat")
+	elseif def.canLay then
+		table.insert(tags, "Bed")
+	elseif def.isRug then
+		table.insert(tags, "Rug")
+	elseif def.canStack then
+		table.insert(tags, "Stackable")
+	end
+	if def.interactionType ~= "none" then
+		table.insert(tags, "Interactive")
+	end
+	self._previewTags.Text = table.concat(tags, " · ")
+	self._previewDesc.Text = def.description
+	local price = def.priceCredits or 0
+	self._priceLabel.Text = string.format("Cost: %d Credits", price)
+	self._buyBtn.Visible = true
+	self._buyBtn.Text = string.format("Buy (%dc)", price)
+	self._buyBtn.BackgroundColor3 = if self._credits >= price
+		then ClassicTheme.Colors.ButtonPrimary
+		else ClassicTheme.Colors.OrangeWarn
+end
 
-		local sw = Instance.new("Frame")
-		sw.Size = UDim2.fromOffset(42, 42)
-		sw.Position = UDim2.fromOffset(6, 5)
-		sw.BackgroundColor3 = Color3.fromRGB(224, 222, 212)
-		sw.BorderColor3 = ClassicTheme.Colors.BorderDark
-		sw.BorderSizePixel = 1
-		sw.Parent = row
+local function renderTab(self: CatalogState)
+	-- Update right-hand attached steel-blue drawer tabs (active tab merges seamlessly in pure white!)
+	for tabName, btn in self._tabButtons do
+		local active = (tabName == self._activeTab)
+		btn.BackgroundColor3 = if active then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(168, 194, 206)
+		btn.TextColor3 = if active then Color3.fromRGB(0, 0, 0) else Color3.fromRGB(28, 48, 58)
+		btn.Position = UDim2.fromOffset(if active then -1 else 2, btn.Position.Y.Offset)
+		btn.Size = UDim2.fromOffset(if active then 112 else 109, 24)
+	end
 
-		local spriteImg = Instance.new("ImageLabel")
-		spriteImg.Name = "FurniSprite"
-		local previewKey = def.defId .. "_2_0"
-		if RealV7SpriteCache.getRect("furni", previewKey) == nil then
-			previewKey = def.defId .. "_0_0"
+	-- Apply real Sulake category headline bitmap from hh_patch_uk.cst!
+	local hdrKey = TAB_HEADLINES[self._activeTab] or "cat_hdr_plasto"
+	local hdrRect = RealV7SpriteCache.applySprite(self._headlineImg, "ui_chrome", hdrKey)
+	if hdrRect ~= nil then
+		local scale = math.min(296 / math.max(1, hdrRect.w), 54 / math.max(1, hdrRect.h), 1)
+		local rw = math.round(hdrRect.w * scale)
+		local rh = math.round(hdrRect.h * scale)
+		self._headlineImg.Size = UDim2.fromOffset(rw, rh)
+		self._headlineImg.Position = UDim2.fromOffset(14 + math.floor((296 - rw) * 0.5), 34 + math.floor((54 - rh) * 0.5))
+		self._headlineImg.Visible = true
+	else
+		self._headlineImg.Visible = false
+	end
+
+	local isSpaces = (self._activeTab == "Spaces")
+	self._furniArea.Visible = not isSpaces
+	self._spacesScroll.Visible = isSpaces
+
+	if isSpaces then
+		return
+	end
+
+	-- Populate 3-column `cat_slot` product grid for this category
+	for _, child in self._gridWrap:GetChildren() do
+		child:Destroy()
+	end
+	table.clear(self._slotHighlights)
+
+	local items = FurniCatalog.getByCategory(self._activeTab)
+	local firstDefId: string? = nil
+	local colCount = 3
+	local cellW = 40
+	local cellH = 40
+	local gap = 3
+
+	for idx, def in items do
+		if firstDefId == nil then
+			firstDefId = def.defId
 		end
-		local rect = RealV7SpriteCache.applySprite(spriteImg, "furni", previewKey)
-		if rect ~= nil then
-			local scale = math.min(38 / math.max(1, rect.w), 38 / math.max(1, rect.h), 1)
-			local iw = math.max(14, math.round(rect.w * scale))
-			local ih = math.max(14, math.round(rect.h * scale))
-			spriteImg.Size = UDim2.fromOffset(iw, ih)
-			spriteImg.Position = UDim2.fromOffset(math.floor((42 - iw) * 0.5), math.floor((42 - ih) * 0.5))
-		end
-		spriteImg.Parent = sw
+		local col = (idx - 1) % colCount
+		local row = math.floor((idx - 1) / colCount)
 
-		ClassicTheme.createLabel(
-			row,
-			"Name",
-			def.name,
-			UDim2.fromOffset(240, 18),
-			UDim2.fromOffset(52, 5),
-			12,
-			true
-		)
+		local cellBtn = Instance.new("TextButton")
+		cellBtn.Name = "Slot_" .. def.defId
+		cellBtn.Text = ""
+		cellBtn.Size = UDim2.fromOffset(cellW, cellH)
+		cellBtn.Position = UDim2.fromOffset(2 + col * (cellW + gap), 2 + row * (cellH + gap))
+		cellBtn.BackgroundTransparency = 1
+		cellBtn.BorderSizePixel = 0
+		cellBtn:SetAttribute("ZOffset", 6)
+		cellBtn.Parent = self._gridWrap
 
-		local tag = string.format("%dx%d", def.width, def.length)
-		if def.canSit then
-			tag ..= " · Seat"
-		elseif def.canLay then
-			tag ..= " · Bed"
-		elseif def.isRug then
-			tag ..= " · Walkable Rug"
-		elseif def.canStack then
-			tag ..= " · Stackable"
-		end
-		if def.interactionType ~= "none" then
-			tag ..= " · Interactive"
-		end
+		local slotBg = Instance.new("ImageLabel")
+		slotBg.Name = "SlotBg"
+		slotBg.Size = UDim2.fromOffset(38, 38)
+		slotBg.Position = UDim2.fromOffset(1, 1)
+		slotBg.BackgroundTransparency = 1
+		slotBg:SetAttribute("ZOffset", 6)
+		RealV7SpriteCache.applySprite(slotBg, "ui_chrome", "cat_slot")
+		slotBg.Parent = cellBtn
 
-		ClassicTheme.createLabel(
-			row,
-			"Desc",
-			tag .. " — " .. def.description,
-			UDim2.fromOffset(252, 24),
-			UDim2.fromOffset(52, 23),
-			9,
-			false,
-			ClassicTheme.Colors.TextMuted
-		).TextWrapped = true
+		local hl = Instance.new("Frame")
+		hl.Name = "SelectedBorder"
+		hl.Size = UDim2.fromOffset(38, 38)
+		hl.Position = UDim2.fromOffset(1, 1)
+		hl.BackgroundColor3 = Color3.fromRGB(103, 148, 167)
+		hl.BackgroundTransparency = 0.72
+		hl.BorderSizePixel = 1
+		hl.BorderColor3 = Color3.fromRGB(0, 0, 0)
+		hl.Visible = false
+		hl:SetAttribute("ZOffset", 7)
+		hl.Parent = cellBtn
+		self._slotHighlights[def.defId] = hl
 
-		local buyBtn = ClassicTheme.createButton(
-			row,
-			"BuyBtn",
-			string.format("Buy (%dc)", def.priceCredits or 0),
-			UDim2.fromOffset(78, 28),
-			UDim2.new(1, -86, 0, 12),
-			ClassicTheme.Colors.GoldAccent
-		)
-		buyBtn.TextSize = 10
-		buyBtn.MouseButton1Click:Connect(function()
-			self._callbacks.onAcquireFurni(def.defId)
+		local thumb = Instance.new("ImageLabel")
+		thumb.Name = "Thumb"
+		thumb.BackgroundTransparency = 1
+		thumb:SetAttribute("ZOffset", 8)
+		applyFurniSprite(thumb, def.defId, 38, 38)
+		thumb.Parent = cellBtn
+
+		local captureId = def.defId
+		cellBtn.MouseButton1Click:Connect(function()
+			self._selectedDefId = captureId
+			refreshSelectedProduct(self)
 		end)
 	end
 
-	self._scroll.CanvasSize = UDim2.fromOffset(0, #defs * 56 + 12)
+	local totalRows = math.max(1, math.ceil(#items / colCount))
+	self._gridWrap.CanvasSize = UDim2.fromOffset(0, totalRows * (cellH + gap) + 8)
+	self._selectedDefId = firstDefId
+	refreshSelectedProduct(self)
 end
 
-function CatalogWindow.new(
-	windowManager: WindowManager.WindowManagerInstance,
-	callbacks: CatalogCallbacks
-): CatalogWindowInstance
-	local win = windowManager:createWindow("catalog", "Habbo Catalogue", 432, 356, 120, 66, nil)
-
+function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: CatalogCallbacks): CatalogWindowInstance
+	-- Exact `habbo_catalogue.window` silhouette: 452 x 452
+	local win = wm:createCustomWindow("catalog", 452, 452, 128, 34)
 	local body = win.body
-	local tabButtons: { [string]: TextButton } = {}
-	local tabW = 66
-	for idx, tabName in TABS do
-		local btn = ClassicTheme.createButton(
-			body,
-			"Tab_" .. tabName,
-			tabName,
-			UDim2.fromOffset(tabW, 24),
-			UDim2.fromOffset(6 + (idx - 1) * (tabW + 3), 6)
+
+	-- =========================================================================
+	-- RIGHT ATTACHED STEEL-BLUE TAB DRAWER (x=325..448, y=14..432)
+	-- =========================================================================
+	local drawerShadow = Instance.new("Frame")
+	drawerShadow.Size = UDim2.fromOffset(123, 418)
+	drawerShadow.Position = UDim2.fromOffset(329, 18)
+	drawerShadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	drawerShadow.BackgroundTransparency = 0.70
+	drawerShadow.BorderSizePixel = 0
+	drawerShadow:SetAttribute("ZOffset", 0)
+	drawerShadow.Parent = body
+
+	local drawer = Instance.new("Frame")
+	drawer.Name = "TabDrawer"
+	drawer.Size = UDim2.fromOffset(123, 418)
+	drawer.Position = UDim2.fromOffset(325, 14)
+	drawer.BackgroundColor3 = ClassicTheme.Colors.TitleBarBg
+	drawer.BorderSizePixel = 1
+	drawer.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	drawer:SetAttribute("ZOffset", 2)
+	drawer.Parent = body
+
+	local drawerDrag = Instance.new("Frame")
+	drawerDrag.Name = "DrawerTitleBar"
+	drawerDrag.Size = UDim2.new(1, -2, 0, 22)
+	drawerDrag.Position = UDim2.fromOffset(1, 2)
+	drawerDrag.BackgroundTransparency = 1
+	drawerDrag.Active = true
+	drawerDrag:SetAttribute("ZOffset", 3)
+	drawerDrag.Parent = drawer
+	win:attachDragHandle(drawerDrag)
+
+	local gM = Instance.new("ImageLabel")
+	gM.Size = UDim2.new(1, -22, 0, 17)
+	gM.Position = UDim2.fromOffset(2, 2)
+	gM.BackgroundTransparency = 1
+	gM.ScaleType = Enum.ScaleType.Tile
+	gM.TileSize = UDim2.fromOffset(2, 17)
+	gM:SetAttribute("ZOffset", 3)
+	RealV7SpriteCache.applySprite(gM, "ui_chrome", "grid_tm")
+	gM.Parent = drawerDrag
+
+	local gR = Instance.new("ImageLabel")
+	gR.Size = UDim2.fromOffset(17, 17)
+	gR.Position = UDim2.new(1, -19, 0, 2)
+	gR.BackgroundTransparency = 1
+	gR:SetAttribute("ZOffset", 3)
+	RealV7SpriteCache.applySprite(gR, "ui_chrome", "grid_tr")
+	gR.Parent = drawerDrag
+
+	local dTitlePill = Instance.new("Frame")
+	dTitlePill.Size = UDim2.fromOffset(66, 14)
+	dTitlePill.Position = UDim2.fromOffset(16, 4)
+	dTitlePill.BackgroundColor3 = ClassicTheme.Colors.TitleBarBg
+	dTitlePill.BorderSizePixel = 0
+	dTitlePill:SetAttribute("ZOffset", 4)
+	dTitlePill.Parent = drawerDrag
+
+	local dTitle = ClassicTheme.createLabel(
+		dTitlePill,
+		"CatTitle",
+		"Catalogue",
+		UDim2.fromScale(1, 1),
+		UDim2.fromOffset(0, 0),
+		10,
+		true,
+		ClassicTheme.Colors.TitleText,
+		Enum.TextXAlignment.Center
+	)
+	dTitle:SetAttribute("ZOffset", 5)
+
+	-- Real 13x13 [X] close button in top-right of attached drawer
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "CloseBtn"
+	closeBtn.Text = ""
+	closeBtn.Size = UDim2.fromOffset(15, 15)
+	closeBtn.Position = UDim2.new(1, -20, 0, 3)
+	closeBtn.BackgroundTransparency = 1
+	closeBtn.BorderSizePixel = 0
+	closeBtn:SetAttribute("ZOffset", 6)
+	closeBtn.Parent = drawerDrag
+
+	local closeImg = Instance.new("ImageLabel")
+	closeImg.Size = UDim2.fromOffset(13, 13)
+	closeImg.Position = UDim2.fromOffset(1, 1)
+	closeImg.BackgroundTransparency = 1
+	closeImg:SetAttribute("ZOffset", 7)
+	RealV7SpriteCache.applySprite(closeImg, "ui_chrome", "btn_close_up")
+	closeImg.Parent = closeBtn
+	closeBtn.MouseButton1Click:Connect(function()
+		win:hide()
+	end)
+
+	-- Stacked index tabs inside drawer
+	local tabsWrap = Instance.new("Frame")
+	tabsWrap.Name = "IndexTabs"
+	tabsWrap.Size = UDim2.fromOffset(114, 376)
+	tabsWrap.Position = UDim2.fromOffset(0, 30)
+	tabsWrap.BackgroundColor3 = Color3.fromRGB(132, 162, 176)
+	tabsWrap.BorderSizePixel = 1
+	tabsWrap.BorderColor3 = Color3.fromRGB(56, 86, 100)
+	tabsWrap:SetAttribute("ZOffset", 4)
+	tabsWrap.Parent = drawer
+
+	-- =========================================================================
+	-- LEFT PANEL: WHITE SPIRAL-BOUND NOTEBOOK (`x=0..325, y=7..445`)
+	-- =========================================================================
+	local pageShadow = Instance.new("Frame")
+	pageShadow.Size = UDim2.fromOffset(325, 438)
+	pageShadow.Position = UDim2.fromOffset(4, 11)
+	pageShadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	pageShadow.BackgroundTransparency = 0.70
+	pageShadow.BorderSizePixel = 0
+	pageShadow:SetAttribute("ZOffset", 0)
+	pageShadow.Parent = body
+
+	local page = Instance.new("Frame")
+	page.Name = "SpiralNotebookPage"
+	page.Size = UDim2.fromOffset(325, 438)
+	page.Position = UDim2.fromOffset(0, 7)
+	page.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	page.BorderSizePixel = 1
+	page.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	page:SetAttribute("ZOffset", 3)
+	page.Parent = body
+
+	-- REAL METAL SPIRAL WIRE BINDING (`cat_beam`, 309x29 at x=8, y=0 — draggable!)
+	local spiralDrag = Instance.new("Frame")
+	spiralDrag.Name = "SpiralDrag"
+	spiralDrag.Size = UDim2.fromOffset(309, 29)
+	spiralDrag.Position = UDim2.fromOffset(8, 0)
+	spiralDrag.BackgroundTransparency = 1
+	spiralDrag.Active = true
+	spiralDrag:SetAttribute("ZOffset", 8)
+	spiralDrag.Parent = body
+	win:attachDragHandle(spiralDrag)
+
+	local spiralImg = Instance.new("ImageLabel")
+	spiralImg.Name = "SpiralBinding"
+	spiralImg.Size = UDim2.fromOffset(309, 29)
+	spiralImg.Position = UDim2.fromOffset(0, 0)
+	spiralImg.BackgroundTransparency = 1
+	spiralImg:SetAttribute("ZOffset", 9)
+	RealV7SpriteCache.applySprite(spiralImg, "ui_chrome", "cat_beam")
+	spiralImg.Parent = spiralDrag
+
+	-- Real Sulake Category Headline Banner
+	local headlineImg = Instance.new("ImageLabel")
+	headlineImg.Name = "HeadlineArt"
+	headlineImg.Size = UDim2.fromOffset(286, 54)
+	headlineImg.Position = UDim2.fromOffset(18, 34)
+	headlineImg.BackgroundTransparency = 1
+	headlineImg:SetAttribute("ZOffset", 5)
+	headlineImg.Parent = page
+
+	-- =========================================================================
+	-- FURNITURE 2-COLUMN PAGE (Left: "Select product:" 3xN grid | Right: Preview + Price + Buy)
+	-- =========================================================================
+	local furniArea = Instance.new("Frame")
+	furniArea.Name = "FurniArea"
+	furniArea.Size = UDim2.fromOffset(305, 336)
+	furniArea.Position = UDim2.fromOffset(10, 94)
+	furniArea.BackgroundTransparency = 1
+	furniArea:SetAttribute("ZOffset", 4)
+	furniArea.Parent = page
+
+	local selHdr = ClassicTheme.createLabel(
+		furniArea,
+		"SelectHdr",
+		"Select product:",
+		UDim2.fromOffset(132, 16),
+		UDim2.fromOffset(2, 0),
+		10,
+		true,
+		Color3.fromRGB(0, 0, 0)
+	)
+	selHdr:SetAttribute("ZOffset", 5)
+
+	local gridWrap = Instance.new("ScrollingFrame")
+	gridWrap.Name = "ProductGrid"
+	gridWrap.Size = UDim2.fromOffset(136, 314)
+	gridWrap.Position = UDim2.fromOffset(0, 18)
+	gridWrap.BackgroundColor3 = Color3.fromRGB(246, 246, 246)
+	gridWrap.BorderSizePixel = 1
+	gridWrap.BorderColor3 = Color3.fromRGB(186, 186, 186)
+	gridWrap.ScrollBarThickness = 6
+	gridWrap.CanvasSize = UDim2.fromOffset(0, 0)
+	gridWrap:SetAttribute("ZOffset", 5)
+	gridWrap.Parent = furniArea
+
+	-- Right Preview Column
+	local prevCol = Instance.new("Frame")
+	prevCol.Name = "PreviewCol"
+	prevCol.Size = UDim2.fromOffset(160, 332)
+	prevCol.Position = UDim2.fromOffset(144, 0)
+	prevCol.BackgroundTransparency = 1
+	prevCol:SetAttribute("ZOffset", 5)
+	prevCol.Parent = furniArea
+
+	local stageBox = Instance.new("Frame")
+	stageBox.Name = "PreviewStage"
+	stageBox.Size = UDim2.fromOffset(156, 134)
+	stageBox.Position = UDim2.fromOffset(2, 18)
+	stageBox.BackgroundColor3 = Color3.fromRGB(242, 242, 242)
+	stageBox.BorderSizePixel = 1
+	stageBox.BorderColor3 = Color3.fromRGB(178, 178, 178)
+	stageBox:SetAttribute("ZOffset", 5)
+	stageBox.Parent = prevCol
+
+	local previewImg = Instance.new("ImageLabel")
+	previewImg.Name = "PreviewFurni"
+	previewImg.BackgroundTransparency = 1
+	previewImg:SetAttribute("ZOffset", 6)
+	previewImg.Parent = stageBox
+
+	local previewName = ClassicTheme.createLabel(
+		prevCol,
+		"PreviewName",
+		"Plasto Chair",
+		UDim2.fromOffset(156, 18),
+		UDim2.fromOffset(2, 158),
+		12,
+		true,
+		Color3.fromRGB(0, 0, 0)
+	)
+	previewName:SetAttribute("ZOffset", 6)
+
+	local previewTags = ClassicTheme.createLabel(
+		prevCol,
+		"PreviewTags",
+		"1x1 · Seat",
+		UDim2.fromOffset(156, 14),
+		UDim2.fromOffset(2, 176),
+		9,
+		true,
+		ClassicTheme.Colors.BlueLink
+	)
+	previewTags:SetAttribute("ZOffset", 6)
+
+	local previewDesc = ClassicTheme.createLabel(
+		prevCol,
+		"PreviewDesc",
+		"Classic 2005 furniture.",
+		UDim2.fromOffset(156, 46),
+		UDim2.fromOffset(2, 192),
+		10,
+		false,
+		Color3.fromRGB(64, 64, 64)
+	)
+	previewDesc.TextWrapped = true
+	previewDesc:SetAttribute("ZOffset", 6)
+
+	-- Real `cat_price_box` (156x34)
+	local priceWrap = Instance.new("Frame")
+	priceWrap.Name = "PriceWrap"
+	priceWrap.Size = UDim2.fromOffset(156, 34)
+	priceWrap.Position = UDim2.fromOffset(2, 246)
+	priceWrap.BackgroundTransparency = 1
+	priceWrap:SetAttribute("ZOffset", 5)
+	priceWrap.Parent = prevCol
+
+	local priceBg = Instance.new("ImageLabel")
+	priceBg.Size = UDim2.fromOffset(156, 34)
+	priceBg.BackgroundTransparency = 1
+	priceBg:SetAttribute("ZOffset", 5)
+	RealV7SpriteCache.applySprite(priceBg, "ui_chrome", "cat_price_box")
+	priceBg.Parent = priceWrap
+
+	local priceLabel = ClassicTheme.createLabel(
+		priceWrap,
+		"PriceLabel",
+		"Cost: 3 Credits",
+		UDim2.fromScale(1, 1),
+		UDim2.fromOffset(0, 0),
+		11,
+		true,
+		Color3.fromRGB(0, 0, 0),
+		Enum.TextXAlignment.Center
+	)
+	priceLabel:SetAttribute("ZOffset", 6)
+
+	local buyBtn = ClassicTheme.createButton(
+		prevCol,
+		"BuyBtn",
+		"Buy",
+		UDim2.fromOffset(156, 26),
+		UDim2.fromOffset(2, 286),
+		ClassicTheme.Colors.ButtonPrimary,
+		ClassicTheme.Colors.TextLight
+	)
+	buyBtn:SetAttribute("ZOffset", 6)
+
+	local balanceLabel = ClassicTheme.createLabel(
+		prevCol,
+		"BalanceLbl",
+		"Your Purse: 200 Credits",
+		UDim2.fromOffset(156, 14),
+		UDim2.fromOffset(2, 316),
+		9,
+		true,
+		ClassicTheme.Colors.GoldDark,
+		Enum.TextXAlignment.Center
+	)
+	balanceLabel:SetAttribute("ZOffset", 6)
+
+	-- =========================================================================
+	-- SPACES TAB (8 Classic Wallpapers + 8 Classic Floors)
+	-- =========================================================================
+	local spacesScroll = Instance.new("ScrollingFrame")
+	spacesScroll.Name = "SpacesScroll"
+	spacesScroll.Size = UDim2.fromOffset(305, 336)
+	spacesScroll.Position = UDim2.fromOffset(10, 94)
+	spacesScroll.BackgroundColor3 = Color3.fromRGB(248, 248, 248)
+	spacesScroll.BorderSizePixel = 1
+	spacesScroll.BorderColor3 = Color3.fromRGB(186, 186, 186)
+	spacesScroll.ScrollBarThickness = 8
+	spacesScroll.CanvasSize = UDim2.fromOffset(0, (#RoomStyles.WallOrder + #RoomStyles.FloorOrder) * 36 + 68)
+	spacesScroll.Visible = false
+	spacesScroll:SetAttribute("ZOffset", 5)
+	spacesScroll.Parent = page
+
+	local spLayout = Instance.new("UIListLayout")
+	spLayout.Padding = UDim.new(0, 4)
+	spLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	spLayout.Parent = spacesScroll
+
+	local wallHdr = ClassicTheme.createLabel(
+		spacesScroll,
+		"WallHdr",
+		"  Classic Wallpapers (Guest Room)",
+		UDim2.new(1, -12, 0, 20),
+		UDim2.fromOffset(0, 0),
+		10,
+		true,
+		ClassicTheme.Colors.TitleBarBg
+	)
+	wallHdr.LayoutOrder = 1
+	wallHdr:SetAttribute("ZOffset", 6)
+
+	for idx, wallId in RoomStyles.WallOrder do
+		local wp = RoomStyles.WallStyles[wallId]
+		local wpPal = RoomStyles.getWallPalette(wallId)
+		local row = Instance.new("Frame")
+		row.Name = "Wall_" .. wallId
+		row.Size = UDim2.new(1, -12, 0, 32)
+		row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		row.BorderColor3 = Color3.fromRGB(0, 0, 0)
+		row.BorderSizePixel = 1
+		row.LayoutOrder = 10 + idx
+		row:SetAttribute("ZOffset", 6)
+		row.Parent = spacesScroll
+
+		local swR = Instance.new("Frame")
+		swR.Size = UDim2.fromOffset(20, 22)
+		swR.Position = UDim2.fromOffset(5, 5)
+		swR.BackgroundColor3 = rgb(wpPal.rightRGB)
+		swR.BorderColor3 = Color3.fromRGB(0, 0, 0)
+		swR.BorderSizePixel = 1
+		swR:SetAttribute("ZOffset", 7)
+		swR.Parent = row
+
+		local swL = Instance.new("Frame")
+		swL.Size = UDim2.fromOffset(10, 22)
+		swL.Position = UDim2.fromOffset(25, 5)
+		swL.BackgroundColor3 = rgb(wpPal.leftRGB)
+		swL.BorderColor3 = Color3.fromRGB(0, 0, 0)
+		swL.BorderSizePixel = 1
+		swL:SetAttribute("ZOffset", 7)
+		swL.Parent = row
+
+		local lbl = ClassicTheme.createLabel(row, "Title", wp.name, UDim2.fromOffset(168, 22), UDim2.fromOffset(42, 5), 10, true)
+		lbl:SetAttribute("ZOffset", 7)
+
+		local applyBtn = ClassicTheme.createButton(
+			row,
+			"ApplyWall",
+			"Apply",
+			UDim2.fromOffset(64, 22),
+			UDim2.new(1, -69, 0, 5),
+			ClassicTheme.Colors.ButtonPrimary,
+			ClassicTheme.Colors.TextLight
 		)
-		btn.TextSize = 10
-		tabButtons[tabName] = btn
+		applyBtn.TextSize = 10
+		applyBtn:SetAttribute("ZOffset", 7)
+		applyBtn.MouseButton1Click:Connect(function()
+			callbacks.onApplyWall(wallId)
+		end)
 	end
 
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "CatalogList"
-	scroll.Size = UDim2.new(1, -12, 1, -40)
-	scroll.Position = UDim2.fromOffset(6, 34)
-	scroll.BackgroundColor3 = ClassicTheme.Colors.PanelBg
-	scroll.BorderColor3 = ClassicTheme.Colors.BorderDark
-	scroll.BorderSizePixel = 1
-	scroll.ScrollBarThickness = 8
-	scroll.CanvasSize = UDim2.fromOffset(0, 0)
-	scroll.Parent = body
+	local floorHdr = ClassicTheme.createLabel(
+		spacesScroll,
+		"FloorHdr",
+		"  Classic Floors & Tiles (Guest Room)",
+		UDim2.new(1, -12, 0, 20),
+		UDim2.fromOffset(0, 0),
+		10,
+		true,
+		ClassicTheme.Colors.TitleBarBg
+	)
+	floorHdr.LayoutOrder = 100
+	floorHdr:SetAttribute("ZOffset", 6)
 
-	local listLayout = Instance.new("UIListLayout")
-	listLayout.Padding = UDim.new(0, 4)
-	listLayout.SortOrder = Enum.SortOrder.LayoutOrder
-	listLayout.Parent = scroll
+	for idx, floorId in RoomStyles.FloorOrder do
+		local fs = RoomStyles.FloorStyles[floorId]
+		local row = Instance.new("Frame")
+		row.Name = "Floor_" .. floorId
+		row.Size = UDim2.new(1, -12, 0, 32)
+		row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		row.BorderColor3 = Color3.fromRGB(0, 0, 0)
+		row.BorderSizePixel = 1
+		row.LayoutOrder = 110 + idx
+		row:SetAttribute("ZOffset", 6)
+		row.Parent = spacesScroll
+
+		local swA = Instance.new("Frame")
+		swA.Size = UDim2.fromOffset(15, 22)
+		swA.Position = UDim2.fromOffset(5, 5)
+		swA.BackgroundColor3 = rgb(fs.topRGB)
+		swA.BorderColor3 = Color3.fromRGB(0, 0, 0)
+		swA.BorderSizePixel = 1
+		swA:SetAttribute("ZOffset", 7)
+		swA.Parent = row
+
+		local swB = Instance.new("Frame")
+		swB.Size = UDim2.fromOffset(15, 22)
+		swB.Position = UDim2.fromOffset(20, 5)
+		swB.BackgroundColor3 = rgb(fs.altTopRGB)
+		swB.BorderColor3 = Color3.fromRGB(0, 0, 0)
+		swB.BorderSizePixel = 1
+		swB:SetAttribute("ZOffset", 7)
+		swB.Parent = row
+
+		local lbl = ClassicTheme.createLabel(row, "Title", fs.name, UDim2.fromOffset(168, 22), UDim2.fromOffset(42, 5), 10, true)
+		lbl:SetAttribute("ZOffset", 7)
+
+		local applyBtn = ClassicTheme.createButton(
+			row,
+			"ApplyFloor",
+			"Apply",
+			UDim2.fromOffset(64, 22),
+			UDim2.new(1, -69, 0, 5),
+			ClassicTheme.Colors.ButtonPrimary,
+			ClassicTheme.Colors.TextLight
+		)
+		applyBtn.TextSize = 10
+		applyBtn:SetAttribute("ZOffset", 7)
+		applyBtn.MouseButton1Click:Connect(function()
+			callbacks.onApplyFloor(floorId)
+		end)
+	end
+
+	-- Create right-hand category tabs
+	local tabButtons: { [string]: TextButton } = {}
+	for idx, tabName in TABS do
+		local tb = Instance.new("TextButton")
+		tb.Name = "Tab_" .. tabName
+		tb.Text = "  " .. tabName
+		tb.Size = UDim2.fromOffset(109, 24)
+		tb.Position = UDim2.fromOffset(2, 6 + (idx - 1) * 26)
+		tb.BackgroundColor3 = Color3.fromRGB(168, 194, 206)
+		tb.BorderColor3 = Color3.fromRGB(78, 110, 124)
+		tb.BorderSizePixel = 1
+		tb.Font = ClassicTheme.FontBold
+		tb.TextSize = 11
+		tb.TextColor3 = Color3.fromRGB(28, 48, 58)
+		tb.TextXAlignment = Enum.TextXAlignment.Left
+		tb.AutoButtonColor = true
+		tb:SetAttribute("ZOffset", 6)
+		tb.Parent = tabsWrap
+		tabButtons[tabName] = tb
+	end
 
 	local self: CatalogState = {
 		window = win,
 		_callbacks = callbacks,
 		_activeTab = "Plasto",
+		_selectedDefId = nil,
+		_credits = 200,
 		_tabButtons = tabButtons,
-		_scroll = scroll,
+		_headlineImg = headlineImg,
+		_furniArea = furniArea,
+		_gridWrap = gridWrap,
+		_spacesScroll = spacesScroll,
+		_previewImg = previewImg,
+		_previewName = previewName,
+		_previewTags = previewTags,
+		_previewDesc = previewDesc,
+		_priceLabel = priceLabel,
+		_balanceLabel = balanceLabel,
+		_buyBtn = buyBtn,
+		_slotHighlights = {},
 	}
+	setmetatable(self :: any, CatalogWindow)
 
 	for tabName, btn in tabButtons do
 		btn.MouseButton1Click:Connect(function()
@@ -338,13 +745,20 @@ function CatalogWindow.new(
 		end)
 	end
 
-	setmetatable(self :: any, CatalogWindow)
+	buyBtn.MouseButton1Click:Connect(function()
+		if self._selectedDefId ~= nil then
+			callbacks.onAcquireFurni(self._selectedDefId)
+		end
+	end)
+
 	renderTab(self)
 	return (self :: any) :: CatalogWindowInstance
 end
 
 function CatalogWindow.setCredits(self: CatalogState, credits: number)
-	self.window:setTitle(string.format("Habbo Catalogue — %d Credits", credits))
+	self._credits = credits
+	self._balanceLabel.Text = string.format("Your Purse: %d Credits", credits)
+	refreshSelectedProduct(self)
 end
 
 function CatalogWindow.toggle(self: CatalogState)

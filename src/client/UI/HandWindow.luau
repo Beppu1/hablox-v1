@@ -1,10 +1,12 @@
 --!strict
 --[[
 	HandWindow.luau
-	Classic Habbo V7 "My Hand" furniture inventory window (mirrors Container Hand Class.ls).
-	- 9-slot (3x3) paginated inventory grid with Prev / Next arrows
-	- Color-coded pixel swatch thumbnails + item title + footprint tags
-	- Right-side preview panel with "Place in Room" button (starts live Ghost Placement mode)
+	Authentic 1:1 2005-2006 Habbo Hotel Giant Hand Inventory
+	(exact visual concept & bitmaps from hh_room.cst `room_hand_2` + `habbo_hand_buttons.window`).
+	- Renders the real 337x176 pixel-art Giant Habbo Hand holding your furniture!
+	- 9-slot (3x3) paginated furniture tray resting cleanly on the Giant Hand
+	- Right-hand compact item preview & [Place in Room] / [Catalogue] controls
+	- Exact bottom `habbo_hand_buttons.window` strip: [Prev] [1 / N] [Next] [Close]
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -31,8 +33,7 @@ export type HandWindowInstance = {
 
 type SlotWidget = {
 	btn: TextButton,
-	swatch: Frame,
-	accent: Frame,
+	sprite: ImageLabel,
 	nameLabel: TextLabel,
 	itemId: string?,
 	defId: string?,
@@ -47,8 +48,7 @@ type HandState = {
 	_slots: { SlotWidget },
 	_pageLabel: TextLabel,
 	_countLabel: TextLabel,
-	_previewSwatch: Frame,
-	_previewAccent: Frame,
+	_previewImg: ImageLabel,
 	_previewName: TextLabel,
 	_previewMeta: TextLabel,
 	_previewDesc: TextLabel,
@@ -60,10 +60,6 @@ HandWindow.__index = HandWindow
 
 local SLOTS_PER_PAGE = 9
 
-local function rgb(t: { number }): Color3
-	return Color3.fromRGB(t[1], t[2], t[3])
-end
-
 local function applyFurniPreview(img: ImageLabel, defId: string, maxW: number, maxH: number)
 	local key = defId .. "_2_0"
 	if RealV7SpriteCache.getRect("furni", key) == nil then
@@ -71,7 +67,7 @@ local function applyFurniPreview(img: ImageLabel, defId: string, maxW: number, m
 	end
 	local rect = RealV7SpriteCache.applySprite(img, "furni", key)
 	if rect ~= nil then
-		local scale = math.min(maxW / math.max(1, rect.w), maxH / math.max(1, rect.h), 1)
+		local scale = math.min((maxW - 4) / math.max(1, rect.w), (maxH - 4) / math.max(1, rect.h), 1.2)
 		local sw = math.max(14, math.round(rect.w * scale))
 		local sh = math.max(14, math.round(rect.h * scale))
 		img.Size = UDim2.fromOffset(sw, sh)
@@ -91,11 +87,10 @@ local function refreshPreview(self: HandState)
 		end
 	end
 	if selItem == nil then
-		self._previewName.Text = "Select an item"
-		self._previewMeta.Text = "Click any slot in your Hand"
-		self._previewDesc.Text = "Press 'Place in Room', then hover a tile in a Guest Room. Press [R] to rotate and [Esc] to cancel."
-		self._previewSwatch.BackgroundColor3 = ClassicTheme.Colors.PanelInset
-		self._previewAccent.Visible = false
+		self._previewName.Text = "Your Giant Hand"
+		self._previewMeta.Text = "Empty or nothing selected"
+		self._previewDesc.Text = "Buy furniture from the Habbo Catalogue, then select an item and click 'Place in Room'."
+		self._previewImg.Visible = false
 		self._placeBtn.Visible = false
 		return
 	end
@@ -117,23 +112,9 @@ local function refreshPreview(self: HandState)
 	elseif def.canStack then
 		table.insert(tags, "Stackable")
 	end
-	if def.interactionType ~= "none" then
-		table.insert(tags, "Interactive")
-	end
 	self._previewMeta.Text = table.concat(tags, " · ")
 	self._previewDesc.Text = def.description
-	self._previewSwatch.BackgroundColor3 = Color3.fromRGB(234, 232, 224)
-	self._previewAccent.Visible = false
-	local prevImg = self._previewSwatch:FindFirstChild("FurniSprite")
-	if prevImg == nil then
-		local img = Instance.new("ImageLabel")
-		img.Name = "FurniSprite"
-		img.Parent = self._previewSwatch
-		prevImg = img
-	end
-	if prevImg ~= nil and prevImg:IsA("ImageLabel") then
-		applyFurniPreview(prevImg, def.defId, 60, 44)
-	end
+	applyFurniPreview(self._previewImg, def.defId, 134, 58)
 	self._placeBtn.Visible = true
 end
 
@@ -142,7 +123,7 @@ local function renderPage(self: HandState)
 	local totalPages = math.max(1, math.ceil(totalItems / SLOTS_PER_PAGE))
 	self._page = math.clamp(self._page, 1, totalPages)
 	self._pageLabel.Text = string.format("%d / %d", self._page, totalPages)
-	self._countLabel.Text = string.format("%d item%s in Hand", totalItems, if totalItems == 1 then "" else "s")
+	self._countLabel.Text = string.format("My Hand (%d item%s)", totalItems, if totalItems == 1 then "" else "s")
 
 	local startIdx = (self._page - 1) * SLOTS_PER_PAGE + 1
 	local selectedStillExists = false
@@ -153,7 +134,7 @@ local function renderPage(self: HandState)
 		end
 	end
 	if not selectedStillExists then
-		self._selectedItemId = if totalItems > 0 then self._items[startIdx].itemId else nil
+		self._selectedItemId = if totalItems > 0 and self._items[startIdx] ~= nil then self._items[startIdx].itemId else nil
 	end
 
 	for slotIdx = 1, SLOTS_PER_PAGE do
@@ -161,209 +142,235 @@ local function renderPage(self: HandState)
 		local item = self._items[startIdx + slotIdx - 1]
 		if item ~= nil then
 			local def = FurniCatalog.get(item.defId)
+			local isSelected = (item.itemId == self._selectedItemId)
 			w.itemId = item.itemId
 			w.defId = item.defId
-			local isSel = (item.itemId == self._selectedItemId)
-			w.btn.BackgroundColor3 = if isSel then Color3.fromRGB(255, 240, 176) else ClassicTheme.Colors.PanelInset
-			w.btn.BorderColor3 = if isSel then ClassicTheme.Colors.GoldAccent else ClassicTheme.Colors.BorderDark
-			w.swatch.Visible = true
-			w.accent.Visible = false
-			if def ~= nil then
-				w.swatch.BackgroundColor3 = Color3.fromRGB(234, 232, 224)
-				w.swatch.BorderSizePixel = 0
-				local sImg = w.swatch:FindFirstChild("FurniSprite")
-				if sImg == nil then
-					local img = Instance.new("ImageLabel")
-					img.Name = "FurniSprite"
-					img.Parent = w.swatch
-					sImg = img
-				end
-				if sImg ~= nil and sImg:IsA("ImageLabel") then
-					applyFurniPreview(sImg, def.defId, 34, 26)
-				end
-				w.nameLabel.Text = def.name
-			else
-				w.nameLabel.Text = item.defId
-			end
+			w.btn.BackgroundColor3 = if isSelected
+				then Color3.fromRGB(255, 232, 132)
+				else Color3.fromRGB(246, 240, 224)
+			w.btn.BackgroundTransparency = if isSelected then 0.08 else 0.25
+			w.btn.BorderColor3 = if isSelected then Color3.fromRGB(0, 0, 0) else Color3.fromRGB(132, 92, 56)
+			w.nameLabel.Text = if def ~= nil then def.name else item.defId
+			w.nameLabel.Visible = true
+			applyFurniPreview(w.sprite, item.defId, 68, 36)
 		else
 			w.itemId = nil
 			w.defId = nil
-			w.btn.BackgroundColor3 = Color3.fromRGB(200, 194, 178)
-			w.btn.BorderColor3 = ClassicTheme.Colors.ToolbarTopLine
-			w.swatch.Visible = false
-			w.accent.Visible = false
-			w.nameLabel.Text = ""
+			w.btn.BackgroundColor3 = Color3.fromRGB(232, 206, 174)
+			w.btn.BackgroundTransparency = 0.65
+			w.btn.BorderColor3 = Color3.fromRGB(152, 114, 78)
+			w.nameLabel.Visible = false
+			w.sprite.Visible = false
 		end
 	end
 
 	refreshPreview(self)
 end
 
-function HandWindow.new(windowManager: WindowManager.WindowManagerInstance, callbacks: HandCallbacks): HandWindowInstance
-	local win = windowManager:createWindow("hand", "My Hand (Inventory)", 430, 304, 24, 92, nil)
-
+function HandWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: HandCallbacks): HandWindowInstance
+	-- Exact classic Giant Hand silhouette in bottom-left above bottom bar
+	local win = wm:createCustomWindow("hand", 456, 244, 18, 250)
 	local body = win.body
 
+	-- Subtle floating top header pill for dragging Giant Hand
+	local dragHdr = ClassicTheme.createPanel(
+		body,
+		"HandDragHdr",
+		UDim2.fromOffset(230, 20),
+		UDim2.fromOffset(10, 0),
+		ClassicTheme.Colors.TitleBarBg
+	)
+	dragHdr.Active = true
+	dragHdr:SetAttribute("ZOffset", 6)
+	win:attachDragHandle(dragHdr)
+
 	local countLabel = ClassicTheme.createLabel(
-		body,
-		"CountLabel",
-		"0 items in Hand",
-		UDim2.fromOffset(220, 18),
-		UDim2.fromOffset(8, 4),
-		11,
-		true
+		dragHdr,
+		"CountLbl",
+		"My Hand (0 items)",
+		UDim2.new(1, -12, 1, 0),
+		UDim2.fromOffset(6, 0),
+		10,
+		true,
+		ClassicTheme.Colors.TitleText,
+		Enum.TextXAlignment.Left
 	)
+	countLabel:SetAttribute("ZOffset", 7)
 
-	local openCatBtn = ClassicTheme.createButton(
-		body,
-		"OpenCatalogBtn",
-		"+ Get More (Catalogue)",
-		UDim2.fromOffset(146, 20),
-		UDim2.new(1, -154, 0, 3),
-		ClassicTheme.Colors.GoldAccent
-	)
-	openCatBtn.TextSize = 10
+	-- =========================================================================
+	-- REAL 337x176 GIANT PIXEL-ART HABBO HAND (`hh_room.cst` :: `room_hand_2`)!
+	-- =========================================================================
+	local handArt = Instance.new("ImageLabel")
+	handArt.Name = "GiantHandSprite"
+	handArt.Size = UDim2.fromOffset(337, 176)
+	handArt.Position = UDim2.fromOffset(0, 42)
+	handArt.BackgroundTransparency = 1
+	handArt:SetAttribute("ZOffset", 2)
+	RealV7SpriteCache.applySprite(handArt, "ui_chrome", "room_hand")
+	handArt.Parent = body
 
-	-- Left 3x3 V7 Hand slot grid
+	-- 3x3 Furniture Grid resting right over the Giant Hand's palm!
 	local slots: { SlotWidget } = {}
-	for i = 0, SLOTS_PER_PAGE - 1 do
-		local col = i % 3
-		local row = math.floor(i / 3)
+	for idx = 1, SLOTS_PER_PAGE do
+		local col = (idx - 1) % 3
+		local row = math.floor((idx - 1) / 3)
+		local bx = 14 + col * 76
+		local by = 26 + row * 56
+
 		local btn = Instance.new("TextButton")
-		btn.Name = "Slot_" .. tostring(i + 1)
-		btn.Size = UDim2.fromOffset(72, 66)
-		btn.Position = UDim2.fromOffset(8 + col * 76, 28 + row * 70)
-		btn.BackgroundColor3 = ClassicTheme.Colors.PanelInset
-		btn.BorderColor3 = ClassicTheme.Colors.BorderDark
-		btn.BorderSizePixel = 1
+		btn.Name = "Slot_" .. tostring(idx)
 		btn.Text = ""
-		btn.AutoButtonColor = false
+		btn.Size = UDim2.fromOffset(72, 52)
+		btn.Position = UDim2.fromOffset(bx, by)
+		btn.BackgroundColor3 = Color3.fromRGB(246, 240, 224)
+		btn.BackgroundTransparency = 0.25
+		btn.BorderColor3 = Color3.fromRGB(132, 92, 56)
+		btn.BorderSizePixel = 1
+		btn.AutoButtonColor = true
+		btn:SetAttribute("ZOffset", 4)
 		btn.Parent = body
 
-		local swatch = Instance.new("Frame")
-		swatch.Size = UDim2.fromOffset(34, 24)
-		swatch.Position = UDim2.fromOffset(19, 8)
-		swatch.BorderSizePixel = 1
-		swatch.BorderColor3 = ClassicTheme.Colors.BorderDark
-		swatch.Parent = btn
-
-		local accent = Instance.new("Frame")
-		accent.Size = UDim2.fromOffset(34, 6)
-		accent.Position = UDim2.fromOffset(0, 18)
-		accent.BorderSizePixel = 0
-		accent.Parent = swatch
+		local sprite = Instance.new("ImageLabel")
+		sprite.Name = "FurniSprite"
+		sprite.BackgroundTransparency = 1
+		sprite.Visible = false
+		sprite:SetAttribute("ZOffset", 5)
+		sprite.Parent = btn
 
 		local nameLabel = ClassicTheme.createLabel(
 			btn,
 			"Name",
 			"",
-			UDim2.new(1, -4, 0, 26),
-			UDim2.fromOffset(2, 36),
-			9,
+			UDim2.new(1, -4, 0, 12),
+			UDim2.new(0, 2, 1, -13),
+			8,
 			true,
-			ClassicTheme.Colors.TextDark,
+			Color3.fromRGB(24, 24, 24),
 			Enum.TextXAlignment.Center
 		)
-		nameLabel.TextWrapped = true
+		nameLabel:SetAttribute("ZOffset", 6)
 
 		table.insert(slots, {
 			btn = btn,
-			swatch = swatch,
-			accent = accent,
+			sprite = sprite,
 			nameLabel = nameLabel,
 			itemId = nil,
 			defId = nil,
 		})
 	end
 
-	-- Pagination bar under 3x3 grid
-	local prevBtn = ClassicTheme.createButton(body, "PrevBtn", "< Prev", UDim2.fromOffset(60, 24), UDim2.fromOffset(8, 242))
-	local pageLabel = ClassicTheme.createLabel(
+	-- Right-hand classic V7 preview & action card
+	local sideCard = ClassicTheme.createPanel(
 		body,
-		"PageLabel",
-		"1 / 1",
-		UDim2.fromOffset(92, 24),
-		UDim2.fromOffset(74, 242),
-		11,
-		true,
-		ClassicTheme.Colors.TextDark,
-		Enum.TextXAlignment.Center
+		"PreviewCard",
+		UDim2.fromOffset(192, 186),
+		UDim2.fromOffset(254, 22),
+		ClassicTheme.Colors.WindowBg
 	)
-	local nextBtn = ClassicTheme.createButton(body, "NextBtn", "Next >", UDim2.fromOffset(60, 24), UDim2.fromOffset(172, 242))
+	sideCard:SetAttribute("ZOffset", 5)
 
-	-- Right preview & Place card
-	local previewCard = Instance.new("Frame")
-	previewCard.Name = "PreviewCard"
-	previewCard.Size = UDim2.fromOffset(172, 238)
-	previewCard.Position = UDim2.fromOffset(244, 28)
-	previewCard.BackgroundColor3 = ClassicTheme.Colors.PanelInset
-	previewCard.BorderColor3 = ClassicTheme.Colors.BorderDark
-	previewCard.BorderSizePixel = 1
-	previewCard.Parent = body
+	local prevStage = ClassicTheme.createPanel(
+		sideCard,
+		"PreviewStage",
+		UDim2.fromOffset(176, 60),
+		UDim2.fromOffset(8, 8),
+		Color3.fromRGB(255, 255, 255)
+	)
+	prevStage:SetAttribute("ZOffset", 6)
 
-	local previewSwatch = Instance.new("Frame")
-	previewSwatch.Size = UDim2.fromOffset(74, 52)
-	previewSwatch.Position = UDim2.fromOffset(49, 14)
-	previewSwatch.BackgroundColor3 = ClassicTheme.Colors.PanelBg
-	previewSwatch.BorderColor3 = ClassicTheme.Colors.BorderDark
-	previewSwatch.BorderSizePixel = 1
-	previewSwatch.Parent = previewCard
-
-	local previewAccent = Instance.new("Frame")
-	previewAccent.Size = UDim2.fromOffset(74, 14)
-	previewAccent.Position = UDim2.fromOffset(0, 38)
-	previewAccent.BorderSizePixel = 0
-	previewAccent.Visible = false
-	previewAccent.Parent = previewSwatch
+	local previewImg = Instance.new("ImageLabel")
+	previewImg.Name = "PreviewImg"
+	previewImg.BackgroundTransparency = 1
+	previewImg:SetAttribute("ZOffset", 7)
+	previewImg.Parent = prevStage
 
 	local previewName = ClassicTheme.createLabel(
-		previewCard,
+		sideCard,
 		"PreviewName",
-		"Select an item",
-		UDim2.new(1, -12, 0, 20),
-		UDim2.fromOffset(6, 74),
-		12,
-		true,
-		ClassicTheme.Colors.TextDark,
-		Enum.TextXAlignment.Center
+		"Your Giant Hand",
+		UDim2.new(1, -16, 0, 16),
+		UDim2.fromOffset(8, 72),
+		11,
+		true
 	)
+	previewName:SetAttribute("ZOffset", 6)
 
 	local previewMeta = ClassicTheme.createLabel(
-		previewCard,
+		sideCard,
 		"PreviewMeta",
 		"",
-		UDim2.new(1, -12, 0, 16),
-		UDim2.fromOffset(6, 94),
-		10,
-		false,
-		ClassicTheme.Colors.TextMuted,
-		Enum.TextXAlignment.Center
+		UDim2.new(1, -16, 0, 13),
+		UDim2.fromOffset(8, 88),
+		9,
+		true,
+		ClassicTheme.Colors.BlueLink
 	)
+	previewMeta:SetAttribute("ZOffset", 6)
 
 	local previewDesc = ClassicTheme.createLabel(
-		previewCard,
+		sideCard,
 		"PreviewDesc",
 		"",
-		UDim2.new(1, -14, 0, 74),
-		UDim2.fromOffset(7, 114),
-		10,
+		UDim2.new(1, -16, 0, 28),
+		UDim2.fromOffset(8, 102),
+		9,
 		false,
-		ClassicTheme.Colors.TextDark,
-		Enum.TextXAlignment.Left
+		ClassicTheme.Colors.TextMuted
 	)
 	previewDesc.TextWrapped = true
-	previewDesc.TextYAlignment = Enum.TextYAlignment.Top
+	previewDesc:SetAttribute("ZOffset", 6)
 
 	local placeBtn = ClassicTheme.createButton(
-		previewCard,
+		sideCard,
 		"PlaceBtn",
 		"Place in Room",
-		UDim2.new(1, -16, 0, 28),
-		UDim2.new(0, 8, 1, -36),
-		ClassicTheme.Colors.ButtonPrimary
+		UDim2.new(1, -16, 0, 24),
+		UDim2.fromOffset(8, 134),
+		ClassicTheme.Colors.ButtonPrimary,
+		ClassicTheme.Colors.TextLight
 	)
-	placeBtn.TextColor3 = ClassicTheme.Colors.TextLight
-	placeBtn.Visible = false
+	placeBtn:SetAttribute("ZOffset", 6)
+
+	local shopBtn = ClassicTheme.createButton(
+		sideCard,
+		"ShopBtn",
+		"Open Catalogue",
+		UDim2.new(1, -16, 0, 20),
+		UDim2.fromOffset(8, 161),
+		ClassicTheme.Colors.GoldAccent
+	)
+	shopBtn.TextSize = 10
+	shopBtn:SetAttribute("ZOffset", 6)
+
+	-- =========================================================================
+	-- EXACT `habbo_hand_buttons.window` BOTTOM CONTROLS ([Prev] [1/1] [Next] [Close])
+	-- =========================================================================
+	local prevBtn = ClassicTheme.createButton(body, "PrevBtn", "< Prev", UDim2.fromOffset(56, 20), UDim2.fromOffset(186, 214))
+	prevBtn.TextSize = 10
+	prevBtn:SetAttribute("ZOffset", 7)
+
+	local pageLabel = ClassicTheme.createLabel(
+		body,
+		"PageLbl",
+		"1 / 1",
+		UDim2.fromOffset(48, 20),
+		UDim2.fromOffset(244, 214),
+		10,
+		true,
+		Color3.fromRGB(255, 255, 255),
+		Enum.TextXAlignment.Center
+	)
+	pageLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	pageLabel.TextStrokeTransparency = 0
+	pageLabel:SetAttribute("ZOffset", 7)
+
+	local nextBtn = ClassicTheme.createButton(body, "NextBtn", "Next >", UDim2.fromOffset(56, 20), UDim2.fromOffset(294, 214))
+	nextBtn.TextSize = 10
+	nextBtn:SetAttribute("ZOffset", 7)
+
+	local closeBtn = ClassicTheme.createButton(body, "CloseBtn", "Close", UDim2.fromOffset(78, 20), UDim2.fromOffset(368, 214))
+	closeBtn.TextSize = 10
+	closeBtn:SetAttribute("ZOffset", 7)
 
 	local self: HandState = {
 		window = win,
@@ -374,13 +381,13 @@ function HandWindow.new(windowManager: WindowManager.WindowManagerInstance, call
 		_slots = slots,
 		_pageLabel = pageLabel,
 		_countLabel = countLabel,
-		_previewSwatch = previewSwatch,
-		_previewAccent = previewAccent,
+		_previewImg = previewImg,
 		_previewName = previewName,
 		_previewMeta = previewMeta,
 		_previewDesc = previewDesc,
 		_placeBtn = placeBtn,
 	}
+	setmetatable(self :: any, HandWindow)
 
 	for _, slot in slots do
 		slot.btn.MouseButton1Click:Connect(function()
@@ -395,27 +402,28 @@ function HandWindow.new(windowManager: WindowManager.WindowManagerInstance, call
 		self._page = math.max(1, self._page - 1)
 		renderPage(self)
 	end)
-
 	nextBtn.MouseButton1Click:Connect(function()
-		self._page += 1
+		local totalPages = math.max(1, math.ceil(#self._items / SLOTS_PER_PAGE))
+		self._page = math.min(totalPages, self._page + 1)
 		renderPage(self)
+	end)
+	closeBtn.MouseButton1Click:Connect(function()
+		win:hide()
 	end)
 
 	placeBtn.MouseButton1Click:Connect(function()
-		for _, it in self._items do
-			if it.itemId == self._selectedItemId then
-				callbacks.onStartPlace(it.itemId, it.defId)
-				win:hide()
-				break
+		for _, item in self._items do
+			if item.itemId == self._selectedItemId then
+				callbacks.onStartPlace(item.itemId, item.defId)
+				return
 			end
 		end
 	end)
 
-	openCatBtn.MouseButton1Click:Connect(function()
+	shopBtn.MouseButton1Click:Connect(function()
 		callbacks.onOpenCatalog()
 	end)
 
-	setmetatable(self :: any, HandWindow)
 	renderPage(self)
 	return (self :: any) :: HandWindowInstance
 end
@@ -438,7 +446,7 @@ function HandWindow.hide(self: HandState)
 end
 
 function HandWindow.destroy(self: HandState)
-	self.window:destroy()
+	self.window.root:Destroy()
 end
 
 return HandWindow

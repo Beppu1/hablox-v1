@@ -23,6 +23,7 @@ import {
   FOURCC_CLUT,
   readPaletteChunk,
   paletteFromClut,
+  builtinPalette,
   parseBitmapInfo,
 } from '../source_archive/shockwave_imager/src/director/index.ts';
 import {
@@ -358,6 +359,8 @@ const castMessenger = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR,
 const castPurse = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_purse.cst'))));
 const castNav = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_navigator.cst'))));
 const castClub = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_club.cst'))));
+const castPatchUk = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_patch_uk.cst'))));
+const castCatGfx = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_cat_gfx_all.cst'))));
 const castDrken = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_furni_drken.cst'))));
 const castArmas = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_furni_armas.cst'))));
 const castP1 = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_people_1.cst'))));
@@ -550,78 +553,168 @@ console.log('Building Atlas 2: room_arch (real floor tiles, walls, doorway, hili
 }
 
 // =============================================================================
-// ATLAS 3: REAL HABBO UI CHROME, TOOLBAR ICONS, BADGES & CHAT BALLOONS
+// ATLAS 3: REAL HABBO UI CHROME, TOOLBAR ICONS, PURSE, CONSOLE, NAVIGATOR, CATALOG, HAND & INFOSTAND
+// Decoded with exact Director CLUT palettes (interface palette, interface palette_messenger,
+// messenger buttons palette, purse2_palette, purse_interface_palette, nav_ui_palette, catalogue_header_palette).
 // =============================================================================
-console.log('Building Atlas 3: ui_chrome (hh_interface + hh_room + hh_messenger + hh_purse + hh_navigator + hh_club)...');
+console.log('Building Atlas 3: ui_chrome (exact 1:1 palettes across all 8 UI casts)...');
 {
-  const atlas = new ShelfAtlas(512, 768, 2);
+  const atlas = new ShelfAtlas(1024, 1024, 2);
+  const palIface = getCastPalette(castIface, 'interface palette');
+  const palMessenger = getCastPalette(castMessenger, 'interface palette_messenger');
+  const palMesButtons = getCastPalette(castPatchUk, 'messenger buttons palette');
+  const palCatHdr = getCastPalette(castPatchUk, 'catalogue_header_palette');
+  const palPurse2 = getCastPalette(castPurse, 'purse2_palette');
+  const palPurse = getCastPalette(castPurse, 'purse palette');
+  const palPurseIface = getCastPalette(castPurse, 'purse_interface_palette');
+  const palNav = getCastPalette(castNav, 'nav_ui_palette');
+  const palMac = builtinPalette(-1);
+
+  // [cast, atlasKey, memberName, keyMode, paletteOverride]
   const uiList = [
-    [castIface, 'win_tl', 'window.top.left', 'flood'],
-    [castIface, 'win_tm', 'window.top.middle', 'none'],
-    [castIface, 'win_tr', 'window.top.right', 'flood'],
-    [castIface, 'win_ml', 'window.middle.left', 'none'],
-    [castIface, 'win_mm', 'window.middle.middle', 'none'],
-    [castIface, 'win_mr', 'window.middle.right', 'none'],
-    [castIface, 'win_bl', 'window.bottom.left', 'flood'],
-    [castIface, 'win_bm', 'window.bottom.middle', 'none'],
-    [castIface, 'win_br', 'window.bottom.right', 'flood'],
-    [castIface, 'btn_close_up', 'button.close.up', 'none'],
-    [castIface, 'btn_close_down', 'button.close.down', 'none'],
-    [castIface, 'toolbar_bg', 'alapalkki_bg', 'none'],
-    [castIface, 'icon_hotel', 'building_icon', 'flood'],
-    [castIface, 'icon_nav', 'navigator.room.icon', 'flood'],
-    [castIface, 'icon_people', 'navigator.people.icon', 'flood'],
-    [castIface, 'icon_hand', 'hand_icon', 'flood'],
-    [castIface, 'icon_catalog', 'brochure_icon', 'flood'],
-    [castIface, 'icon_console', 'mes_lite_icon', 'flood'],
-    [castIface, 'icon_console_dark', 'mes_dark_icon', 'flood'],
-    [castIface, 'icon_purse', 'credits_icon', 'flood'],
-    [castIface, 'icon_hc', 'club_icon', 'flood'],
-    [castIface, 'icon_help', 'help_icon', 'flood'],
-    [castIface, 'badge_ADM', 'badge ADM', 'flood'],
-    [castIface, 'badge_HBA', 'badge HBA', 'flood'],
-    [castIface, 'badge_NWB', 'badge NWB', 'flood'],
-    [castClub, 'badge_HC1', 'badge HC1', 'flood'],
-    [castClub, 'badge_HC2', 'badge HC2', 'flood'],
-    [castIface, 'logo_hc', 'habboclub_logo', 'flood'],
-    [castIface, 'info_plate', 'info_plate', 'flood'],
-    [castIface, 'info_name_bg', 'info_name_bg', 'none'],
-    [castIface, 'info_stand_txt_bg', 'info_stand_txt_bg', 'none'],
-    [castIface, 'act_move', 'move_button_icon', 'flood'],
-    [castIface, 'act_rotate', 'rotate_button_icon', 'flood'],
-    [castIface, 'act_wave', 'pick/wave_button_icon', 'flood'],
-    [castIface, 'act_dance', 'dance_button_icon', 'flood'],
-    [castIface, 'act_delete', 'delete_button_icon', 'flood'],
-    [castIface, 'checkbox_on', 'button.checkbox.on', 'flood'],
-    [castIface, 'checkbox_off', 'button.checkbox.off', 'flood'],
-    [castIface, 'lock_doorbell', 'lock1', 'flood'],
-    [castIface, 'lock_password', 'lock2', 'flood'],
-    [castIface, 'alert_note', 'alert_note', 'flood'],
-    [castIface, 'mod_tool_icon', 'mod_tool_icon', 'flood'],
-    [castIface, 'thumb_welcome_lounge', 'thumb.welcome_lounge', 'none'],
-    // Real hh_messenger.cst Habbo Console bitmaps
-    [castMessenger, 'console_screen_l', 'screen_left', 'flood'],
-    [castMessenger, 'console_screen_m', 'screen_mid', 'none'],
-    [castMessenger, 'console_screen_r', 'screen_right', 'flood'],
-    [castMessenger, 'console_buddy_head', 'mes_smallbuddy_head', 'flood'],
-    [castMessenger, 'console_search', 'messenger_magnifier', 'flood'],
-    [castMessenger, 'console_check_on', 'messenger_check_1', 'flood'],
-    [castMessenger, 'console_check_off', 'messenger_check_0', 'flood'],
-    // Real hh_purse.cst Habbo Purse & Credits bitmaps
-    [castPurse, 'purse_top', 'purse_top', 'flood'],
-    [castPurse, 'purse_coin', 'purse_coin', 'flood'],
-    [castPurse, 'purse_coins', 'purse_coins', 'flood'],
-    [castPurse, 'purse_close', 'purse_close', 'none'],
-    // Real hh_navigator.cst Room Access Doors & Navigator icons
-    [castNav, 'door_open', 'door_open', 'flood'],
-    [castNav, 'door_closed', 'door_closed', 'flood'],
-    [castNav, 'door_password', 'door_password', 'flood'],
-    [castRoom, 'balloon_left', 'balloon.left', 'flood'],
-    [castRoom, 'balloon_middle', 'balloon.middle', 'none'],
-    [castRoom, 'balloon_pulse', 'balloon.pulse', 'flood'],
+    // Core Steel-Blue Window Chrome + Dotted Titlebar Grille + Buttons + Chat Field (hh_interface.cst)
+    [castIface, 'win_tl', 'window.top.left', 'flood', palIface],
+    [castIface, 'win_tm', 'window.top.middle', 'none', palIface],
+    [castIface, 'win_tr', 'window.top.right', 'flood', palIface],
+    [castIface, 'win_ml', 'window.middle.left', 'none', palIface],
+    [castIface, 'win_mm', 'window.middle.middle', 'none', palIface],
+    [castIface, 'win_mr', 'window.middle.right', 'none', palIface],
+    [castIface, 'win_bl', 'window.bottom.left', 'flood', palIface],
+    [castIface, 'win_bm', 'window.bottom.middle', 'none', palIface],
+    [castIface, 'win_br', 'window.bottom.right', 'flood', palIface],
+    [castIface, 'grid_tl', 'grid.top.left', 'flood', palIface],
+    [castIface, 'grid_tm', 'grid.top.middle', 'none', palIface],
+    [castIface, 'grid_tr', 'grid.top.right', 'flood', palIface],
+    [castIface, 'btn_close_up', 'button.close.up', 'none', palIface],
+    [castIface, 'btn_close_down', 'button.close.down', 'none', palIface],
+    [castIface, 'field_l', 'field.left', 'flood', palIface],
+    [castIface, 'field_m', 'field.middle', 'none', palIface],
+    [castIface, 'field_r', 'field.right', 'flood', palIface],
+    [castIface, 'dropdown_arrow', 'dropdown.arrowImage', 'none', palIface],
+    [castIface, 'radio_on', 'button.radio.on', 'flood', palIface],
+    [castIface, 'radio_off', 'button.radio.off', 'flood', palIface],
+    [castIface, 'checkbox_on', 'button.checkbox.on', 'flood', palIface],
+    [castIface, 'checkbox_off', 'button.checkbox.off', 'flood', palIface],
+
+    // Exact 54px Habbo V7 Bottom Bar + All 6 Iconic Isometric Icons + Drop Shadows (room_bar.window)
+    [castIface, 'toolbar_bg', 'alapalkki_bg', 'none', palIface],
+    [castIface, 'icon_hotel', 'building_icon', 'flood', palIface],
+    [castIface, 'icon_hotel_sd', 'building_icon_sd', 'flood', undefined],
+    [castIface, 'icon_nav', 'navigator.room.icon', 'flood', palIface],
+    [castIface, 'icon_people', 'navigator.people.icon', 'flood', palIface],
+    [castIface, 'icon_hand', 'hand_icon', 'flood', palIface],
+    [castIface, 'icon_hand_sd', 'hand_icon_sd', 'flood', undefined],
+    [castIface, 'icon_catalog', 'brochure_icon', 'flood', palIface],
+    [castIface, 'icon_catalog_sd', 'brochure_icon_sd', 'flood', undefined],
+    [castIface, 'icon_console', 'mes_lite_icon', 'flood', palIface],
+    [castIface, 'icon_console_dark', 'mes_dark_icon', 'flood', palIface],
+    [castIface, 'icon_console_sd', 'mes_icon_sd', 'flood', undefined],
+    [castIface, 'icon_purse', 'credits_icon', 'flood', palIface],
+    [castIface, 'icon_purse_sd', 'credits_icon_sd', 'flood', undefined],
+    [castIface, 'icon_hc', 'club_icon', 'flood', undefined],
+    [castIface, 'icon_help', 'help_icon', 'flood', palIface],
+    [castIface, 'icon_help_sd', 'help_icon_sd', 'flood', undefined],
+
+    // Badges & Club
+    [castIface, 'badge_ADM', 'badge ADM', 'flood', undefined],
+    [castIface, 'badge_HBA', 'badge HBA', 'flood', undefined],
+    [castIface, 'badge_NWB', 'badge NWB', 'flood', undefined],
+    [castClub, 'badge_HC1', 'badge HC1', 'flood', undefined],
+    [castClub, 'badge_HC2', 'badge HC2', 'flood', undefined],
+    [castIface, 'logo_hc', 'habboclub_logo', 'flood', undefined],
+
+    // Classic Bottom-Right Floating Info Plate & Command Icons (info_stand.window: #palette: #systemMac)
+    [castIface, 'info_plate', 'info_plate', 'flood', palMac],
+    [castIface, 'info_name_bg', 'info_name_bg', 'flood', palMac],
+    [castIface, 'info_stand_txt_bg', 'info_stand_txt_bg', 'flood', palMac],
+    [castIface, 'act_move', 'move_button_icon', 'flood', palIface],
+    [castIface, 'act_rotate', 'rotate_button_icon', 'flood', palIface],
+    [castIface, 'act_wave', 'pick/wave_button_icon', 'flood', palIface],
+    [castIface, 'act_dance', 'dance_button_icon', 'flood', palIface],
+    [castIface, 'act_delete', 'delete_button_icon', 'flood', palIface],
+
+    // Misc room/mod icons + Public Room Thumbnails
+    [castIface, 'lock_doorbell', 'lock1', 'flood', palIface],
+    [castIface, 'lock_password', 'lock2', 'flood', palIface],
+    [castIface, 'alert_note', 'alert_note', 'flood', undefined],
+    [castIface, 'mod_tool_icon', 'mod_tool_icon', 'flood', undefined],
+    [castIface, 'thumb_welcome_lounge', 'thumb.welcome_lounge', 'none', undefined],
+    [castIface, 'thumb_cafe_ole', 'thumb.cafe_ole', 'none', undefined],
+    [castIface, 'thumb_club_massiva', 'thumb.club_massiva', 'none', undefined],
+    [castIface, 'thumb_habbo_lido', 'thumb.habbo_lido', 'none', undefined],
+    [castIface, 'thumb_theatredrome', 'thumb.theatredrome', 'none', undefined],
+
+    // Real Yellow Habbo Console (hh_messenger.cst + hh_patch_uk.cst with EXACT palettes!)
+    [castMessenger, 'console_screen_l', 'screen_left', 'flood', palMessenger],
+    [castMessenger, 'console_screen_m', 'screen_mid', 'none', palMessenger],
+    [castMessenger, 'console_screen_r', 'screen_right', 'flood', palMessenger],
+    [castMessenger, 'console_buddy_head', 'mes_smallbuddy_head', 'flood', palMessenger],
+    [castMessenger, 'console_search', 'messenger_magnifier', 'flood', palMessenger],
+    [castMessenger, 'console_check_on', 'messenger_check_1', 'flood', palMessenger],
+    [castMessenger, 'console_check_off', 'messenger_check_0', 'flood', palMessenger],
+    [castMessenger, 'console_help', 'messenger_help_button', 'flood', palMessenger],
+    [castIface, 'con_grid_tl', 'grid.top.left', 'flood', palMessenger],
+    [castIface, 'con_grid_tm', 'grid.top.middle', 'none', palMessenger],
+    [castIface, 'con_grid_tr', 'grid.top.right', 'flood', palMessenger],
+    [castIface, 'con_close_up', 'button.close.up', 'none', palMessenger],
+    [castPatchUk, 'mes_1_up', 'mes_1_up', 'none', palMesButtons],
+    [castPatchUk, 'mes_1_down', 'mes_1_down', 'none', palMesButtons],
+    [castPatchUk, 'mes_2_up', 'mes_2_up', 'none', palMesButtons],
+    [castPatchUk, 'mes_2_down', 'mes_2_down', 'none', palMesButtons],
+    [castPatchUk, 'mes_3_up', 'mes_3_up', 'none', palMesButtons],
+    [castPatchUk, 'mes_3_down', 'mes_3_down', 'none', palMesButtons],
+    [castPatchUk, 'mes_4_up', 'mes_4_up', 'none', palMesButtons],
+    [castPatchUk, 'mes_4_down', 'mes_4_down', 'none', palMesButtons],
+
+    // Real Shaped Leather Habbo Purse (hh_purse.cst with EXACT purse2_palette!)
+    [castPurse, 'purse_top', 'purse_top', 'flood', palPurse2],
+    [castPurse, 'purse_top2', 'purse_top2', 'flood', palPurse2],
+    [castPurse, 'purse_a', 'purse_a', 'flood', palPurse2],
+    [castPurse, 'purse_b', 'purse_b', 'none', palPurse2],
+    [castPurse, 'purse_c', 'purse_c', 'flood', palPurse2],
+    [castPurse, 'purse_grid1', 'purse_bg_grid1', 'flood', palPurse2],
+    [castPurse, 'purse_grid2', 'purse_bg_grid2', 'none', palPurse2],
+    [castPurse, 'purse_grid3', 'purse_bg_grid3', 'flood', palPurse2],
+    [castPurse, 'purse_coin', 'purse_coin', 'flood', palPurse2],
+    [castPurse, 'purse_coins', 'purse_coins', 'flood', palPurse2],
+    [castPurse, 'purse_close', 'purse_close', 'none', palPurse2],
+    [castPurse, 'purse_fly1', 'purse_fly1', 'flood', palPurse],
+    [castPurse, 'purse_fly2', 'purse_fly2', 'flood', palPurse],
+    [castPurse, 'purse_inforow1', 'purse_inforow1', 'flood', palPurseIface],
+    [castPurse, 'purse_inforow2', 'purse_inforow2', 'none', palPurseIface],
+
+    // Real V7 Hotel Navigator (hh_navigator.cst with nav_ui_palette!)
+    [castNav, 'nav_ico_act_pr', 'nav_ico_act_pr', 'flood', palNav],
+    [castNav, 'nav_ico_pr', 'nav_ico_pr', 'flood', palNav],
+    [castNav, 'nav_ico_act_gr', 'nav_ico_act_gr', 'flood', palNav],
+    [castNav, 'nav_ico_gr', 'nav_ico_gr', 'flood', palNav],
+    [castNav, 'nav_ico_act_sr', 'nav_ico_act_sr', 'flood', palNav],
+    [castNav, 'nav_ico_act_or', 'nav_ico_act_or', 'flood', palNav],
+    [castNav, 'nav_ico_act_fv', 'nav_ico_act_fv', 'flood', palNav],
+    [castNav, 'nav_ico_roomomatic', 'nav_ico_roomomatic', 'flood', undefined],
+    [castNav, 'door_open', 'door_open', 'flood', undefined],
+    [castNav, 'door_closed', 'door_closed', 'flood', undefined],
+    [castNav, 'door_password', 'door_password', 'flood', undefined],
+
+    // Real V7 Spiral-Bound Catalogue (hh_cat_gfx_all.cst + hh_patch_uk.cst!)
+    [castCatGfx, 'cat_beam', 'catalog_bg_beam', 'flood', undefined],
+    [castCatGfx, 'cat_slot', 'catalog_bg_icon_slot', 'flood', undefined],
+    [castCatGfx, 'cat_price_box', ' ctlg_price_box', 'flood', undefined],
+    [castPatchUk, 'cat_hdr_plasto', 'catalog_plasto_headline1', 'flood', palCatHdr],
+    [castPatchUk, 'cat_hdr_mode', 'catalog_mode_headline1', 'flood', palCatHdr],
+    [castPatchUk, 'cat_hdr_area', 'catalog_area_headline1', 'flood', palCatHdr],
+    [castPatchUk, 'cat_hdr_iced', 'catalog_iced_headline1', 'flood', palCatHdr],
+    [castPatchUk, 'cat_hdr_extra', 'catalog_extra_headline1', 'flood', palCatHdr],
+    [castPatchUk, 'cat_hdr_spaces', 'catalog_spaces_headline1', 'flood', palCatHdr],
+
+    // Real V7 Giant Hand + Chat Balloons (hh_room.cst)
+    [castRoom, 'room_hand', 'room_hand_2', 'flood', undefined],
+    [castRoom, 'balloon_left', 'balloon.left', 'flood', undefined],
+    [castRoom, 'balloon_middle', 'balloon.middle', 'none', undefined],
+    [castRoom, 'balloon_pulse', 'balloon.pulse', 'flood', undefined],
   ];
-  for (const [cast, key, mem, mode] of uiList) {
-    const dec = decodeWithPalette(cast, mem, undefined, mode);
+  for (const [cast, key, mem, mode, pal] of uiList) {
+    const dec = decodeWithPalette(cast, mem, pal, mode);
     if (!dec) { console.warn('  missing UI:', mem); continue; }
     atlas.add(key, dec.width, dec.height, dec.rgba, { ax: dec.regX, ay: dec.regY });
     if (key === 'balloon_left') {

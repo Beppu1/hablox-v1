@@ -289,14 +289,22 @@ local function newInst(cls, name)
 	}
 	if cls == "TextButton" or cls == "ImageButton" then
 		props.MouseButton1Click = makeSignal()
+		props.MouseButton1Down = makeSignal()
+		props.MouseButton1Up = makeSignal()
+		props.MouseEnter = makeSignal()
+		props.MouseLeave = makeSignal()
 		props.InputBegan = makeSignal()
 		props.InputEnded = makeSignal()
 	elseif cls == "Frame" or cls == "ImageLabel" or cls == "TextLabel" or cls == "ScrollingFrame" then
+		props.MouseEnter = makeSignal()
+		props.MouseLeave = makeSignal()
 		props.InputBegan = makeSignal()
 		props.InputEnded = makeSignal()
 	elseif cls == "TextBox" then
 		props.FocusLost = makeSignal()
 		props.Focused = makeSignal()
+		props.MouseEnter = makeSignal()
+		props.MouseLeave = makeSignal()
 		props.CaptureFocus = function() end
 		props.ReleaseFocus = function() end
 	elseif cls == "TextChannel" then
@@ -572,9 +580,11 @@ assert(stage.Visible == true, "Expected RoomStage to be visible after auto-join 
 assert(visibleStageImages >= 60, "Expected >= 60 visible room floor/wall/furni/avatar sprites, got " .. tostring(visibleStageImages))
 assert(visibleAvatarImages >= 10, "Expected >= 10 visible avatar sprite layers, got " .. tostring(visibleAvatarImages))
 
--- Simulate clicking Toolbar buttons: Hotel View, Navigator, Hand, Shop, Look, Badges, Room, Zoom 2x!
+-- Simulate clicking 1:1 V7 Toolbar buttons (6 right icons + floating Room Info bar)!
+local roomInfoBar = vp:FindFirstChild("RoomBarOverlay")
+assert(roomInfoBar ~= nil, "Floating RoomBarOverlay missing!")
 local function clickBtn(name)
-	local btn = toolbar:FindFirstChild(name)
+	local btn = toolbar:FindFirstChild(name, true) or roomInfoBar:FindFirstChild(name, true)
 	assert(btn ~= nil, "Toolbar button missing: " .. name)
 	btn.MouseButton1Click:_fire()
 end
@@ -584,6 +594,7 @@ clickBtn("HandBtn")
 clickBtn("CatalogBtn")
 clickBtn("PurseBtn")
 clickBtn("ConsoleBtn")
+clickBtn("HelpBtn")
 clickBtn("LookBtn")
 clickBtn("BadgeBtn")
 clickBtn("InfoBtn")
@@ -593,21 +604,21 @@ for _ = 1, 5 do renderSteppedSig:_fire(1 / 60) end
 clickBtn("ZoomBtn")
 
 -- Milestone 4 Live Verification: Purse starting 200c -> Daily +50c -> Voucher HABLOX2005 (+100c) -> 350c!
-local purseBtn = toolbar:FindFirstChild("PurseBtn")
-assert(purseBtn ~= nil and purseBtn.Text == "200c", "Expected starting Purse 200c, got " .. tostring(purseBtn and purseBtn.Text))
+local pursePip = toolbar:FindFirstChild("CreditsPip", true)
+assert(pursePip ~= nil and pursePip.Text == "200", "Expected starting Purse pip 200, got " .. tostring(pursePip and pursePip.Text))
 local purseWin = vp:FindFirstChild("Win_purse")
 assert(purseWin ~= nil, "Habbo Purse window missing!")
 local claimDailyBtn = purseWin:FindFirstChild("ClaimDaily", true)
 assert(claimDailyBtn ~= nil, "Purse ClaimDaily button missing!")
 claimDailyBtn.MouseButton1Click:_fire()
-assert(purseBtn.Text == "250c", "Expected Purse 250c after Daily Bonus, got " .. tostring(purseBtn.Text))
+assert(pursePip.Text == "250", "Expected Purse pip 250 after Daily Bonus, got " .. tostring(pursePip.Text))
 local voucherInput = purseWin:FindFirstChild("VoucherInput", true)
 local redeemBtn = purseWin:FindFirstChild("RedeemBtn", true)
 assert(voucherInput ~= nil and redeemBtn ~= nil, "Purse voucher controls missing!")
 voucherInput.Text = "HABLOX2005"
 redeemBtn.MouseButton1Click:_fire()
-assert(purseBtn.Text == "350c", "Expected Purse 350c after HABLOX2005 voucher, got " .. tostring(purseBtn.Text))
-print("OK: Milestone 4 Purse (200c -> Daily +50c -> Voucher HABLOX2005 +100c = 350c), Console, and Room Settings verified live!")
+assert(pursePip.Text == "350", "Expected Purse pip 350 after HABLOX2005 voucher, got " .. tostring(pursePip.Text))
+print("OK: Milestone 4 Leather Purse (200c -> Daily +50c -> Voucher HABLOX2005 +100c = 350c), Yellow Console PDA, Spiral Catalogue, Giant Hand & Room Settings verified live!")
 
 -- Simulate returning to Hotel View & verify HabboUKBackdrop is visible with real EditableImage!
 clickBtn("HotelBtn")
@@ -619,7 +630,8 @@ assert(bd ~= nil and bd.ImageContent ~= nil, "HabboUKBackdrop missing EditableIm
 print("OK: Hotel View verified visible with 720x434 Habbo UK EditableImage backdrop!")
 
 -- Re-enter Welcome Lounge from Hotel View button!
-local enterBtn = hv:FindFirstChild("WelcomeCard"):FindFirstChild("EnterWelcomeBtn")
+local enterBtn = hv:FindFirstChild("EnterWelcomeBtn", true)
+assert(enterBtn ~= nil, "HotelView EnterWelcomeBtn missing!")
 enterBtn.MouseButton1Click:_fire()
 for _ = 1, 5 do
 	heartbeatSig:_fire(1 / 60)
@@ -627,14 +639,16 @@ for _ = 1, 5 do
 end
 assert(stage.Visible == true and hv.Visible == false, "Failed to re-enter Welcome Lounge from Hotel View!")
 
--- Simulate sending a classic chat message + wave + sit + dance!
-local chatWrap = toolbar:FindFirstChild("ChatWrap")
-local chatInput = chatWrap:FindFirstChild("ChatInput")
+-- Simulate sending a classic chat message + InfoStand wave / sit / dance!
+local chatInput = toolbar:FindFirstChild("ChatInput", true)
+assert(chatInput ~= nil, "Toolbar ChatInput missing!")
 chatInput.Text = "Welcome to Hablox 2005! :)"
 chatInput.FocusLost:_fire(true)
-toolbar:FindFirstChild("QuickWave").MouseButton1Click:_fire()
-toolbar:FindFirstChild("QuickSit").MouseButton1Click:_fire()
-toolbar:FindFirstChild("QuickDance").MouseButton1Click:_fire()
+local infoStand = vp:FindFirstChild("InfoStand")
+assert(infoStand ~= nil, "Floating InfoStand missing!")
+infoStand:FindFirstChild("Wave", true).MouseButton1Click:_fire()
+infoStand:FindFirstChild("Sit", true).MouseButton1Click:_fire()
+infoStand:FindFirstChild("Dance", true).MouseButton1Click:_fire()
 for _ = 1, 12 do
 	heartbeatSig:_fire(1 / 60)
 	renderSteppedSig:_fire(1 / 60)
@@ -644,7 +658,7 @@ assert(bubbles ~= nil and #bubbles:GetChildren() >= 1, "Chat balloon did not spa
 local firstBalloon = bubbles:GetChildren()[1]
 assert(firstBalloon:FindFirstChild("BalloonLeft") ~= nil and firstBalloon:FindFirstChild("BalloonRight") ~= nil,
 	"Chat balloon missing authentic left/right caps!")
-print("OK: Chat balloon (with rounded left+right caps), wave, sit, dance, zoom, Hand, Catalog, Wardrobe, Badges, Navigator & Hotel View all verified!")
+print("OK: Chat balloon (with rounded left+right caps), floating InfoStand wave/sit/dance, zoom, Giant Hand, Spiral Catalogue, Wardrobe, Badges, Navigator & Hotel View all verified!")
 print("\n============================================================")
 print("ROBLOX STUDIO END-TO-END RUNTIME SMOKE TEST: 100% PASSED!")
 print("============================================================")

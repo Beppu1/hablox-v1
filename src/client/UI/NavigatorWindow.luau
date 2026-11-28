@@ -1,9 +1,15 @@
 --!strict
 --[[
 	NavigatorWindow.luau
-	Classic 2005-2006 Habbo Hotel Navigator floating window.
-	Tabs: [Public Spaces] | [Guest Rooms] | [Create Room]
-	Displays authentic room occupancy meters, owner info, Enter buttons, and Guest Room creation.
+	Authentic 1:1 2005-2006 Habbo Hotel V7-V9 Hotel Navigator
+	(exact layout & bitmaps from hh_navigator.cst `nav_pr.window` + `nav_gr0.window` +
+	hh_interface.cst Public Space thumbnails).
+	- Two big iconic V7 top tabs (172x56):
+	  [Public Spaces] (`nav_ico_act_pr` / `nav_ico_pr`) & [Guest Rooms] (`nav_ico_act_gr` / `nav_ico_gr`)
+	- Guest Rooms sub-tabs (`Popular` / `Search` with real `nav_ico_act_sr` / `Create` with `nav_ico_roomomatic`)
+	- Real Public Space thumbnails (`thumb_welcome_lounge`, `thumb_cafe_ole`, `thumb_club_massiva`,
+	  `thumb_habbo_lido`, `thumb_theatredrome`)
+	- Real Guest Room door access icons (`door_open`, `door_closed`, `door_password`) + occupancy meters
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,13 +33,21 @@ export type NavigatorInstance = {
 	toggle: (self: NavigatorInstance) -> (),
 }
 
+type MainTab = "public" | "private" | "create"
+
 type NavigatorState = {
 	window: WindowManager.WindowHandle,
 	_callbacks: NavigatorCallbacks,
-	_activeTab: "public" | "private" | "create",
+	_activeTab: MainTab,
+	_searchQuery: string,
 	_rooms: { any },
 	_currentRoomId: string?,
-	_tabButtons: { [string]: TextButton },
+	_pubTabBtn: TextButton,
+	_pubTabIcon: ImageLabel,
+	_guestTabBtn: TextButton,
+	_guestTabIcon: ImageLabel,
+	_subBar: Frame,
+	_searchBox: TextBox,
 	_listScroll: ScrollingFrame,
 	_createPanel: Frame,
 	_selectedModelId: string,
@@ -48,6 +62,20 @@ type NavigatorState = {
 local NavigatorWindow = {}
 NavigatorWindow.__index = NavigatorWindow
 
+local function pickPublicThumb(room: any): string
+	local n = string.lower(tostring(room.name or "") .. " " .. tostring(room.roomId or ""))
+	if string.find(n, "cafe") or string.find(n, "coffee") then
+		return "thumb_cafe_ole"
+	elseif string.find(n, "club") or string.find(n, "disco") or string.find(n, "massiva") then
+		return "thumb_club_massiva"
+	elseif string.find(n, "lido") or string.find(n, "pool") then
+		return "thumb_habbo_lido"
+	elseif string.find(n, "theat") or string.find(n, "cinema") then
+		return "thumb_theatredrome"
+	end
+	return "thumb_welcome_lounge"
+end
+
 local function rebuildRoomList(self: NavigatorState)
 	for _, child in self._listScroll:GetChildren() do
 		if child:IsA("GuiObject") then
@@ -56,28 +84,109 @@ local function rebuildRoomList(self: NavigatorState)
 	end
 
 	local wantType = if self._activeTab == "public" then "public" else "private"
+	local q = string.lower(string.match(self._searchQuery, "^%s*(.-)%s*$") or "")
 	local rowY = 4
 	local shown = 0
 
 	for _, room in self._rooms do
 		if room.roomType == wantType then
+			if q ~= "" then
+				local hay = string.lower(tostring(room.name or "") .. " " .. tostring(room.ownerName or "") .. " " .. tostring(room.description or ""))
+				if string.find(hay, q, 1, true) == nil then
+					continue
+				end
+			end
+
 			shown += 1
 			local isCurrent = (room.roomId == self._currentRoomId)
+			local rowH = if wantType == "public" then 52 else 40
+			local stripeBg = if isCurrent
+				then Color3.fromRGB(255, 245, 204)
+				elseif shown % 2 == 1 then Color3.fromRGB(255, 255, 255)
+				else Color3.fromRGB(240, 245, 248)
+
 			local row = ClassicTheme.createPanel(
 				self._listScroll,
 				"Row_" .. room.roomId,
-				UDim2.new(1, -12, 0, 44),
+				UDim2.new(1, -12, 0, rowH),
 				UDim2.fromOffset(4, rowY),
-				if isCurrent then Color3.fromRGB(252, 242, 206) else ClassicTheme.Colors.PanelInset
+				stripeBg
 			)
+			row.BorderColor3 = Color3.fromRGB(190, 204, 212)
 			row:SetAttribute("ZOffset", 6)
 
-			-- Occupancy color pip
+			local textX = 8
+			if wantType == "public" then
+				-- Real 57x67 Public Space thumbnail scaled crisp to 38x44!
+				local thumbFrame = Instance.new("Frame")
+				thumbFrame.Size = UDim2.fromOffset(38, 44)
+				thumbFrame.Position = UDim2.fromOffset(5, 4)
+				thumbFrame.BackgroundColor3 = Color3.fromRGB(32, 32, 32)
+				thumbFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
+				thumbFrame.BorderSizePixel = 1
+				thumbFrame:SetAttribute("ZOffset", 7)
+				thumbFrame.Parent = row
+
+				local thumbImg = Instance.new("ImageLabel")
+				thumbImg.Size = UDim2.fromScale(1, 1)
+				thumbImg.BackgroundTransparency = 1
+				thumbImg:SetAttribute("ZOffset", 8)
+				RealV7SpriteCache.applySprite(thumbImg, "ui_chrome", pickPublicThumb(room))
+				thumbImg.Parent = thumbFrame
+				textX = 50
+			else
+				-- Real hh_navigator.cst door access icon on Guest Rooms
+				local mode = tostring(room.accessMode or "open")
+				local doorKey = if mode == "password"
+					then "door_password"
+					elseif mode == "doorbell" then "door_closed"
+					else "door_open"
+				local doorImg = Instance.new("ImageLabel")
+				doorImg.Name = "DoorIcon"
+				doorImg.Size = UDim2.fromOffset(18, 24)
+				doorImg.Position = UDim2.fromOffset(6, 8)
+				doorImg.BackgroundTransparency = 1
+				doorImg:SetAttribute("ZOffset", 7)
+				RealV7SpriteCache.applySprite(doorImg, "ui_chrome", doorKey)
+				doorImg.Parent = row
+				textX = 30
+			end
+
+			local nameLbl = ClassicTheme.createLabel(
+				row,
+				"Name",
+				room.name,
+				UDim2.new(1, -(textX + 108), 0, 16),
+				UDim2.fromOffset(textX, 5),
+				11,
+				true,
+				Color3.fromRGB(0, 0, 0),
+				Enum.TextXAlignment.Left
+			)
+			nameLbl:SetAttribute("ZOffset", 7)
+
+			local subText = if wantType == "public"
+				then (room.description or "Classic Public Space")
+				else string.format("Owner: %s", room.ownerName or "Habbo")
+			local subLbl = ClassicTheme.createLabel(
+				row,
+				"Sub",
+				subText,
+				UDim2.new(1, -(textX + 108), 0, 14),
+				UDim2.fromOffset(textX, if wantType == "public" then 24 else 21),
+				9,
+				false,
+				ClassicTheme.Colors.TextMuted,
+				Enum.TextXAlignment.Left
+			)
+			subLbl:SetAttribute("ZOffset", 7)
+
+			-- Classic V7 color-coded Occupancy Bar (`nav_rw_lf1..5` colors: grey / green / yellow / orange / red)
 			local occBadge = ClassicTheme.createPanel(
 				row,
 				"Occ",
-				UDim2.fromOffset(42, 20),
-				UDim2.fromOffset(6, 12),
+				UDim2.fromOffset(44, 18),
+				UDim2.new(1, -104, 0, math.floor((rowH - 18) * 0.5)),
 				ClassicTheme.getOccupancyColor(room.occupantCount, room.maxUsers)
 			)
 			occBadge:SetAttribute("ZOffset", 7)
@@ -88,76 +197,29 @@ local function rebuildRoomList(self: NavigatorState)
 				string.format("%d/%d", room.occupantCount, room.maxUsers),
 				UDim2.fromScale(1, 1),
 				UDim2.fromOffset(0, 0),
-				10,
+				9,
 				true,
 				ClassicTheme.Colors.TextLight,
 				Enum.TextXAlignment.Center
 			)
 			occTxt:SetAttribute("ZOffset", 8)
 
-			-- Milestone 4: Real hh_navigator.cst door access indicator on Guest Rooms
-			local nameOffsetX = 56
-			if wantType ~= "public" then
-				local mode = tostring(room.accessMode or "open")
-				local doorKey = if mode == "password"
-					then "door_password"
-					elseif mode == "doorbell" then "door_closed"
-					else "door_open"
-				local doorImg = Instance.new("ImageLabel")
-				doorImg.Name = "DoorIcon"
-				doorImg.Size = UDim2.fromOffset(18, 22)
-				doorImg.Position = UDim2.fromOffset(52, 11)
-				doorImg.BackgroundTransparency = 1
-				doorImg:SetAttribute("ZOffset", 7)
-				RealV7SpriteCache.applySprite(doorImg, "ui_chrome", doorKey)
-				doorImg.Parent = row
-				nameOffsetX = 74
-			end
-
-			local nameLbl = ClassicTheme.createLabel(
-				row,
-				"Name",
-				room.name,
-				UDim2.new(1, -(nameOffsetX + 76), 0, 18),
-				UDim2.fromOffset(nameOffsetX, 4),
-				12,
-				true,
-				ClassicTheme.Colors.TextDark,
-				Enum.TextXAlignment.Left
-			)
-			nameLbl:SetAttribute("ZOffset", 7)
-
-			local subText = if wantType == "public"
-				then (room.description or "Public Space")
-				else string.format("Owner: %s  (%s)", room.ownerName or "Habbo", room.modelId or "model_a")
-			local subLbl = ClassicTheme.createLabel(
-				row,
-				"Sub",
-				subText,
-				UDim2.new(1, -(nameOffsetX + 76), 0, 16),
-				UDim2.fromOffset(nameOffsetX, 22),
-				10,
-				false,
-				ClassicTheme.Colors.TextMuted,
-				Enum.TextXAlignment.Left
-			)
-			subLbl:SetAttribute("ZOffset", 7)
-
 			local enterBtn = ClassicTheme.createButton(
 				row,
 				"Go",
 				if isCurrent then "Here" else "Go",
-				UDim2.fromOffset(58, 24),
-				UDim2.new(1, -66, 0, 10),
+				UDim2.fromOffset(48, 22),
+				UDim2.new(1, -54, 0, math.floor((rowH - 22) * 0.5)),
 				if isCurrent then ClassicTheme.Colors.ButtonTabIdle else ClassicTheme.Colors.ButtonPrimary,
 				if isCurrent then ClassicTheme.Colors.TextDark else ClassicTheme.Colors.TextLight
 			)
+			enterBtn.TextSize = 10
 			enterBtn:SetAttribute("ZOffset", 7)
 			enterBtn.MouseButton1Click:Connect(function()
 				self._callbacks.onEnterRoom(room.roomId)
 			end)
 
-			rowY += 48
+			rowY += rowH + 4
 		end
 	end
 
@@ -165,29 +227,46 @@ local function rebuildRoomList(self: NavigatorState)
 		local emptyLbl = ClassicTheme.createLabel(
 			self._listScroll,
 			"Empty",
-			"No rooms in this category yet.",
-			UDim2.new(1, -16, 0, 24),
-			UDim2.fromOffset(8, 12),
-			11,
+			if wantType == "public"
+				then "No public spaces available."
+				elseif q ~= "" then "No Guest Rooms match your search."
+				else "No guest rooms yet! Click 'Create Your Own Room' below.",
+			UDim2.new(1, -16, 0, 36),
+			UDim2.fromOffset(8, 16),
+			10,
 			false,
 			ClassicTheme.Colors.TextMuted,
 			Enum.TextXAlignment.Center
 		)
+		emptyLbl.TextWrapped = true
 		emptyLbl:SetAttribute("ZOffset", 6)
 	end
 
-	self._listScroll.CanvasSize = UDim2.fromOffset(0, math.max(rowY + 8, 220))
+	self._listScroll.CanvasSize = UDim2.fromOffset(0, math.max(rowY + 8, 200))
 end
 
 local function refreshTabs(self: NavigatorState)
-	for tabId, btn in self._tabButtons do
-		btn.BackgroundColor3 = if tabId == self._activeTab
-			then ClassicTheme.Colors.ButtonTabActive
-			else ClassicTheme.Colors.ButtonTabIdle
-	end
+	local isPub = (self._activeTab == "public")
 	local isCreate = (self._activeTab == "create")
+
+	-- Big top tabs (`nav_pr.window` / `nav_gr0.window`: active is pure white + orange icon, inactive is steel-blue + blue icon!)
+	self._pubTabBtn.BackgroundColor3 = if isPub then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(178, 200, 212)
+	self._guestTabBtn.BackgroundColor3 = if not isPub then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(178, 200, 212)
+	RealV7SpriteCache.applySprite(self._pubTabIcon, "ui_chrome", if isPub then "nav_ico_act_pr" else "nav_ico_pr")
+	RealV7SpriteCache.applySprite(self._guestTabIcon, "ui_chrome", if not isPub then "nav_ico_act_gr" else "nav_ico_gr")
+
+	self._subBar.Visible = (self._activeTab == "private")
 	self._listScroll.Visible = not isCreate
 	self._createPanel.Visible = isCreate
+
+	if self._activeTab == "private" then
+		self._listScroll.Position = UDim2.fromOffset(0, 88)
+		self._listScroll.Size = UDim2.new(1, 0, 1, -126)
+	else
+		self._listScroll.Position = UDim2.fromOffset(0, 58)
+		self._listScroll.Size = UDim2.new(1, 0, 1, -96)
+	end
+
 	if not isCreate then
 		rebuildRoomList(self)
 	end
@@ -206,106 +285,195 @@ local function refreshCreateSelectors(self: NavigatorState)
 	end
 end
 
-function NavigatorWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: NavigatorCallbacks): NavigatorInstance
-	local win = wm:createWindow("navigator", "Hotel Navigator", 370, 356, 36, 48, nil)
+function NavigatorWindow.new(
+	wm: WindowManager.WindowManagerInstance,
+	callbacks: NavigatorCallbacks
+): NavigatorInstance
+	-- Exact classic V7 Navigator proportions (`nav_pr.window`: 374 x 432)
+	local win = wm:createWindow("navigator", "Hotel Navigator", 374, 432, 34, 46, nil)
 	local body = win.body
 
-	local tabButtons: { [string]: TextButton } = {}
-	local tabDefs = {
-		{ id = "public", label = "Public Spaces", x = 0, w = 108 },
-		{ id = "private", label = "Guest Rooms", x = 110, w = 104 },
-		{ id = "create", label = "Create Room", x = 216, w = 96 },
-	}
-	for _, t in tabDefs do
-		local b = ClassicTheme.createButton(
-			body,
-			"Tab_" .. t.id,
-			t.label,
-			UDim2.fromOffset(t.w, 24),
-			UDim2.fromOffset(t.x, 0),
-			ClassicTheme.Colors.ButtonTabIdle,
-			ClassicTheme.Colors.TextDark
-		)
-		b:SetAttribute("ZOffset", 4)
-		tabButtons[t.id] = b
-	end
+	-- =========================================================================
+	-- TWO BIG ICONIC V7 TOP TABS (exact `nav_pr.window` / `nav_gr0.window`!)
+	-- =========================================================================
+	local pubTabBtn = Instance.new("TextButton")
+	pubTabBtn.Name = "TabPublic"
+	pubTabBtn.Text = ""
+	pubTabBtn.Size = UDim2.new(0.5, -2, 0, 56)
+	pubTabBtn.Position = UDim2.fromOffset(0, 0)
+	pubTabBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	pubTabBtn.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	pubTabBtn.BorderSizePixel = 1
+	pubTabBtn.AutoButtonColor = true
+	pubTabBtn:SetAttribute("ZOffset", 4)
+	pubTabBtn.Parent = body
 
-	local refreshBtn = ClassicTheme.createButton(
-		body,
-		"RefreshBtn",
-		"Reload",
-		UDim2.fromOffset(48, 24),
-		UDim2.new(1, -48, 0, 0),
-		ClassicTheme.Colors.ButtonBg,
-		ClassicTheme.Colors.TextDark
+	local pubTabIcon = Instance.new("ImageLabel")
+	pubTabIcon.Size = UDim2.fromOffset(47, 49)
+	pubTabIcon.Position = UDim2.fromOffset(10, 3)
+	pubTabIcon.BackgroundTransparency = 1
+	pubTabIcon:SetAttribute("ZOffset", 5)
+	RealV7SpriteCache.applySprite(pubTabIcon, "ui_chrome", "nav_ico_act_pr")
+	pubTabIcon.Parent = pubTabBtn
+
+	local pubTabLbl = ClassicTheme.createLabel(
+		pubTabBtn,
+		"Lbl",
+		"Public\nSpaces",
+		UDim2.fromOffset(100, 36),
+		UDim2.fromOffset(64, 10),
+		12,
+		true,
+		Color3.fromRGB(0, 0, 0)
 	)
-	refreshBtn:SetAttribute("ZOffset", 4)
+	pubTabLbl.TextWrapped = true
+	pubTabLbl:SetAttribute("ZOffset", 5)
 
-	-- Room list scrolling container
+	local guestTabBtn = Instance.new("TextButton")
+	guestTabBtn.Name = "TabGuest"
+	guestTabBtn.Text = ""
+	guestTabBtn.Size = UDim2.new(0.5, -2, 0, 56)
+	guestTabBtn.Position = UDim2.new(0.5, 2, 0, 0)
+	guestTabBtn.BackgroundColor3 = Color3.fromRGB(178, 200, 212)
+	guestTabBtn.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	guestTabBtn.BorderSizePixel = 1
+	guestTabBtn.AutoButtonColor = true
+	guestTabBtn:SetAttribute("ZOffset", 4)
+	guestTabBtn.Parent = body
+
+	local guestTabIcon = Instance.new("ImageLabel")
+	guestTabIcon.Size = UDim2.fromOffset(38, 41)
+	guestTabIcon.Position = UDim2.fromOffset(12, 7)
+	guestTabIcon.BackgroundTransparency = 1
+	guestTabIcon:SetAttribute("ZOffset", 5)
+	RealV7SpriteCache.applySprite(guestTabIcon, "ui_chrome", "nav_ico_gr")
+	guestTabIcon.Parent = guestTabBtn
+
+	local guestTabLbl = ClassicTheme.createLabel(
+		guestTabBtn,
+		"Lbl",
+		"Guest\nRooms",
+		UDim2.fromOffset(100, 36),
+		UDim2.fromOffset(58, 10),
+		12,
+		true,
+		Color3.fromRGB(0, 0, 0)
+	)
+	guestTabLbl.TextWrapped = true
+	guestTabLbl:SetAttribute("ZOffset", 5)
+
+	-- =========================================================================
+	-- GUEST ROOMS SEARCH / FILTER SUB-BAR (with real `nav_ico_act_sr` icon!)
+	-- =========================================================================
+	local subBar = ClassicTheme.createPanel(
+		body,
+		"GuestSubBar",
+		UDim2.new(1, 0, 0, 26),
+		UDim2.fromOffset(0, 58),
+		Color3.fromRGB(224, 234, 240)
+	)
+	subBar.Visible = false
+	subBar:SetAttribute("ZOffset", 4)
+
+	local srIcon = Instance.new("ImageLabel")
+	srIcon.Size = UDim2.fromOffset(14, 14)
+	srIcon.Position = UDim2.fromOffset(6, 6)
+	srIcon.BackgroundTransparency = 1
+	srIcon:SetAttribute("ZOffset", 5)
+	RealV7SpriteCache.applySprite(srIcon, "ui_chrome", "nav_ico_act_sr")
+	srIcon.Parent = subBar
+
+	local searchBox = ClassicTheme.createTextBox(
+		subBar,
+		"SearchInput",
+		"Search rooms or owner...",
+		UDim2.new(1, -30, 0, 20),
+		UDim2.fromOffset(24, 3)
+	)
+	searchBox:SetAttribute("ZOffset", 5)
+
+	-- =========================================================================
+	-- SCROLLING ROOM LIST
+	-- =========================================================================
 	local listScroll = Instance.new("ScrollingFrame")
 	listScroll.Name = "RoomList"
-	listScroll.Size = UDim2.new(1, 0, 1, -30)
-	listScroll.Position = UDim2.fromOffset(0, 28)
-	listScroll.BackgroundColor3 = ClassicTheme.Colors.PanelBg
+	listScroll.Size = UDim2.new(1, 0, 1, -96)
+	listScroll.Position = UDim2.fromOffset(0, 58)
+	listScroll.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	listScroll.BorderSizePixel = 1
-	listScroll.BorderColor3 = ClassicTheme.Colors.BorderDark
-	listScroll.ScrollBarThickness = 8
+	listScroll.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	listScroll.ScrollBarThickness = 10
 	listScroll.CanvasSize = UDim2.fromOffset(0, 220)
 	listScroll:SetAttribute("ZOffset", 4)
 	listScroll.Parent = body
 
-	-- Create Room panel
+	-- =========================================================================
+	-- ROOM-O-MATIC CREATE GUEST ROOM PANEL
+	-- =========================================================================
 	local createPanel = ClassicTheme.createPanel(
 		body,
 		"CreatePanel",
-		UDim2.new(1, 0, 1, -30),
-		UDim2.fromOffset(0, 28),
-		ClassicTheme.Colors.PanelBg
+		UDim2.new(1, 0, 1, -96),
+		UDim2.fromOffset(0, 58),
+		Color3.fromRGB(246, 248, 250)
 	)
-	createPanel:SetAttribute("ZOffset", 4)
 	createPanel.Visible = false
+	createPanel:SetAttribute("ZOffset", 4)
 
-	local l1 = ClassicTheme.createLabel(createPanel, "L1", "Room Name:", UDim2.fromOffset(120, 16), UDim2.fromOffset(10, 8), 11, true)
-	l1:SetAttribute("ZOffset", 5)
-	local nameInput = ClassicTheme.createTextBox(createPanel, "NameBox", "My Classic Lounge", UDim2.new(1, -20, 0, 24), UDim2.fromOffset(10, 26))
+	local crHdr = ClassicTheme.createLabel(
+		createPanel,
+		"CrHdr",
+		"Room-o-matic: Create Your Own Guest Room",
+		UDim2.new(1, -16, 0, 16),
+		UDim2.fromOffset(8, 6),
+		11,
+		true,
+		ClassicTheme.Colors.TitleBarBg
+	)
+	crHdr:SetAttribute("ZOffset", 5)
+
+	local nmLbl = ClassicTheme.createLabel(createPanel, "NmLbl", "Room Name:", UDim2.fromOffset(120, 14), UDim2.fromOffset(8, 26), 10, true)
+	nmLbl:SetAttribute("ZOffset", 5)
+	local nameInput = ClassicTheme.createTextBox(createPanel, "NameInput", "My Classic Lounge", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 41))
 	nameInput:SetAttribute("ZOffset", 5)
 
-	local l2 = ClassicTheme.createLabel(createPanel, "L2", "Description:", UDim2.fromOffset(120, 16), UDim2.fromOffset(10, 56), 11, true)
-	l2:SetAttribute("ZOffset", 5)
-	local descInput = ClassicTheme.createTextBox(createPanel, "DescBox", "Come hang out!", UDim2.new(1, -20, 0, 24), UDim2.fromOffset(10, 74))
+	local dsLbl = ClassicTheme.createLabel(createPanel, "DsLbl", "Description:", UDim2.fromOffset(120, 14), UDim2.fromOffset(8, 68), 10, true)
+	dsLbl:SetAttribute("ZOffset", 5)
+	local descInput = ClassicTheme.createTextBox(createPanel, "DescInput", "Come hang out & trade!", UDim2.new(1, -16, 0, 22), UDim2.fromOffset(8, 83))
 	descInput:SetAttribute("ZOffset", 5)
 
-	local l3 = ClassicTheme.createLabel(createPanel, "L3", "Floor Layout:", UDim2.fromOffset(140, 16), UDim2.fromOffset(10, 106), 11, true)
-	l3:SetAttribute("ZOffset", 5)
+	local flLbl = ClassicTheme.createLabel(createPanel, "FlLbl", "Floorplan Layout:", UDim2.fromOffset(160, 14), UDim2.fromOffset(8, 111), 10, true)
+	flLbl:SetAttribute("ZOffset", 5)
 
 	local modelButtons: { [string]: TextButton } = {}
-	for idx, mId in RoomModels.GuestModelIds do
+	local modelOrder = { "model_a", "model_b", "model_c" }
+	for idx, mId in modelOrder do
+		local def = RoomModels[mId]
 		local mb = ClassicTheme.createButton(
 			createPanel,
-			"M_" .. mId,
-			string.upper(string.gsub(mId, "model_", "Model ")),
-			UDim2.fromOffset(80, 24),
-			UDim2.fromOffset(10 + (idx - 1) * 85, 126),
-			ClassicTheme.Colors.ButtonBg
+			"Model_" .. mId,
+			if def ~= nil then def.displayName else mId,
+			UDim2.fromOffset(106, 24),
+			UDim2.fromOffset(8 + (idx - 1) * 112, 128)
 		)
+		mb.TextSize = 10
 		mb:SetAttribute("ZOffset", 5)
 		modelButtons[mId] = mb
 	end
 
-	local l4 = ClassicTheme.createLabel(createPanel, "L4", "Max Visitors:", UDim2.fromOffset(140, 16), UDim2.fromOffset(10, 158), 11, true)
-	l4:SetAttribute("ZOffset", 5)
+	local cpLbl = ClassicTheme.createLabel(createPanel, "CpLbl", "Max Visitors:", UDim2.fromOffset(140, 14), UDim2.fromOffset(8, 158), 10, true)
+	cpLbl:SetAttribute("ZOffset", 5)
 
 	local capButtons: { [number]: TextButton } = {}
-	local caps = { 10, 25, 35, 50 }
-	for idx, cap in caps do
+	for idx, cap in { 10, 25, 50 } do
 		local cb = ClassicTheme.createButton(
 			createPanel,
 			"Cap_" .. tostring(cap),
-			tostring(cap),
-			UDim2.fromOffset(58, 22),
-			UDim2.fromOffset(10 + (idx - 1) * 64, 178),
-			ClassicTheme.Colors.ButtonBg
+			tostring(cap) .. " Habbos",
+			UDim2.fromOffset(106, 22),
+			UDim2.fromOffset(8 + (idx - 1) * 112, 174)
 		)
+		cb.TextSize = 10
 		cb:SetAttribute("ZOffset", 5)
 		capButtons[cap] = cb
 	end
@@ -314,8 +482,8 @@ function NavigatorWindow.new(wm: WindowManager.WindowManagerInstance, callbacks:
 		createPanel,
 		"Status",
 		"",
-		UDim2.new(1, -20, 0, 18),
-		UDim2.fromOffset(10, 208),
+		UDim2.new(1, -16, 0, 16),
+		UDim2.fromOffset(8, 202),
 		10,
 		false,
 		ClassicTheme.Colors.RedFull
@@ -326,20 +494,68 @@ function NavigatorWindow.new(wm: WindowManager.WindowManagerInstance, callbacks:
 		createPanel,
 		"CreateBtn",
 		"Create & Enter Room",
-		UDim2.new(1, -20, 0, 28),
-		UDim2.fromOffset(10, 232),
+		UDim2.new(1, -16, 0, 26),
+		UDim2.fromOffset(8, 224),
 		ClassicTheme.Colors.ButtonPrimary,
 		ClassicTheme.Colors.TextLight
 	)
 	submitBtn:SetAttribute("ZOffset", 5)
 
+	-- =========================================================================
+	-- BOTTOM ROOM-O-MATIC FOOTER BAR (with real `nav_ico_roomomatic` 19x36!)
+	-- =========================================================================
+	local footer = ClassicTheme.createPanel(
+		body,
+		"NavFooter",
+		UDim2.new(1, 0, 0, 34),
+		UDim2.new(0, 0, 1, -34),
+		Color3.fromRGB(224, 232, 238)
+	)
+	footer:SetAttribute("ZOffset", 4)
+
+	local romIcon = Instance.new("ImageLabel")
+	romIcon.Size = UDim2.fromOffset(16, 30)
+	romIcon.Position = UDim2.fromOffset(6, 2)
+	romIcon.BackgroundTransparency = 1
+	romIcon:SetAttribute("ZOffset", 5)
+	RealV7SpriteCache.applySprite(romIcon, "ui_chrome", "nav_ico_roomomatic")
+	romIcon.Parent = footer
+
+	local createRoomBtn = ClassicTheme.createButton(
+		footer,
+		"RoomOMaticBtn",
+		"Create Your Own Room",
+		UDim2.fromOffset(166, 22),
+		UDim2.fromOffset(28, 6),
+		ClassicTheme.Colors.GoldAccent
+	)
+	createRoomBtn.TextSize = 10
+	createRoomBtn:SetAttribute("ZOffset", 5)
+
+	local refreshBtn = ClassicTheme.createButton(
+		footer,
+		"RefreshBtn",
+		"Refresh",
+		UDim2.fromOffset(74, 22),
+		UDim2.new(1, -80, 0, 6),
+		ClassicTheme.Colors.ButtonBg
+	)
+	refreshBtn.TextSize = 10
+	refreshBtn:SetAttribute("ZOffset", 5)
+
 	local self: NavigatorState = {
 		window = win,
 		_callbacks = callbacks,
 		_activeTab = "public",
+		_searchQuery = "",
 		_rooms = {},
 		_currentRoomId = nil,
-		_tabButtons = tabButtons,
+		_pubTabBtn = pubTabBtn,
+		_pubTabIcon = pubTabIcon,
+		_guestTabBtn = guestTabBtn,
+		_guestTabIcon = guestTabIcon,
+		_subBar = subBar,
+		_searchBox = searchBox,
 		_listScroll = listScroll,
 		_createPanel = createPanel,
 		_selectedModelId = "model_a",
@@ -351,15 +567,27 @@ function NavigatorWindow.new(wm: WindowManager.WindowManagerInstance, callbacks:
 		_statusLabel = statusLabel,
 	}
 
-	for tabId, btn in tabButtons do
-		btn.MouseButton1Click:Connect(function()
-			self._activeTab = tabId :: any
-			refreshTabs(self)
-		end)
-	end
-
+	pubTabBtn.MouseButton1Click:Connect(function()
+		self._activeTab = "public"
+		refreshTabs(self)
+	end)
+	guestTabBtn.MouseButton1Click:Connect(function()
+		self._activeTab = "private"
+		refreshTabs(self)
+	end)
+	createRoomBtn.MouseButton1Click:Connect(function()
+		self._activeTab = if self._activeTab == "create" then "private" else "create"
+		refreshTabs(self)
+	end)
 	refreshBtn.MouseButton1Click:Connect(function()
 		callbacks.onRefresh()
+	end)
+
+	searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+		self._searchQuery = searchBox.Text
+		if self._activeTab == "private" then
+			rebuildRoomList(self)
+		end
 	end)
 
 	for mId, btn in modelButtons do
@@ -402,7 +630,6 @@ function NavigatorWindow.setRooms(self: NavigatorState, rooms: { any }, currentR
 	self._currentRoomId = currentRoomId
 	if self._activeTab ~= "create" then
 		rebuildRoomList(self)
-		self.window:focus()
 	end
 end
 

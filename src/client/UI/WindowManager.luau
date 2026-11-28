@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local WindowLayoutLogic = require(Shared.UI.WindowLayoutLogic)
 local ClassicTheme = require(script.Parent.ClassicTheme)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type WindowHandle = {
 	id: string,
@@ -214,13 +215,21 @@ function WindowManager.createWindow(
 	local closeBtn = ClassicTheme.createButton(
 		titleBar,
 		"CloseBtn",
-		"X",
-		UDim2.fromOffset(18, 16),
-		UDim2.new(1, -22, 0, 4),
-		ClassicTheme.Colors.GoldAccent,
+		"",
+		UDim2.fromOffset(17, 17),
+		UDim2.new(1, -21, 0, 3),
+		ClassicTheme.Colors.TitleBarBg,
 		ClassicTheme.Colors.BorderDark
 	)
+	closeBtn.BorderSizePixel = 0
+	closeBtn.BackgroundTransparency = 1
 	closeBtn:SetAttribute("ZOffset", 5)
+	local closeImg = Instance.new("ImageLabel")
+	closeImg.Name = "CloseSprite"
+	closeImg.Size = UDim2.fromScale(1, 1)
+	closeImg:SetAttribute("ZOffset", 6)
+	RealV7SpriteCache.applySprite(closeImg, "ui_chrome", "btn_close_up")
+	closeImg.Parent = closeBtn
 
 	local body = Instance.new("Frame")
 	body.Name = "Body"

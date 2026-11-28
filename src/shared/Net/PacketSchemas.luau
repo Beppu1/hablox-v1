@@ -1,7 +1,7 @@
 --!strict
 --[[
 	PacketSchemas.luau
-	Shared network remote names & payload type definitions (Milestones 1 & 2).
+	Typed client-server packet definitions and RemoteEvent registry for Hablox v1 (Milestones 1, 2 & 3).
 ]]
 
 export type AvatarSnapshot = {
@@ -24,6 +24,23 @@ export type AvatarSnapshot = {
 	targetX: number?,
 	targetY: number?,
 	targetZ: number?,
+}
+
+export type PlacedFurniPacket = {
+	itemId: string,
+	defId: string,
+	ownerUserId: number,
+	ownerName: string,
+	x: number,
+	y: number,
+	z: number,
+	dir: number,
+	state: number,
+}
+
+export type HandItemPacket = {
+	itemId: string,
+	defId: string,
 }
 
 export type RoomSummary = {
@@ -54,6 +71,7 @@ export type RoomSnapshotPacket = {
 	wallId: string,
 	heightmap: string,
 	avatars: { AvatarSnapshot },
+	furni: { PlacedFurniPacket },
 	availableRooms: { RoomSummary },
 }
 
@@ -92,19 +110,50 @@ export type AvatarUpdatedPacket = {
 	action: string?,
 	danceStyle: number?,
 	wave: boolean?,
-	gesture: string?,
 	speak: boolean?,
+	gesture: string?,
+}
+
+export type AvatarLeftPacket = {
+	userId: number,
+}
+
+export type LeftRoomPacket = {
+	availableRooms: { RoomSummary },
+}
+
+export type NavigatorListPacket = {
+	rooms: { RoomSummary },
+}
+
+export type InventorySnapshotPacket = {
+	items: { HandItemPacket },
+}
+
+export type FurniRemovedPacket = {
+	itemId: string,
+}
+
+export type RoomStyleUpdatedPacket = {
+	roomId: string,
+	wallId: string,
+	floorId: string,
+}
+
+export type SystemErrorPacket = {
+	code: string,
+	message: string,
 }
 
 local PacketSchemas = {}
 
 PacketSchemas.RemoteNames = table.freeze({
-	-- Client -> Server (M1)
+	-- Client -> Server (Milestone 1)
 	RequestWalk = "RequestWalk",
 	RequestSwitchRoom = "RequestSwitchRoom",
 	RequestRoomSnapshot = "RequestRoomSnapshot",
 
-	-- Client -> Server (M2)
+	-- Client -> Server (Milestone 2)
 	RequestLeaveRoom = "RequestLeaveRoom",
 	RequestNavigatorList = "RequestNavigatorList",
 	RequestCreateRoom = "RequestCreateRoom",
@@ -114,7 +163,16 @@ PacketSchemas.RemoteNames = table.freeze({
 	RequestAvatarAction = "RequestAvatarAction",
 	RequestLookAt = "RequestLookAt",
 
-	-- Server -> Client (M1)
+	-- Client -> Server (Milestone 3: Furniture & Room Building)
+	RequestInventory = "RequestInventory",
+	RequestCatalogAcquire = "RequestCatalogAcquire",
+	RequestPlaceFurni = "RequestPlaceFurni",
+	RequestMoveFurni = "RequestMoveFurni",
+	RequestPickupFurni = "RequestPickupFurni",
+	RequestToggleFurni = "RequestToggleFurni",
+	RequestSetRoomStyle = "RequestSetRoomStyle",
+
+	-- Server -> Client (Milestone 1)
 	RoomSnapshot = "RoomSnapshot",
 	AvatarJoined = "AvatarJoined",
 	AvatarLeft = "AvatarLeft",
@@ -122,10 +180,17 @@ PacketSchemas.RemoteNames = table.freeze({
 	AvatarStop = "AvatarStop",
 	SystemError = "SystemError",
 
-	-- Server -> Client (M2)
+	-- Server -> Client (Milestone 2)
 	LeftRoom = "LeftRoom",
 	NavigatorList = "NavigatorList",
 	AvatarUpdated = "AvatarUpdated",
+
+	-- Server -> Client (Milestone 3: Furniture & Room Building)
+	InventorySnapshot = "InventorySnapshot",
+	FurniPlaced = "FurniPlaced",
+	FurniUpdated = "FurniUpdated",
+	FurniRemoved = "FurniRemoved",
+	RoomStyleUpdated = "RoomStyleUpdated",
 })
 
 return table.freeze(PacketSchemas)

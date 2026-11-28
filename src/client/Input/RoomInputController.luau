@@ -1,22 +1,33 @@
 --!strict
 --[[
 	RoomInputController.luau
-	Client-side input handler for the 2D isometric room viewport (Milestones 1 & 2):
-	- Left-click avatar -> selects avatar (Info Stand + turns local head toward them)
-	- Left-click tile -> sends tile coordinate to server via onTileClicked(x, y)
-	- Left-click doorway tile -> invokes onDoorClicked(x, y) (classic V9 click-door-to-leave!)
-	- Right-click drag or middle-click drag -> pans the room camera
-	- Keyboard Z -> toggles integer 1x / 2x zoom
+	Client-side input handler for the 2D isometric room viewport (Milestones 1, 2 & 3):
+	- Active Ghost Placement/Move mode:
+	    * Left-click -> confirms placement/move on hovered tile
+	    * Keyboard R -> rotates ghost to next valid direction
+	    * Keyboard Escape or Right-click -> cancels ghost mode
+	- Normal room mode:
+	    * Left-click avatar -> selects avatar (Info Stand + turn head)
+	    * Left-click placed furniture -> selects furni (Furni Stand); double-click toggles interactive furni!
+	      (Clicking a seat/rug tile still allows walking/sitting cleanly when clicking its floor edge or if already selected)
+	    * Left-click tile -> walks to tile (auto-sits on chairs/sofas, auto-lays on beds!)
+	    * Left-click doorway -> exits to Hotel View when already on doorway
+	    * Right-click or Middle-click drag -> pans the room camera
+	    * Keyboard Z -> toggles integer 1x / 2x zoom
 ]]
 
 local UserInputService = game:GetService("UserInputService")
 
 export type InputCallbacks = {
 	onAvatarClicked: (userId: number) -> (),
+	onFurniClicked: (itemId: string, isDoubleClick: boolean) -> (),
 	onTileClicked: (x: number, y: number) -> (),
 	onDoorClicked: (x: number, y: number) -> (),
 	onEmptyClicked: () -> (),
 	onZoomToggled: (newZoom: number) -> (),
+	onGhostConfirm: (mode: "place" | "move", itemId: string, x: number, y: number, dir: number, valid: boolean) -> (),
+	onGhostCancel: () -> (),
+	onGhostRotate: () -> (),
 }
 
 export type InputControllerInstance = {
@@ -31,6 +42,8 @@ type ControllerState = {
 	_enabled: boolean,
 	_isDragging: boolean,
 	_lastDragPos: Vector2?,
+	_lastFurniClickId: string?,
+	_lastFurniClickAt: number,
 	_connections: { RBXScriptConnection },
 }
 
@@ -49,6 +62,8 @@ function RoomInputController.new(
 		_enabled = true,
 		_isDragging = false,
 		_lastDragPos = nil,
+		_lastFurniClickId = nil,
+		_lastFurniClickAt = 0,
 		_connections = {},
 	}
 
@@ -59,8 +74,34 @@ function RoomInputController.new(
 				return
 			end
 
+			local ghost = self._renderer:getPlacementGhost()
+
+			if input.UserInputType == Enum.UserInputType.Keyboard then
+				if input.KeyCode == Enum.KeyCode.Z then
+					local nextZoom = self._renderer:toggleZoom()
+					self._callbacks.onZoomToggled(nextZoom)
+				elseif ghost ~= nil and input.KeyCode == Enum.KeyCode.R then
+					self._callbacks.onGhostRotate()
+				elseif ghost ~= nil and input.KeyCode == Enum.KeyCode.Escape then
+					self._callbacks.onGhostCancel()
+				end
+				return
+			end
+
 			if input.UserInputType == Enum.UserInputType.MouseButton1 then
 				local pos = input.Position
+
+				-- Placement / Move Ghost Mode takes top priority on left-click
+				if ghost ~= nil then
+					local tx, ty = self._renderer:pickTileAtScreen(pos.X, pos.Y)
+					if tx ~= nil and ty ~= nil then
+						self._callbacks.onGhostConfirm(ghost.mode, ghost.itemId, tx, ty, ghost.dir, ghost.valid)
+					else
+						self._callbacks.onGhostCancel()
+					end
+					return
+				end
+
 				-- Priority 1: Avatar click selection
 				local hitUserId = self._renderer:pickAvatarAtScreen(pos.X, pos.Y)
 				if hitUserId ~= nil then
@@ -68,7 +109,26 @@ function RoomInputController.new(
 					return
 				end
 
-				-- Priority 2: Tile / doorway click
+				-- Priority 2: Furni click selection (with double-click quick toggle!)
+				local hitFurniId = self._renderer:pickFurniAtScreen(pos.X, pos.Y)
+				if hitFurniId ~= nil then
+					local now = os.clock()
+					local isDouble = (self._lastFurniClickId == hitFurniId) and ((now - self._lastFurniClickAt) <= 0.42)
+					self._lastFurniClickId = hitFurniId
+					self._lastFurniClickAt = now
+					self._callbacks.onFurniClicked(hitFurniId, isDouble)
+					-- If it's a seat, bed, or rug, also walk onto it so sitting/laying feels instant like classic Habbo!
+					local inspect = self._renderer:getFurniInspectData(hitFurniId)
+					if inspect ~= nil and inspect.def ~= nil and (inspect.def.canSit or inspect.def.canLay or inspect.def.isRug) then
+						local tx, ty = self._renderer:pickTileAtScreen(pos.X, pos.Y)
+						if tx ~= nil and ty ~= nil then
+							self._callbacks.onTileClicked(tx, ty)
+						end
+					end
+					return
+				end
+
+				-- Priority 3: Tile / doorway click
 				local tx, ty = self._renderer:pickTileAtScreen(pos.X, pos.Y)
 				if tx ~= nil and ty ~= nil then
 					local doorX, doorY = self._renderer:getDoorTile()
@@ -84,11 +144,12 @@ function RoomInputController.new(
 				input.UserInputType == Enum.UserInputType.MouseButton2
 				or input.UserInputType == Enum.UserInputType.MouseButton3
 			then
+				if ghost ~= nil and input.UserInputType == Enum.UserInputType.MouseButton2 then
+					self._callbacks.onGhostCancel()
+					return
+				end
 				self._isDragging = true
 				self._lastDragPos = Vector2.new(input.Position.X, input.Position.Y)
-			elseif input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == Enum.KeyCode.Z then
-				local nextZoom = self._renderer:toggleZoom()
-				self._callbacks.onZoomToggled(nextZoom)
 			end
 		end)
 	)

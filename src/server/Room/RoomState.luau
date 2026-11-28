@@ -1,10 +1,10 @@
 --!strict
 --[[
 	RoomState.luau
-	Server-authoritative room simulation instance (Milestones 1 & 2).
+	Server-authoritative room simulation instance (Milestones 1, 2 & 3).
 	Owns the room's parsed heightmap, occupancy grid, active avatar entities,
-	pathfinding, exact 500ms V7 walk ticks, and M2 avatar social state
-	(look, motto, badges, actions, dances, head-turning, speaking emotes).
+	placed furniture (multi-tile footprints, stacking, seats, beds, rugs, gates, lamps, dice),
+	wall/floor customization, pathfinding, exact 500ms V7 walk ticks, and ownership checks.
 ]]
 
 export type PathStep = {
@@ -35,6 +35,18 @@ export type ServerAvatar = {
 	nextStepAt: number,
 	pendingGoalX: number?,
 	pendingGoalY: number?,
+}
+
+export type PlacedFurni = {
+	itemId: string,
+	defId: string,
+	ownerUserId: number,
+	ownerName: string,
+	x: number,
+	y: number,
+	z: number,
+	dir: number,
+	state: number,
 }
 
 export type RoomConfig = {
@@ -70,6 +82,10 @@ export type RoomEventCallbacks = {
 	onAvatarStep: ((roomId: string, packet: any) -> ())?,
 	onAvatarStop: ((roomId: string, packet: any) -> ())?,
 	onAvatarUpdated: ((roomId: string, packet: any) -> ())?,
+	onFurniPlaced: ((roomId: string, packet: any) -> ())?,
+	onFurniUpdated: ((roomId: string, packet: any) -> ())?,
+	onFurniRemoved: ((roomId: string, packet: any) -> ())?,
+	onRoomStyleUpdated: ((roomId: string, packet: any) -> ())?,
 }
 
 export type SharedDeps = {
@@ -79,6 +95,9 @@ export type SharedDeps = {
 	OccupancyGrid: any,
 	Pathfinder: any,
 	AvatarAnimator: any,
+	FurniCatalog: any,
+	FurniPlacement: any,
+	RoomStyles: any,
 }
 
 type RoomStateInternal = {
@@ -101,6 +120,8 @@ type RoomStateInternal = {
 	occupancy: any,
 	avatars: { [number]: ServerAvatar },
 	occupantCount: number,
+	placedFurni: { [string]: PlacedFurni },
+	furniCount: number,
 	_deps: SharedDeps,
 	_callbacks: RoomEventCallbacks,
 }
@@ -124,6 +145,8 @@ export type RoomStateInstance = {
 	heightmap: any,
 	occupancy: any,
 	occupantCount: number,
+	furniCount: number,
+	canModifyRoom: (self: RoomStateInstance, userId: number) -> boolean,
 	addAvatar: (self: RoomStateInstance, profile: AvatarJoinProfile) -> (boolean, any?),
 	removeAvatar: (self: RoomStateInstance, userId: number) -> boolean,
 	getAvatar: (self: RoomStateInstance, userId: number) -> ServerAvatar?,
@@ -134,6 +157,31 @@ export type RoomStateInstance = {
 	triggerAvatarAction: (self: RoomStateInstance, userId: number, actionType: string, param: number?) -> boolean,
 	lookAtTile: (self: RoomStateInstance, userId: number, targetX: number, targetY: number) -> boolean,
 	emitAvatarSpeak: (self: RoomStateInstance, userId: number, gesture: string, triggerWave: boolean) -> (),
+	placeFurni: (
+		self: RoomStateInstance,
+		itemId: string,
+		defId: string,
+		ownerUserId: number,
+		ownerName: string,
+		x: number,
+		y: number,
+		dir: number,
+		bypassOwnership: boolean?
+	) -> (boolean, PlacedFurni?, string?),
+	moveFurni: (
+		self: RoomStateInstance,
+		actorUserId: number,
+		itemId: string,
+		x: number,
+		y: number,
+		dir: number
+	) -> (boolean, PlacedFurni?, string?),
+	pickupFurni: (self: RoomStateInstance, actorUserId: number, itemId: string) -> (boolean, PlacedFurni?, string?),
+	toggleFurniState: (self: RoomStateInstance, actorUserId: number, itemId: string) -> (boolean, PlacedFurni?, string?),
+	setRoomStyle: (self: RoomStateInstance, actorUserId: number, wallId: string?, floorId: string?) -> (boolean, string?),
+	getFurni: (self: RoomStateInstance, itemId: string) -> PlacedFurni?,
+	getAllFurniMap: (self: RoomStateInstance) -> { [string]: PlacedFurni },
+	loadSavedLayout: (self: RoomStateInstance, wallId: string, floorId: string, furniList: { any }) -> (),
 	stepSimulation: (self: RoomStateInstance, nowSec: number) -> (),
 	buildAvatarSnapshot: (self: RoomStateInstance, avatar: ServerAvatar) -> any,
 	buildRoomSnapshot: (self: RoomStateInstance, availableRooms: { any }) -> any,
@@ -141,6 +189,8 @@ export type RoomStateInstance = {
 
 local RoomState = {}
 RoomState.__index = RoomState
+
+local MAX_FURNI_PER_ROOM = 150
 
 function RoomState.new(
 	deps: SharedDeps,
@@ -170,12 +220,40 @@ function RoomState.new(
 		occupancy = occupancy,
 		avatars = {},
 		occupantCount = 0,
+		placedFurni = {},
+		furniCount = 0,
 		_deps = deps,
 		_callbacks = callbacks or {},
 	}
 
 	setmetatable(self :: any, RoomState)
 	return (self :: any) :: RoomStateInstance
+end
+
+function RoomState.canModifyRoom(self: RoomStateInternal, userId: number): boolean
+	if self.roomType == "public" then
+		return false
+	end
+	-- Classic starter sandbox rooms (ownerUserId == 0) allow any player to test building;
+	-- player-owned Guest Rooms strictly restrict modification to the room owner!
+	if self.ownerUserId == 0 then
+		return true
+	end
+	return self.ownerUserId == userId
+end
+
+local function cloneFurniPacket(f: PlacedFurni): any
+	return {
+		itemId = f.itemId,
+		defId = f.defId,
+		ownerUserId = f.ownerUserId,
+		ownerName = f.ownerName,
+		x = f.x,
+		y = f.y,
+		z = f.z,
+		dir = f.dir,
+		state = f.state,
+	}
 end
 
 function RoomState.buildAvatarSnapshot(_self: RoomStateInternal, avatar: ServerAvatar): any
@@ -220,6 +298,14 @@ function RoomState.buildRoomSnapshot(self: RoomStateInternal, availableRooms: { 
 		return a.userId < b.userId
 	end)
 
+	local furniList: { any } = {}
+	for _, f in self.placedFurni do
+		table.insert(furniList, cloneFurniPacket(f))
+	end
+	table.sort(furniList, function(a: any, b: any): boolean
+		return a.itemId < b.itemId
+	end)
+
 	return {
 		roomId = self.roomId,
 		name = self.name,
@@ -236,6 +322,7 @@ function RoomState.buildRoomSnapshot(self: RoomStateInternal, availableRooms: { 
 		wallId = self.wallId,
 		heightmap = self.heightmapRaw,
 		avatars = avatarList,
+		furni = furniList,
 		availableRooms = availableRooms,
 	}
 end
@@ -384,7 +471,6 @@ function RoomState.triggerAvatarAction(
 		if avatar.isMoving then
 			return false
 		end
-		-- Classic Habbo floor-sit rounds diagonal bodyDir to nearest even cardinal direction (0,2,4,6)
 		local cardinalDir = math.floor(avatar.bodyDir / 2) * 2
 		avatar.bodyDir = cardinalDir
 		avatar.headDir = cardinalDir
@@ -464,14 +550,338 @@ function RoomState.emitAvatarSpeak(
 	})
 end
 
+-- =========================================================================
+-- Milestone 3: Authoritative Furniture Placement, Move, Pickup, Toggle & Style
+-- =========================================================================
+
+local function refreshAvatarsAfterFurniChange(self: RoomStateInternal)
+	for _, av in self.avatars do
+		if not av.isMoving then
+			local inter = self.occupancy:getTileInteraction(av.x, av.y)
+			if inter ~= nil then
+				local changed = false
+				if math.abs(av.z - inter.z) > 1e-3 then
+					av.z = inter.z
+					changed = true
+				end
+				if inter.kind == "floor" and (av.action == "sit" or av.action == "lay") then
+					av.action = "std"
+					changed = true
+				elseif inter.kind == "seat" and av.action ~= "sit" then
+					av.action = "sit"
+					if inter.dir ~= nil then
+						av.bodyDir = inter.dir
+						av.headDir = inter.dir
+					end
+					changed = true
+				elseif inter.kind == "lay" and av.action ~= "lay" then
+					av.action = "lay"
+					if inter.dir ~= nil then
+						av.bodyDir = inter.dir
+						av.headDir = inter.dir
+					end
+					changed = true
+				end
+				if changed and self._callbacks.onAvatarStop ~= nil then
+					self._callbacks.onAvatarStop(self.roomId, {
+						userId = av.userId,
+						x = av.x,
+						y = av.y,
+						z = av.z,
+						bodyDir = av.bodyDir,
+						headDir = av.headDir,
+						action = av.action,
+					})
+				end
+			end
+		end
+	end
+end
+
+function RoomState.placeFurni(
+	self: RoomStateInternal,
+	itemId: string,
+	defId: string,
+	ownerUserId: number,
+	ownerName: string,
+	x: number,
+	y: number,
+	dir: number,
+	bypassOwnership: boolean?
+): (boolean, PlacedFurni?, string?)
+	if not bypassOwnership and not RoomState.canModifyRoom(self, ownerUserId) then
+		return false, nil, "NO_ROOM_RIGHTS"
+	end
+	if self.furniCount >= MAX_FURNI_PER_ROOM then
+		return false, nil, "ROOM_FURNI_LIMIT"
+	end
+	if self.placedFurni[itemId] ~= nil then
+		return false, nil, "DUPLICATE_ITEM_ID"
+	end
+
+	local def = self._deps.FurniCatalog.get(defId)
+	if def == nil then
+		return false, nil, "UNKNOWN_FURNI_DEF"
+	end
+
+	local ok, resolvedZ, reason = self._deps.FurniPlacement.validatePlacement(
+		self.heightmap,
+		self.placedFurni,
+		self.avatars,
+		def,
+		x,
+		y,
+		dir,
+		self.doorX,
+		self.doorY,
+		nil
+	)
+	if not ok then
+		return false, nil, reason
+	end
+
+	local placed: PlacedFurni = {
+		itemId = itemId,
+		defId = defId,
+		ownerUserId = ownerUserId,
+		ownerName = ownerName,
+		x = x,
+		y = y,
+		z = resolvedZ,
+		dir = dir,
+		state = 0,
+	}
+	self.placedFurni[itemId] = placed
+	self.furniCount += 1
+	self.occupancy:rebuildFurniture(self.placedFurni)
+	refreshAvatarsAfterFurniChange(self)
+
+	if self._callbacks.onFurniPlaced ~= nil then
+		self._callbacks.onFurniPlaced(self.roomId, cloneFurniPacket(placed))
+	end
+	return true, placed, nil
+end
+
+function RoomState.moveFurni(
+	self: RoomStateInternal,
+	actorUserId: number,
+	itemId: string,
+	x: number,
+	y: number,
+	dir: number
+): (boolean, PlacedFurni?, string?)
+	if not RoomState.canModifyRoom(self, actorUserId) then
+		return false, nil, "NO_ROOM_RIGHTS"
+	end
+	local existing = self.placedFurni[itemId]
+	if existing == nil then
+		return false, nil, "FURNI_NOT_FOUND"
+	end
+	local def = self._deps.FurniCatalog.get(existing.defId)
+	if def == nil then
+		return false, nil, "UNKNOWN_FURNI_DEF"
+	end
+
+	local ok, resolvedZ, reason = self._deps.FurniPlacement.validatePlacement(
+		self.heightmap,
+		self.placedFurni,
+		self.avatars,
+		def,
+		x,
+		y,
+		dir,
+		self.doorX,
+		self.doorY,
+		itemId
+	)
+	if not ok then
+		return false, nil, reason
+	end
+
+	existing.x = x
+	existing.y = y
+	existing.z = resolvedZ
+	existing.dir = dir
+	self.occupancy:rebuildFurniture(self.placedFurni)
+	refreshAvatarsAfterFurniChange(self)
+
+	if self._callbacks.onFurniUpdated ~= nil then
+		self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(existing))
+	end
+	return true, existing, nil
+end
+
+function RoomState.pickupFurni(
+	self: RoomStateInternal,
+	actorUserId: number,
+	itemId: string
+): (boolean, PlacedFurni?, string?)
+	if not RoomState.canModifyRoom(self, actorUserId) then
+		return false, nil, "NO_ROOM_RIGHTS"
+	end
+	local existing = self.placedFurni[itemId]
+	if existing == nil then
+		return false, nil, "FURNI_NOT_FOUND"
+	end
+
+	self.placedFurni[itemId] = nil
+	self.furniCount = math.max(0, self.furniCount - 1)
+	self.occupancy:rebuildFurniture(self.placedFurni)
+	refreshAvatarsAfterFurniChange(self)
+
+	if self._callbacks.onFurniRemoved ~= nil then
+		self._callbacks.onFurniRemoved(self.roomId, { itemId = itemId })
+	end
+	return true, existing, nil
+end
+
+function RoomState.toggleFurniState(
+	self: RoomStateInternal,
+	actorUserId: number,
+	itemId: string
+): (boolean, PlacedFurni?, string?)
+	local existing = self.placedFurni[itemId]
+	if existing == nil then
+		return false, nil, "FURNI_NOT_FOUND"
+	end
+	local def = self._deps.FurniCatalog.get(existing.defId)
+	if def == nil or def.interactionType == "none" or def.stateCount <= 1 then
+		return false, nil, "NOT_INTERACTIVE"
+	end
+
+	-- Gates require room rights in private rooms; lamps/TVs/dice can be toggled by visitors
+	if def.interactionType == "gate" and self.roomType == "private" and not RoomState.canModifyRoom(self, actorUserId) then
+		return false, nil, "NO_ROOM_RIGHTS"
+	end
+
+	if def.interactionType == "dice" then
+		existing.state = math.random(1, 6)
+	else
+		existing.state = (existing.state + 1) % def.stateCount
+	end
+
+	if def.interactionType == "gate" then
+		self.occupancy:rebuildFurniture(self.placedFurni)
+	end
+
+	if self._callbacks.onFurniUpdated ~= nil then
+		self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(existing))
+	end
+	return true, existing, nil
+end
+
+function RoomState.setRoomStyle(
+	self: RoomStateInternal,
+	actorUserId: number,
+	wallId: string?,
+	floorId: string?
+): (boolean, string?)
+	if not RoomState.canModifyRoom(self, actorUserId) then
+		return false, "NO_ROOM_RIGHTS"
+	end
+	local nextWall = self.wallId
+	local nextFloor = self.floorId
+	if wallId ~= nil then
+		if not self._deps.RoomStyles.isValidWallId(wallId) then
+			return false, "INVALID_WALL_ID"
+		end
+		nextWall = wallId
+	end
+	if floorId ~= nil then
+		if not self._deps.RoomStyles.isValidFloorId(floorId) then
+			return false, "INVALID_FLOOR_ID"
+		end
+		nextFloor = floorId
+	end
+	self.wallId = nextWall
+	self.floorId = nextFloor
+
+	if self._callbacks.onRoomStyleUpdated ~= nil then
+		self._callbacks.onRoomStyleUpdated(self.roomId, {
+			roomId = self.roomId,
+			wallId = self.wallId,
+			floorId = self.floorId,
+		})
+	end
+	return true, nil
+end
+
+function RoomState.getFurni(self: RoomStateInternal, itemId: string): PlacedFurni?
+	return self.placedFurni[itemId]
+end
+
+function RoomState.getAllFurniMap(self: RoomStateInternal): { [string]: PlacedFurni }
+	return self.placedFurni
+end
+
+function RoomState.loadSavedLayout(
+	self: RoomStateInternal,
+	wallId: string,
+	floorId: string,
+	furniList: { any }
+)
+	if self._deps.RoomStyles.isValidWallId(wallId) then
+		self.wallId = wallId
+	end
+	if self._deps.RoomStyles.isValidFloorId(floorId) then
+		self.floorId = floorId
+	end
+	table.clear(self.placedFurni)
+	self.furniCount = 0
+	for _, rec in furniList do
+		if self._deps.FurniCatalog.get(rec.defId) ~= nil then
+			self.placedFurni[rec.itemId] = {
+				itemId = rec.itemId,
+				defId = rec.defId,
+				ownerUserId = rec.ownerUserId or self.ownerUserId,
+				ownerName = rec.ownerName or self.ownerName,
+				x = rec.x,
+				y = rec.y,
+				z = rec.z,
+				dir = rec.dir,
+				state = rec.state or 0,
+			}
+			self.furniCount += 1
+		end
+	end
+	self.occupancy:rebuildFurniture(self.placedFurni)
+end
+
+-- =========================================================================
+-- Movement & Automatic Seat / Bed Arrival
+-- =========================================================================
+
 local function emitStop(self: RoomStateInternal, avatar: ServerAvatar)
 	avatar.isMoving = false
-	avatar.action = "std"
 	avatar.danceStyle = 0
 	avatar.path = {}
 	avatar.pathIndex = 0
 	avatar.pendingGoalX = nil
 	avatar.pendingGoalY = nil
+
+	-- Classic Habbo behavior: arriving on a chair/sofa auto-sits facing seat dir; arriving on a bed auto-lays!
+	local inter = self.occupancy:getTileInteraction(avatar.x, avatar.y)
+	if inter ~= nil and inter.kind == "seat" then
+		avatar.action = "sit"
+		avatar.z = inter.z
+		if inter.dir ~= nil then
+			avatar.bodyDir = inter.dir
+			avatar.headDir = inter.dir
+		end
+	elseif inter ~= nil and inter.kind == "lay" then
+		avatar.action = "lay"
+		avatar.z = inter.z
+		if inter.dir ~= nil then
+			avatar.bodyDir = inter.dir
+			avatar.headDir = inter.dir
+		end
+	else
+		avatar.action = "std"
+		if inter ~= nil then
+			avatar.z = inter.z
+		end
+	end
+
 	if self._callbacks.onAvatarStop ~= nil then
 		self._callbacks.onAvatarStop(self.roomId, {
 			userId = avatar.userId,

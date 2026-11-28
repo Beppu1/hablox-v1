@@ -1,17 +1,20 @@
 --!strict
 --[[
 	Toolbar.luau
-	Classic 2005-2006 Habbo bottom toolbar & chat bar.
-	- Left: Hotel View, Navigator, Wardrobe, Badges, Room Info, Zoom 1x/2x
+	Classic 2005-2006 Habbo bottom toolbar & chat bar (Milestones 1, 2 & 3).
+	- Left: Hotel, Navigator, Hand, Catalog, Look, Badges, Room, Zoom 1x/2x
 	- Center: Say/Shout toggle + active Whisper target pill + Chat TextBox (TextChatService compliant)
 	- Right: Quick self-actions (Wave, Sit, Dance)
 ]]
 
 local ClassicTheme = require(script.Parent.ClassicTheme)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type ToolbarCallbacks = {
 	onHotelView: () -> (),
 	onToggleNavigator: () -> (),
+	onToggleHand: () -> (),
+	onToggleCatalog: () -> (),
 	onToggleWardrobe: () -> (),
 	onToggleBadges: () -> (),
 	onToggleRoomInfo: () -> (),
@@ -80,6 +83,15 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	bar.ZIndex = 700000
 	bar.Parent = parent
 
+	-- Real hh_interface.cst alapalkki_bg classic Habbo toolbar texture strip
+	local bgStrip = Instance.new("ImageLabel")
+	bgStrip.Name = "RealToolbarBg"
+	bgStrip.Size = UDim2.fromScale(1, 1)
+	bgStrip.Position = UDim2.fromOffset(0, 0)
+	bgStrip.ZIndex = 700000
+	RealV7SpriteCache.applySprite(bgStrip, "ui_chrome", "toolbar_bg")
+	bgStrip.Parent = bar
+
 	local topLine = Instance.new("Frame")
 	topLine.Name = "TopBorder"
 	topLine.Size = UDim2.new(1, 0, 0, 2)
@@ -88,34 +100,52 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	topLine.ZIndex = 700001
 	topLine.Parent = bar
 
-	-- Left navigation buttons
-	local function leftBtn(name: string, label: string, x: number, w: number, bg: Color3?): TextButton
+	local function leftBtn(name: string, label: string, x: number, w: number, bg: Color3?, iconKey: string?): TextButton
 		local b = ClassicTheme.createButton(
 			bar,
 			name,
 			label,
-			UDim2.fromOffset(w, 28),
-			UDim2.fromOffset(x, 9),
+			UDim2.fromOffset(w, 32),
+			UDim2.fromOffset(x, 7),
 			bg or ClassicTheme.Colors.ButtonBg
 		)
+		b.TextSize = 9
 		b.ZIndex = 700002
+		if iconKey ~= nil then
+			local ic = Instance.new("ImageLabel")
+			ic.Name = "Icon"
+			ic.ZIndex = 700003
+			local rect = RealV7SpriteCache.applySprite(ic, "ui_chrome", iconKey)
+			if rect ~= nil then
+				local scale = math.min(20 / math.max(1, rect.w), 20 / math.max(1, rect.h), 1)
+				local iw = math.max(12, math.round(rect.w * scale))
+				local ih = math.max(12, math.round(rect.h * scale))
+				ic.Size = UDim2.fromOffset(iw, ih)
+				ic.Position = UDim2.fromOffset(math.floor((w - iw) * 0.5), 1)
+				ic.Parent = b
+				b.TextYAlignment = Enum.TextYAlignment.Bottom
+			end
+		end
 		return b
 	end
 
-	local hotelViewBtn = leftBtn("HotelBtn", "Hotel", 8, 50, ClassicTheme.Colors.GoldAccent)
-	local navBtn = leftBtn("NavBtn", "Navigator", 62, 74, ClassicTheme.Colors.ButtonPrimary)
+	local hotelViewBtn = leftBtn("HotelBtn", "Hotel", 6, 44, ClassicTheme.Colors.GoldAccent, "icon_hotel")
+	local navBtn = leftBtn("NavBtn", "Nav", 54, 46, ClassicTheme.Colors.ButtonPrimary, "icon_nav")
 	navBtn.TextColor3 = ClassicTheme.Colors.TextLight
-	local lookBtn = leftBtn("LookBtn", "Look", 140, 48, ClassicTheme.Colors.ButtonBg)
-	local badgeBtn = leftBtn("BadgeBtn", "Badges", 192, 56, ClassicTheme.Colors.ButtonBg)
-	local roomInfoBtn = leftBtn("InfoBtn", "Room", 252, 48, ClassicTheme.Colors.ButtonBg)
-	local zoomBtn = leftBtn("ZoomBtn", "1x", 304, 34, ClassicTheme.Colors.ButtonBg)
+	local handBtn = leftBtn("HandBtn", "Hand", 104, 48, Color3.fromRGB(238, 224, 174), "icon_hand")
+	local catalogBtn = leftBtn("CatalogBtn", "Shop", 156, 48, Color3.fromRGB(246, 206, 114), "icon_catalog")
+	local lookBtn = leftBtn("LookBtn", "Look", 208, 46, ClassicTheme.Colors.ButtonBg, "icon_people")
+	local badgeBtn = leftBtn("BadgeBtn", "Badges", 258, 50, ClassicTheme.Colors.ButtonBg, "icon_hc")
+	local roomInfoBtn = leftBtn("InfoBtn", "Room", 312, 46, ClassicTheme.Colors.ButtonBg, "icon_help")
+	local zoomBtn = leftBtn("ZoomBtn", "1x", 362, 34, ClassicTheme.Colors.ButtonBg, nil)
+	zoomBtn.TextSize = 11
 
 	-- Center chat container
 	local chatWrap = Instance.new("Frame")
 	chatWrap.Name = "ChatWrap"
 	chatWrap.BackgroundTransparency = 1
-	chatWrap.Size = UDim2.new(1, -512, 1, 0)
-	chatWrap.Position = UDim2.fromOffset(346, 0)
+	chatWrap.Size = UDim2.new(1, -576, 1, 0)
+	chatWrap.Position = UDim2.fromOffset(412, 0)
 	chatWrap.ZIndex = 700001
 	chatWrap.Parent = bar
 
@@ -161,11 +191,11 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	sendBtn.ZIndex = 700002
 
 	-- Right quick-actions
-	local waveBtn = ClassicTheme.createButton(bar, "QuickWave", "Wave", UDim2.fromOffset(48, 28), UDim2.new(1, -158, 0, 9))
+	local waveBtn = ClassicTheme.createButton(bar, "QuickWave", "Wave", UDim2.fromOffset(46, 28), UDim2.new(1, -156, 0, 9))
 	waveBtn.ZIndex = 700002
-	local sitBtn = ClassicTheme.createButton(bar, "QuickSit", "Sit", UDim2.fromOffset(44, 28), UDim2.new(1, -106, 0, 9))
+	local sitBtn = ClassicTheme.createButton(bar, "QuickSit", "Sit", UDim2.fromOffset(42, 28), UDim2.new(1, -106, 0, 9))
 	sitBtn.ZIndex = 700002
-	local danceBtn = ClassicTheme.createButton(bar, "QuickDance", "Dance", UDim2.fromOffset(52, 28), UDim2.new(1, -58, 0, 9))
+	local danceBtn = ClassicTheme.createButton(bar, "QuickDance", "Dance", UDim2.fromOffset(52, 28), UDim2.new(1, -60, 0, 9))
 	danceBtn.ZIndex = 700002
 
 	-- Transient notice pill above toolbar
@@ -173,8 +203,8 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		bar,
 		"Notice",
 		"",
-		UDim2.fromOffset(360, 18),
-		UDim2.new(0.5, -180, 0, -22),
+		UDim2.fromOffset(460, 18),
+		UDim2.new(0.5, -230, 0, -22),
 		11,
 		true,
 		ClassicTheme.Colors.GoldAccent,
@@ -206,6 +236,12 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	end)
 	navBtn.MouseButton1Click:Connect(function()
 		callbacks.onToggleNavigator()
+	end)
+	handBtn.MouseButton1Click:Connect(function()
+		callbacks.onToggleHand()
+	end)
+	catalogBtn.MouseButton1Click:Connect(function()
+		callbacks.onToggleCatalog()
 	end)
 	lookBtn.MouseButton1Click:Connect(function()
 		callbacks.onToggleWardrobe()

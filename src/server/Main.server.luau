@@ -1,13 +1,15 @@
 --!strict
 --[[
 	Main.server.luau
-	Roblox Server bootstrap for Hablox v1 (Milestones 1 & 2).
+	Roblox Server bootstrap for Hablox v1 (Milestones 1, 2 & 3).
 	- Disables default Roblox 3D character spawning (CharacterAutoLoads = false)
 	- Provisions per-room Roblox TextChatService TextChannels for 100% ToS-compliant Say/Shout/Whisper
 	- Filters persistent non-chat UGC (room titles, descriptions, player mottos) via TextService:FilterStringAsync
+	- Connects DataStoreService room-configuration persistence (with safe in-memory fallback in unpublished Studio)
 	- Wires Players, RunService.Heartbeat, ChatService, and RoomManager
 ]]
 
+local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -19,6 +21,7 @@ Players.CharacterAutoLoads = false
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared.Config.Constants)
 local RoomModels = require(Shared.Config.RoomModels)
+local RoomStyles = require(Shared.Config.RoomStyles)
 local IsoCoord = require(Shared.Isometric.IsoCoord)
 local HeightmapParser = require(Shared.Room.HeightmapParser)
 local OccupancyGrid = require(Shared.Navigation.OccupancyGrid)
@@ -26,6 +29,8 @@ local Pathfinder = require(Shared.Navigation.Pathfinder)
 local FigureCodec = require(Shared.Avatar.FigureCodec)
 local AvatarAnimator = require(Shared.Avatar.AvatarAnimator)
 local BadgeCatalog = require(Shared.Avatar.BadgeCatalog)
+local FurniCatalog = require(Shared.Furniture.FurniCatalog)
+local FurniPlacement = require(Shared.Furniture.FurniPlacement)
 local ChatLogic = require(Shared.Social.ChatLogic)
 local PacketSchemas = require(Shared.Net.PacketSchemas)
 
@@ -61,6 +66,37 @@ if channelsFolder == nil then
 	channelsFolder.Name = "HabloxRoomChannels"
 	channelsFolder.Parent = TextChatService
 end
+
+-- Optional DataStoreService backend for Guest Room configs (graceful no-op if Studio API access is disabled)
+local roomDataStore: DataStore? = nil
+pcall(function()
+	roomDataStore = DataStoreService:GetDataStore("HabloxRoomConfigs_v1")
+end)
+
+local roomConfigBackend = if roomDataStore ~= nil
+	then {
+		save = function(key: string, payload: any): boolean
+			local store = roomDataStore
+			if store == nil then
+				return false
+			end
+			local ok = pcall(function()
+				store:SetAsync(key, payload)
+			end)
+			return ok
+		end,
+		load = function(key: string): any?
+			local store = roomDataStore
+			if store == nil then
+				return nil
+			end
+			local ok, result = pcall(function()
+				return store:GetAsync(key)
+			end)
+			return if ok then result else nil
+		end,
+	}
+	else nil
 
 local playersById: { [number]: Player } = {}
 local roomChannels: { [string]: TextChannel } = {}
@@ -121,7 +157,6 @@ local function syncPlayerTextChannel(userId: number, oldRoomId: string?, newRoom
 	end
 end
 
--- Persistent non-chat UGC filtering via TextService:FilterStringAsync (room names, descriptions, mottos)
 local function filterPersistentText(rawText: string, fromUserId: number): string
 	if rawText == "" then
 		return ""
@@ -161,6 +196,7 @@ local transport = {
 manager = RoomManager.new({
 	Constants = Constants,
 	RoomModels = RoomModels,
+	RoomStyles = RoomStyles,
 	IsoCoord = IsoCoord,
 	HeightmapParser = HeightmapParser,
 	OccupancyGrid = OccupancyGrid,
@@ -168,10 +204,13 @@ manager = RoomManager.new({
 	FigureCodec = FigureCodec,
 	AvatarAnimator = AvatarAnimator,
 	BadgeCatalog = BadgeCatalog,
+	FurniCatalog = FurniCatalog,
+	FurniPlacement = FurniPlacement,
 	PacketSchemas = PacketSchemas,
 }, transport, {
 	onPlayerRoomChanged = syncPlayerTextChannel,
 	filterPersistentText = filterPersistentText,
+	roomConfigBackend = roomConfigBackend,
 })
 
 chatService = ChatService.new({ ChatLogic = ChatLogic }, {
@@ -233,6 +272,39 @@ end)
 
 remoteEvents[names.RequestLookAt].OnServerEvent:Connect(function(player: Player, x: any, y: any)
 	manager:handleLookAtRequest(player.UserId, x, y, os.clock())
+end)
+
+-- Milestone 3: Furniture & Room Building remotes
+remoteEvents[names.RequestInventory].OnServerEvent:Connect(function(player: Player)
+	manager:handleInventoryRequest(player.UserId)
+end)
+
+remoteEvents[names.RequestCatalogAcquire].OnServerEvent:Connect(function(player: Player, defId: any)
+	manager:handleCatalogAcquireRequest(player.UserId, defId, os.clock())
+end)
+
+remoteEvents[names.RequestPlaceFurni].OnServerEvent:Connect(
+	function(player: Player, itemId: any, x: any, y: any, dir: any)
+		manager:handlePlaceFurniRequest(player.UserId, itemId, x, y, dir, os.clock())
+	end
+)
+
+remoteEvents[names.RequestMoveFurni].OnServerEvent:Connect(
+	function(player: Player, itemId: any, x: any, y: any, dir: any)
+		manager:handleMoveFurniRequest(player.UserId, itemId, x, y, dir, os.clock())
+	end
+)
+
+remoteEvents[names.RequestPickupFurni].OnServerEvent:Connect(function(player: Player, itemId: any)
+	manager:handlePickupFurniRequest(player.UserId, itemId, os.clock())
+end)
+
+remoteEvents[names.RequestToggleFurni].OnServerEvent:Connect(function(player: Player, itemId: any)
+	manager:handleToggleFurniRequest(player.UserId, itemId, os.clock())
+end)
+
+remoteEvents[names.RequestSetRoomStyle].OnServerEvent:Connect(function(player: Player, wallId: any, floorId: any)
+	manager:handleSetRoomStyleRequest(player.UserId, wallId, floorId, os.clock())
 end)
 
 local function registerPlayer(player: Player)

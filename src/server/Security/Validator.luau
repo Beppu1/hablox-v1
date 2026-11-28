@@ -1,8 +1,9 @@
 --!strict
 --[[
 	Validator.luau
-	Zero-trust server-side input validation for all remote payloads (Milestones 1 & 2).
-	Rejects NaN, +-inf, wrong types, out-of-range coordinates, control characters, and malformed figures.
+	Zero-trust server-side input validation for all remote payloads (Milestones 1, 2 & 3).
+	Rejects NaN, +-inf, wrong types, out-of-range coordinates, control characters, malformed figures,
+	and invalid furniture/style payloads.
 ]]
 
 local Validator = {}
@@ -137,6 +138,62 @@ function Validator.validateCreateRoom(
 	end
 
 	return true, cleanName, cleanDesc, cleanModel, cap :: number
+end
+
+-- =========================================================================
+-- Milestone 3: Furniture & Room Building Validators
+-- =========================================================================
+
+function Validator.validateFurniId(itemId: any): (boolean, string?)
+	if not Validator.isBoundedString(itemId, 1, 64) then
+		return false, nil
+	end
+	local s = itemId :: string
+	if string.match(s, "^[%w_%-]+$") == nil then
+		return false, nil
+	end
+	return true, s
+end
+
+function Validator.validateDefId(defId: any): (boolean, string?)
+	if not Validator.isBoundedString(defId, 1, 48) then
+		return false, nil
+	end
+	local s = defId :: string
+	if string.match(s, "^[%l%d_]+$") == nil then
+		return false, nil
+	end
+	return true, s
+end
+
+function Validator.validateFurniCoords(
+	x: any,
+	y: any,
+	dir: any,
+	maxWidth: number,
+	maxHeight: number
+): (boolean, number?, number?, number?)
+	if not Validator.isIntegerInRange(x, 0, maxWidth - 1) then
+		return false, nil, nil, nil
+	end
+	if not Validator.isIntegerInRange(y, 0, maxHeight - 1) then
+		return false, nil, nil, nil
+	end
+	if not Validator.isIntegerInRange(dir, 0, 7) then
+		return false, nil, nil, nil
+	end
+	return true, x :: number, y :: number, dir :: number
+end
+
+function Validator.validateStyleId(styleId: any): (boolean, string?)
+	if not Validator.isBoundedString(styleId, 1, 16) then
+		return false, nil
+	end
+	local s = styleId :: string
+	if string.match(s, "^[%w_%-]+$") == nil then
+		return false, nil
+	end
+	return true, s
 end
 
 return table.freeze(Validator)

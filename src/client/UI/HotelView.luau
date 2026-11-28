@@ -1,11 +1,14 @@
 --!strict
 --[[
 	HotelView.luau
-	Classic 2005-2006 Habbo Hotel exterior view shown when the player is outside any room.
-	Pixel-art stylized hotel skyline backdrop, welcome card, and quick entry actions.
+	Authentic October 2005 Habbo UK Hotel View exterior screen.
+	Renders the real 1:1 ported hh_entry_uk.cst artwork (Habbo tower, dome, HABBO sign,
+	hedge maze garden, London bus, black cab, city skyline, clouds) via RealV7SpriteCache
+	alongside the classic Habbo welcome navigation box.
 ]]
 
 local ClassicTheme = require(script.Parent.ClassicTheme)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type HotelViewCallbacks = {
 	onEnterWelcomeLounge: () -> (),
@@ -32,124 +35,76 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	root.Name = "HotelView"
 	root.Size = UDim2.new(1, 0, 1, -46)
 	root.Position = UDim2.fromOffset(0, 0)
-	root.BackgroundColor3 = Color3.fromRGB(118, 178, 224)
+	-- Exact entry.visual Habbo UK sky color (#84CCE8 left / #6FAECA right)
+	root.BackgroundColor3 = Color3.fromRGB(111, 174, 202)
 	root.BorderSizePixel = 0
+	root.ClipsDescendants = true
 	root.ZIndex = 100
 	root.Visible = false
 	root.Parent = parent
 
-	-- Pixel sky horizon bands
-	local skyUpper = Instance.new("Frame")
-	skyUpper.Name = "SkyUpper"
-	skyUpper.Size = UDim2.new(1, 0, 0.45, 0)
-	skyUpper.BackgroundColor3 = Color3.fromRGB(94, 158, 212)
-	skyUpper.BorderSizePixel = 0
-	skyUpper.ZIndex = 101
-	skyUpper.Parent = root
+	-- Left sky continuation band so ultrawide monitors match entry.visual seamlessly
+	local leftSky = Instance.new("Frame")
+	leftSky.Name = "LeftSky"
+	leftSky.Size = UDim2.new(0.48, 0, 1, 0)
+	leftSky.Position = UDim2.fromOffset(0, 0)
+	leftSky.BackgroundColor3 = Color3.fromRGB(132, 204, 232)
+	leftSky.BorderSizePixel = 0
+	leftSky.ZIndex = 101
+	leftSky.Parent = root
 
-	local ground = Instance.new("Frame")
-	ground.Name = "PlazaGround"
-	ground.Size = UDim2.new(1, 0, 0.28, 0)
-	ground.Position = UDim2.new(0, 0, 0.72, 0)
-	ground.BackgroundColor3 = Color3.fromRGB(142, 168, 108)
-	ground.BorderSizePixel = 1
-	ground.BorderColor3 = Color3.fromRGB(48, 72, 36)
-	ground.ZIndex = 102
-	ground.Parent = root
+	-- Lower grass horizon continuation for tall monitors
+	local grassBase = Instance.new("Frame")
+	grassBase.Name = "GrassContinuation"
+	grassBase.Size = UDim2.new(1, 0, 0.35, 0)
+	grassBase.Position = UDim2.new(0, 0, 0.65, 0)
+	grassBase.BackgroundColor3 = Color3.fromRGB(98, 152, 0)
+	grassBase.BorderSizePixel = 0
+	grassBase.ZIndex = 101
+	grassBase.Parent = root
 
-	-- Classic Habbo Hotel pixel tower silhouette on right side
-	local tower = Instance.new("Frame")
-	tower.Name = "HotelTower"
-	tower.Size = UDim2.fromOffset(240, 320)
-	tower.Position = UDim2.new(0.66, -120, 0.72, -290)
-	tower.BackgroundColor3 = Color3.fromRGB(232, 198, 134)
-	tower.BorderSizePixel = 2
-	tower.BorderColor3 = ClassicTheme.Colors.BorderDark
-	tower.ZIndex = 105
-	tower.Parent = root
+	-- REAL 1:1 October 2005 Habbo UK Hotel View artwork (720x434 from hh_entry_uk.cst!)
+	local backdrop = Instance.new("ImageLabel")
+	backdrop.Name = "HabboUKBackdrop"
+	backdrop.AnchorPoint = Vector2.new(0.5, 1)
+	backdrop.Position = UDim2.new(0.5, 0, 1, 0)
+	backdrop.Size = UDim2.new(1, 0, 1, 0)
+	backdrop.BackgroundTransparency = 1
+	backdrop.BorderSizePixel = 0
+	backdrop.ZIndex = 105
+	RealV7SpriteCache.applySprite(backdrop, "hotel_view", "backdrop")
+	backdrop.ScaleType = Enum.ScaleType.Fit
+	backdrop.Parent = root
 
-	local roofSign = Instance.new("Frame")
-	roofSign.Name = "RoofSign"
-	roofSign.Size = UDim2.fromOffset(180, 36)
-	roofSign.Position = UDim2.fromOffset(30, -40)
-	roofSign.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
-	roofSign.BorderSizePixel = 2
-	roofSign.BorderColor3 = ClassicTheme.Colors.BorderDark
-	roofSign.ZIndex = 106
-	roofSign.Parent = tower
-
-	local signLabel = ClassicTheme.createLabel(
-		roofSign,
-		"Brand",
-		"HABLOX HOTEL",
-		UDim2.fromScale(1, 1),
-		UDim2.fromOffset(0, 0),
-		16,
-		true,
-		ClassicTheme.Colors.BorderDark,
-		Enum.TextXAlignment.Center
-	)
-	signLabel.ZIndex = 107
-
-	-- Lit hotel room windows grid
-	for row = 0, 5 do
-		for col = 0, 4 do
-			local win = Instance.new("Frame")
-			win.Name = string.format("Win_%d_%d", row, col)
-			win.Size = UDim2.fromOffset(28, 22)
-			win.Position = UDim2.fromOffset(20 + col * 42, 20 + row * 38)
-			local isLit = ((row + col) % 3 ~= 0)
-			win.BackgroundColor3 = if isLit then Color3.fromRGB(255, 240, 168) else Color3.fromRGB(88, 124, 152)
-			win.BorderSizePixel = 1
-			win.BorderColor3 = ClassicTheme.Colors.BorderDark
-			win.ZIndex = 106
-			win.Parent = tower
-		end
-	end
-
-	-- Striped classic hotel entrance awning
-	local awning = Instance.new("Frame")
-	awning.Name = "Awning"
-	awning.Size = UDim2.fromOffset(110, 26)
-	awning.Position = UDim2.fromOffset(65, 266)
-	awning.BackgroundColor3 = Color3.fromRGB(204, 58, 52)
-	awning.BorderSizePixel = 1
-	awning.BorderColor3 = ClassicTheme.Colors.BorderDark
-	awning.ZIndex = 107
-	awning.Parent = tower
-
-	local entranceDoor = Instance.new("Frame")
-	entranceDoor.Name = "Door"
-	entranceDoor.Size = UDim2.fromOffset(52, 34)
-	entranceDoor.Position = UDim2.fromOffset(94, 286)
-	entranceDoor.BackgroundColor3 = Color3.fromRGB(48, 34, 22)
-	entranceDoor.BorderSizePixel = 1
-	entranceDoor.BorderColor3 = ClassicTheme.Colors.BorderDark
-	entranceDoor.ZIndex = 106
-	entranceDoor.Parent = tower
-
-	-- Classic Left Welcome Card (2005 Shockwave Check-in Panel)
+	-- Classic Habbo UK floating Welcome Card on right side over the skyline (leaves the orange tower & HABBO sign 100% clear!)
 	local card = ClassicTheme.createPanel(
 		root,
 		"WelcomeCard",
-		UDim2.fromOffset(310, 210),
-		UDim2.new(0.24, -155, 0.42, -105),
+		UDim2.fromOffset(310, 214),
+		UDim2.new(1, -334, 0, 22),
 		ClassicTheme.Colors.WindowBg
 	)
-	card.ZIndex = 110
+	card.ZIndex = 120
 
-	local cardHeader = ClassicTheme.createPanel(
-		card,
-		"Header",
-		UDim2.new(1, 0, 0, 26),
-		UDim2.fromOffset(0, 0),
-		ClassicTheme.Colors.TitleBarBg
-	)
-	cardHeader.ZIndex = 111
-	local headerLbl = ClassicTheme.createLabel(
-		cardHeader,
-		"HeaderLbl",
-		"Welcome to Hablox Hotel (2005 Edition)",
+	local titleBar = Instance.new("Frame")
+	titleBar.Name = "TitleBar"
+	titleBar.Size = UDim2.new(1, 0, 0, 24)
+	titleBar.BackgroundColor3 = ClassicTheme.Colors.TitleBarBg
+	titleBar.BorderSizePixel = 0
+	titleBar.ZIndex = 121
+	titleBar.Parent = card
+
+	local titleHi = Instance.new("Frame")
+	titleHi.Size = UDim2.new(1, 0, 0, 2)
+	titleHi.BackgroundColor3 = ClassicTheme.Colors.TitleBarHighlight
+	titleHi.BorderSizePixel = 0
+	titleHi.ZIndex = 122
+	titleHi.Parent = titleBar
+
+	local titleLbl = ClassicTheme.createLabel(
+		titleBar,
+		"Title",
+		"Welcome to Hablox Hotel!",
 		UDim2.new(1, -12, 1, 0),
 		UDim2.fromOffset(8, 0),
 		12,
@@ -157,76 +112,108 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		ClassicTheme.Colors.TitleText,
 		Enum.TextXAlignment.Left
 	)
-	headerLbl.ZIndex = 112
+	titleLbl.ZIndex = 123
 
-	local descLbl = ClassicTheme.createLabel(
+	-- Real Habbo Hotel icon badge inside card header
+	local iconImg = Instance.new("ImageLabel")
+	iconImg.Name = "HotelBadgeIcon"
+	iconImg.Position = UDim2.fromOffset(10, 34)
+	iconImg.ZIndex = 122
+	local iconRect = RealV7SpriteCache.applySprite(iconImg, "ui_chrome", "icon_nav")
+	iconImg.Size = if iconRect ~= nil then UDim2.fromOffset(iconRect.w, iconRect.h) else UDim2.fromOffset(32, 32)
+	iconImg.Parent = card
+
+	local introLbl = ClassicTheme.createLabel(
 		card,
-		"Desc",
-		"Step inside the classic isometric hotel! Meet friends in Public Spaces, build your own Guest Room, customize your pixel look, and chat with classic V7 balloons.",
-		UDim2.new(1, -20, 0, 56),
-		UDim2.fromOffset(10, 34),
+		"Intro",
+		"Check in to the classic 2005 hotel!\nMeet friends, decorate rooms, and hang out.",
+		UDim2.new(1, -60, 0, 36),
+		UDim2.fromOffset(52, 32),
 		11,
 		false,
 		ClassicTheme.Colors.TextDark,
 		Enum.TextXAlignment.Left
 	)
-	descLbl.TextWrapped = true
-	descLbl.ZIndex = 111
+	introLbl.TextWrapped = true
+	introLbl.ZIndex = 122
+
+	local statsBox = ClassicTheme.createPanel(
+		card,
+		"StatsBox",
+		UDim2.new(1, -20, 0, 24),
+		UDim2.fromOffset(10, 74),
+		ClassicTheme.Colors.PanelInset
+	)
+	statsBox.ZIndex = 121
 
 	local statsLabel = ClassicTheme.createLabel(
-		card,
-		"Stats",
-		"Hotel Open  |  Check the Navigator to explore rooms",
-		UDim2.new(1, -20, 0, 18),
-		UDim2.fromOffset(10, 94),
+		statsBox,
+		"StatsText",
+		"Hotel online — 1 Habbo in 1 active room",
+		UDim2.new(1, -12, 1, 0),
+		UDim2.fromOffset(6, 0),
 		11,
 		true,
 		ClassicTheme.Colors.BlueLink,
 		Enum.TextXAlignment.Left
 	)
-	statsLabel.ZIndex = 111
+	statsLabel.ZIndex = 122
 
 	local enterBtn = ClassicTheme.createButton(
 		card,
-		"EnterWelcome",
+		"EnterWelcomeBtn",
 		"Enter Welcome Lounge",
-		UDim2.new(1, -20, 0, 28),
-		UDim2.fromOffset(10, 118),
+		UDim2.new(1, -20, 0, 30),
+		UDim2.fromOffset(10, 108),
 		ClassicTheme.Colors.ButtonPrimary,
 		ClassicTheme.Colors.TextLight
 	)
-	enterBtn.ZIndex = 111
+	enterBtn.TextSize = 12
+	enterBtn.ZIndex = 122
 	enterBtn.MouseButton1Click:Connect(function()
 		callbacks.onEnterWelcomeLounge()
 	end)
 
 	local navBtn = ClassicTheme.createButton(
 		card,
-		"OpenNav",
+		"OpenNavBtn",
 		"Hotel Navigator",
-		UDim2.fromOffset(140, 26),
-		UDim2.fromOffset(10, 154),
+		UDim2.fromOffset(140, 28),
+		UDim2.fromOffset(10, 146),
 		ClassicTheme.Colors.GoldAccent,
-		ClassicTheme.Colors.BorderDark
+		ClassicTheme.Colors.TextDark
 	)
-	navBtn.ZIndex = 111
+	navBtn.ZIndex = 122
 	navBtn.MouseButton1Click:Connect(function()
 		callbacks.onOpenNavigator()
 	end)
 
 	local lookBtn = ClassicTheme.createButton(
 		card,
-		"OpenLook",
-		"Change Your Look",
-		UDim2.fromOffset(140, 26),
-		UDim2.fromOffset(160, 154),
+		"OpenLookBtn",
+		"Change Look",
+		UDim2.fromOffset(140, 28),
+		UDim2.fromOffset(160, 146),
 		ClassicTheme.Colors.ButtonBg,
 		ClassicTheme.Colors.TextDark
 	)
-	lookBtn.ZIndex = 111
+	lookBtn.ZIndex = 122
 	lookBtn.MouseButton1Click:Connect(function()
 		callbacks.onOpenWardrobe()
 	end)
+
+	local footerLbl = ClassicTheme.createLabel(
+		card,
+		"Footer",
+		"Original 2005 Habbo Shockwave assets ported 1:1",
+		UDim2.new(1, -20, 0, 18),
+		UDim2.fromOffset(10, 184),
+		10,
+		false,
+		ClassicTheme.Colors.TextMuted,
+		Enum.TextXAlignment.Center
+	)
+	footerLbl.ZIndex = 122
 
 	local self: HotelViewState = {
 		_root = root,
@@ -241,7 +228,9 @@ function HotelView.setVisible(self: HotelViewState, visible: boolean)
 end
 
 function HotelView.setHotelStats(self: HotelViewState, totalUsers: number, roomCount: number)
-	self._statsLabel.Text = string.format("%d Habbos in %d active rooms", totalUsers, roomCount)
+	local userWord = if totalUsers == 1 then "Habbo" else "Habbos"
+	local roomWord = if roomCount == 1 then "room" else "rooms"
+	self._statsLabel.Text = string.format("Hotel online — %d %s in %d %s", totalUsers, userWord, roomCount, roomWord)
 end
 
 function HotelView.destroy(self: HotelViewState)

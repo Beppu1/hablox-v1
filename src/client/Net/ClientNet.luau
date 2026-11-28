@@ -1,7 +1,7 @@
 --!strict
 --[[
 	ClientNet.luau
-	Client network transport wrapper for all Milestone 1 & 2 RemoteEvents
+	Client network transport wrapper for all Milestone 1, 2 & 3 RemoteEvents
 	AND Roblox TextChatService per-room TextChannel messaging.
 ]]
 
@@ -22,6 +22,11 @@ export type ClientNetHandlers = {
 	onAvatarStep: ((packet: any) -> ())?,
 	onAvatarStop: ((packet: any) -> ())?,
 	onAvatarUpdated: ((packet: any) -> ())?,
+	onInventorySnapshot: ((packet: any) -> ())?,
+	onFurniPlaced: ((packet: any) -> ())?,
+	onFurniUpdated: ((packet: any) -> ())?,
+	onFurniRemoved: ((packet: any) -> ())?,
+	onRoomStyleUpdated: ((packet: any) -> ())?,
 	onSystemError: ((packet: any) -> ())?,
 	onChatMessage: ((senderUserId: number, senderName: string, text: string, mode: "CHAT" | "SHOUT" | "WHISPER") -> ())?,
 }
@@ -38,6 +43,13 @@ export type ClientNetInstance = {
 	sendSetBadge: (self: ClientNetInstance, badgeCode: string, visible: boolean) -> (),
 	sendAvatarAction: (self: ClientNetInstance, actionType: string, param: number?) -> (),
 	sendLookAt: (self: ClientNetInstance, x: number, y: number) -> (),
+	requestInventory: (self: ClientNetInstance) -> (),
+	sendCatalogAcquire: (self: ClientNetInstance, defId: string) -> (),
+	sendPlaceFurni: (self: ClientNetInstance, itemId: string, x: number, y: number, dir: number) -> (),
+	sendMoveFurni: (self: ClientNetInstance, itemId: string, x: number, y: number, dir: number) -> (),
+	sendPickupFurni: (self: ClientNetInstance, itemId: string) -> (),
+	sendToggleFurni: (self: ClientNetInstance, itemId: string) -> (),
+	sendSetRoomStyle: (self: ClientNetInstance, wallId: string?, floorId: string?) -> (),
 	sendRoomChat: (
 		self: ClientNetInstance,
 		roomId: string,
@@ -80,9 +92,13 @@ function ClientNet.new(handlers: ClientNetHandlers): ClientNetInstance
 	bind(names.AvatarStep, handlers.onAvatarStep)
 	bind(names.AvatarStop, handlers.onAvatarStop)
 	bind(names.AvatarUpdated, handlers.onAvatarUpdated)
+	bind(names.InventorySnapshot, handlers.onInventorySnapshot)
+	bind(names.FurniPlaced, handlers.onFurniPlaced)
+	bind(names.FurniUpdated, handlers.onFurniUpdated)
+	bind(names.FurniRemoved, handlers.onFurniRemoved)
+	bind(names.RoomStyleUpdated, handlers.onRoomStyleUpdated)
 	bind(names.SystemError, handlers.onSystemError)
 
-	-- Subscribe to Roblox TextChatService filtered room messages
 	if handlers.onChatMessage ~= nil then
 		local onChat = handlers.onChatMessage
 		table.insert(
@@ -157,6 +173,35 @@ end
 
 function ClientNet.sendLookAt(self: ClientNetState, x: number, y: number)
 	self._remotes[PacketSchemas.RemoteNames.RequestLookAt]:FireServer(x, y)
+end
+
+-- Milestone 3 senders
+function ClientNet.requestInventory(self: ClientNetState)
+	self._remotes[PacketSchemas.RemoteNames.RequestInventory]:FireServer()
+end
+
+function ClientNet.sendCatalogAcquire(self: ClientNetState, defId: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestCatalogAcquire]:FireServer(defId)
+end
+
+function ClientNet.sendPlaceFurni(self: ClientNetState, itemId: string, x: number, y: number, dir: number)
+	self._remotes[PacketSchemas.RemoteNames.RequestPlaceFurni]:FireServer(itemId, x, y, dir)
+end
+
+function ClientNet.sendMoveFurni(self: ClientNetState, itemId: string, x: number, y: number, dir: number)
+	self._remotes[PacketSchemas.RemoteNames.RequestMoveFurni]:FireServer(itemId, x, y, dir)
+end
+
+function ClientNet.sendPickupFurni(self: ClientNetState, itemId: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestPickupFurni]:FireServer(itemId)
+end
+
+function ClientNet.sendToggleFurni(self: ClientNetState, itemId: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestToggleFurni]:FireServer(itemId)
+end
+
+function ClientNet.sendSetRoomStyle(self: ClientNetState, wallId: string?, floorId: string?)
+	self._remotes[PacketSchemas.RemoteNames.RequestSetRoomStyle]:FireServer(wallId, floorId)
 end
 
 function ClientNet.sendRoomChat(

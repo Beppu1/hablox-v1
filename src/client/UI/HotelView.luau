@@ -19,12 +19,21 @@ export type HotelViewCallbacks = {
 export type HotelViewInstance = {
 	setVisible: (self: HotelViewInstance, visible: boolean) -> (),
 	setHotelStats: (self: HotelViewInstance, totalUsers: number, roomCount: number) -> (),
+	update: (self: HotelViewInstance, dt: number) -> (),
 	destroy: (self: HotelViewInstance) -> (),
+}
+
+type CloudDrift = {
+	frame: Frame,
+	speed: number,
+	xScale: number,
+	yOffset: number,
 }
 
 type HotelViewState = {
 	_root: Frame,
 	_statsLabel: TextLabel,
+	_clouds: { CloudDrift },
 }
 
 local HotelView = {}
@@ -249,9 +258,30 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	)
 	footerLbl.ZIndex = 122
 
+	-- Subtle animated classic pixel sky clouds drifting softly across the top horizon
+	local clouds: { CloudDrift } = {}
+	local cloudSpecs = {
+		{ x = 0.08, y = 18, w = 86, h = 16, speed = 0.008 },
+		{ x = 0.42, y = 38, w = 112, h = 18, speed = 0.005 },
+		{ x = 0.74, y = 14, w = 74, h = 14, speed = 0.010 },
+	}
+	for idx, spec in cloudSpecs do
+		local cFrame = Instance.new("Frame")
+		cFrame.Name = "SkyCloud_" .. tostring(idx)
+		cFrame.Size = UDim2.fromOffset(spec.w, spec.h)
+		cFrame.Position = UDim2.new(spec.x, 0, 0, spec.y)
+		cFrame.BackgroundColor3 = Color3.fromRGB(246, 252, 255)
+		cFrame.BackgroundTransparency = 0.35
+		cFrame.BorderSizePixel = 0
+		cFrame.ZIndex = 107
+		cFrame.Parent = root
+		table.insert(clouds, { frame = cFrame, speed = spec.speed, xScale = spec.x, yOffset = spec.y })
+	end
+
 	local self: HotelViewState = {
 		_root = root,
 		_statsLabel = statsLabel,
+		_clouds = clouds,
 	}
 	setmetatable(self :: any, HotelView)
 	return (self :: any) :: HotelViewInstance
@@ -259,6 +289,19 @@ end
 
 function HotelView.setVisible(self: HotelViewState, visible: boolean)
 	self._root.Visible = visible
+end
+
+function HotelView.update(self: HotelViewState, dt: number)
+	if not self._root.Visible then
+		return
+	end
+	for _, c in self._clouds do
+		c.xScale += c.speed * dt
+		if c.xScale > 1.12 then
+			c.xScale = -0.18
+		end
+		c.frame.Position = UDim2.new(c.xScale, 0, 0, c.yOffset)
+	end
 end
 
 function HotelView.setHotelStats(self: HotelViewState, totalUsers: number, roomCount: number)

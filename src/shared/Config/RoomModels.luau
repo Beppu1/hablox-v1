@@ -184,18 +184,18 @@ RoomModels["public_cafe"] = table.freeze({
 	}, "\n"),
 })
 
--- Classic Public Space 3: Sun Terrace (multi-tier rooftop lookout)
+-- Classic Public Space 3: Habbo Lido (multi-tier poolside deck)
 RoomModels["public_terrace"] = table.freeze({
 	id = "public_terrace",
-	displayName = "Sun Terrace",
+	displayName = "Habbo Lido",
 	roomType = "public" :: "public",
 	clubOnly = false,
 	doorX = 0,
 	doorY = 5,
 	doorZ = 2,
 	doorDir = 2,
-	defaultFloorId = "203",
-	defaultWallId = "201",
+	defaultFloorId = "112",
+	defaultWallId = "204",
 	heightmap = table.concat({
 		"xxxxxxxxxxxxxx",
 		"x2222110000000",
@@ -210,6 +210,58 @@ RoomModels["public_terrace"] = table.freeze({
 	}, "\n"),
 })
 
+-- Classic Public Space 4: Club Massiva (wide nightclub dancefloor + raised DJ booth)
+RoomModels["public_club_massiva"] = table.freeze({
+	id = "public_club_massiva",
+	displayName = "Club Massiva",
+	roomType = "public" :: "public",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 5,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "115",
+	defaultWallId = "308",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxxx",
+		"x1111000000000",
+		"x1111000000000",
+		"x1111000000000",
+		"x0000000000000",
+		"y0000000000000",
+		"x0000000000000",
+		"x0000000000000",
+		"x0000000000000",
+		"x0000000000000",
+	}, "\n"),
+})
+
+-- Classic Public Space 5: Theatredrome (raised velvet stage + auditorium seating)
+RoomModels["public_theatredrome"] = table.freeze({
+	id = "public_theatredrome",
+	displayName = "Theatredrome",
+	roomType = "public" :: "public",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 6,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "107",
+	defaultWallId = "208",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxxx",
+		"x1111111111111",
+		"x1111111111111",
+		"x1111111111111",
+		"x0000000000000",
+		"x0000000000000",
+		"y0000000000000",
+		"x0000000000000",
+		"x0000000000000",
+		"x0000000000000",
+	}, "\n"),
+})
+
 local orderedIds = table.freeze({
 	"model_a",
 	"model_b",
@@ -218,10 +270,18 @@ local orderedIds = table.freeze({
 	"public_welcome_lounge",
 	"public_cafe",
 	"public_terrace",
+	"public_club_massiva",
+	"public_theatredrome",
 })
 
 local guestModelIds = table.freeze({ "model_a", "model_b", "model_c", "model_d" })
-local publicModelIds = table.freeze({ "public_welcome_lounge", "public_cafe", "public_terrace" })
+local publicModelIds = table.freeze({
+	"public_welcome_lounge",
+	"public_cafe",
+	"public_terrace",
+	"public_club_massiva",
+	"public_theatredrome",
+})
 
 local Module = {}
 Module.Models = table.freeze(RoomModels)

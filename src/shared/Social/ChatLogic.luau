@@ -19,7 +19,7 @@ export type ParsedChatMeta = {
 
 export type ParsedChatCommand = {
 	isCommand: boolean,
-	action: ("sit" | "stand" | "wave" | "dance")?,
+	action: ("sit" | "stand" | "wave" | "dance" | "drink" | "drop")?,
 	param: number?,
 }
 
@@ -109,6 +109,10 @@ function ChatLogic.parseCommand(text: string): ParsedChatCommand
 		return { isCommand = true, action = "stand", param = nil }
 	elseif lower == ":wave" then
 		return { isCommand = true, action = "wave", param = nil }
+	elseif lower == ":drink" or lower == ":sip" then
+		return { isCommand = true, action = "drink", param = nil }
+	elseif lower == ":drop" then
+		return { isCommand = true, action = "drop", param = nil }
 	elseif lower == ":dance" then
 		return { isCommand = true, action = "dance", param = 1 }
 	end

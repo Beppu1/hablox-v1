@@ -307,6 +307,9 @@ chatService = ChatService.new({ ChatLogic = ChatLogic }, {
 	triggerAvatarAction = function(userId: number, actionType: string, param: number?)
 		manager:handleAvatarActionRequest(userId, actionType, param, os.clock())
 	end,
+	onRoomChatSpoken = function(userId: number, roomId: string, rawText: string)
+		manager:handlePublicBotChat(userId, roomId, rawText)
+	end,
 })
 
 -- Client -> Server remote listeners (all validated & rate-limited inside RoomManager)

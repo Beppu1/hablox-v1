@@ -14,6 +14,7 @@ export type ChatActionBridge = {
 	getPlayerRoomId: (userId: number) -> string?,
 	triggerAvatarSpeak: (userId: number, gesture: string, triggerWave: boolean) -> (),
 	triggerAvatarAction: (userId: number, actionType: string, param: number?) -> (),
+	onRoomChatSpoken: ((userId: number, roomId: string, rawText: string) -> ())?,
 }
 
 type ChatServiceState = {
@@ -97,6 +98,9 @@ function ChatService.evaluateDelivery(
 		if allowed then
 			local gesture, triggerWave = self._chatLogic.detectEmotes(rawText)
 			self._bridge.triggerAvatarSpeak(senderUserId, gesture, triggerWave)
+			if self._bridge.onRoomChatSpoken ~= nil then
+				self._bridge.onRoomChatSpoken(senderUserId, roomId, rawText)
+			end
 		end
 	end
 

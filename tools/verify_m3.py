@@ -175,11 +175,71 @@ def verify_cross_module_symbols():
             if m not in avail:
                 errors.append(f"Main.client.luau: unknown {var}:{m}() (not in {fpath})")
 
+    # 7. Roblox Enum, Client Animator/Furni Call-Site, and RealV7 Atlas Sprite Key Audit
+    valid_enums = {
+        "ResamplerMode": {"Default", "Pixelated"},
+        "Font": {"GothamBold", "Code", "SourceSansItalic", "SourceSans", "SourceSansBold", "Legacy"},
+        "TextXAlignment": {"Left", "Center", "Right"},
+        "TextYAlignment": {"Top", "Center", "Bottom"},
+        "TextTruncate": {"None", "AtEnd", "SplitWord"},
+        "SortOrder": {"LayoutOrder", "Name"},
+        "ScaleType": {"Stretch", "Slice", "Tile", "Fit", "Crop"},
+        "CoreGuiType": {"All", "PlayerList", "Health", "Backpack", "Chat", "EmotesMenu", "SelfView", "Captures"},
+        "ZIndexBehavior": {"Global", "Sibling"},
+        "UserInputType": {"Keyboard", "MouseButton1", "MouseButton2", "MouseButton3", "MouseMovement", "MouseWheel", "Touch"},
+        "KeyCode": {"Z", "R", "Escape", "Return", "Space", "LeftShift", "RightShift"},
+        "TextChatMessageStatus": {"Success", "Unknown", "Sending", "TextFilterFailed", "Floodchecked", "InvalidPrivacySettings", "InvalidTextChannelPermissions", "MessageTooLong"},
+        "TextFilterContext": {"PublicChat", "PrivateChat"},
+    }
+    for path in sorted(glob.glob("src/**/*.luau", recursive=True)):
+        with open(path) as f:
+            for lineno, line in enumerate(f, 1):
+                for ec, ev in re.findall(r"\bEnum\.([A-Za-z0-9_]+)\.([A-Za-z0-9_]+)", line):
+                    if ec not in valid_enums or ev not in valid_enums[ec]:
+                        errors.append(f"{path}:{lineno}: invalid Roblox Enum.{ec}.{ev}")
+
+    # Verify AvatarAnimator calls in AvatarView.luau & FurniPlacement/IsoCoord calls in FurniView.luau
+    anim_methods = extract_methods("src/shared/Avatar/AvatarAnimator.luau", "AvatarAnimator")
+    with open("src/client/Avatar/AvatarView.luau") as f:
+        av_txt = f.read()
+    for m in re.findall(r"\b(?:self\._animator|animator)[.:]([A-Za-z0-9_]+)\s*\(", av_txt):
+        if m not in anim_methods:
+            errors.append(f"AvatarView.luau: unknown AvatarAnimator method '{m}'")
+    for m in re.findall(r"\bAvatarAnimator\.([A-Za-z0-9_]+)\s*\(", av_txt):
+        if m not in anim_methods:
+            errors.append(f"AvatarView.luau: unknown AvatarAnimator.{m}()")
+
+    # Verify every literal atlas sprite key passed to RealV7SpriteCache exists in RealV7AtlasMeta.luau
+    with open("src/shared/Assets/RealV7AtlasMeta.luau") as f:
+        meta_txt = f.read()
+    atlas_map = {}
+    cur_atlas = None
+    for line in meta_txt.splitlines():
+        am = re.match(r"\s*([a-z_]+)\s*=\s*freezeAtlas\(\{", line)
+        if am:
+            cur_atlas = am.group(1)
+            atlas_map[cur_atlas] = set()
+        elif cur_atlas is not None:
+            km = re.search(r'\["([^"]+)"\]\s*=\s*r\(', line)
+            if km:
+                atlas_map[cur_atlas].add(km.group(1))
+    for path in sorted(glob.glob("src/client/**/*.luau", recursive=True)):
+        with open(path) as f:
+            for lineno, line in enumerate(f, 1):
+                for m in re.finditer(r'(?:applySprite|createSpriteLabel)\([^,]+,\s*"([^"]+)",\s*"([^"]+)"', line):
+                    aname, skey = m.group(1), m.group(2)
+                    if aname not in atlas_map or skey not in atlas_map[aname]:
+                        errors.append(f"{path}:{lineno}: missing sprite key '{skey}' in atlas '{aname}'")
+                for m in re.finditer(r'RealV7SpriteCache\.getRect\(\s*"([^"]+)",\s*"([^"]+)"', line):
+                    aname, skey = m.group(1), m.group(2)
+                    if aname not in atlas_map or skey not in atlas_map[aname]:
+                        errors.append(f"{path}:{lineno}: missing sprite key '{skey}' in atlas '{aname}'")
+
     if errors:
         for e in errors:
             print("  ERROR:", e, file=sys.stderr)
         sys.exit(1)
-    print("OK: Cross-module Constants, RemoteNames, ClassicTheme, and Main.client method audit passed with 0 errors.")
+    print("OK: Cross-module Constants, RemoteNames, ClassicTheme, Roblox Enums, Sprite Keys, and method audit passed with 0 errors.")
 
 
 def main():
@@ -216,7 +276,11 @@ def main():
     )
     verify_rbxlx_requires(out_rbxlx)
     verify_cross_module_symbols()
-    print("\nALL 6 MILESTONE 3 AUTOMATED VERIFICATION GATES PASSED!")
+    run(
+        ["python3", "tools/run_studio_smoke.py", out_rbxlx],
+        "7. End-to-End Roblox Studio Server+Client Runtime Smoke Test",
+    )
+    print("\nALL 7 VERIFICATION GATES PASSED!")
 
 
 if __name__ == "__main__":

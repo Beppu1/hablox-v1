@@ -35,35 +35,18 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	root.Name = "HotelView"
 	root.Size = UDim2.new(1, 0, 1, -46)
 	root.Position = UDim2.fromOffset(0, 0)
-	-- Exact entry.visual Habbo UK sky color (#84CCE8 left / #6FAECA right)
-	root.BackgroundColor3 = Color3.fromRGB(111, 174, 202)
+	-- Exact entry.visual Habbo UK sky color (#84CCE8)
+	root.BackgroundColor3 = Color3.fromRGB(132, 204, 232)
 	root.BorderSizePixel = 0
 	root.ClipsDescendants = true
+	root.Active = true
 	root.ZIndex = 100
 	root.Visible = false
 	root.Parent = parent
 
-	-- Left sky continuation band so ultrawide monitors match entry.visual seamlessly
-	local leftSky = Instance.new("Frame")
-	leftSky.Name = "LeftSky"
-	leftSky.Size = UDim2.new(0.48, 0, 1, 0)
-	leftSky.Position = UDim2.fromOffset(0, 0)
-	leftSky.BackgroundColor3 = Color3.fromRGB(132, 204, 232)
-	leftSky.BorderSizePixel = 0
-	leftSky.ZIndex = 101
-	leftSky.Parent = root
-
-	-- Lower grass horizon continuation for tall monitors
-	local grassBase = Instance.new("Frame")
-	grassBase.Name = "GrassContinuation"
-	grassBase.Size = UDim2.new(1, 0, 0.35, 0)
-	grassBase.Position = UDim2.new(0, 0, 0.65, 0)
-	grassBase.BackgroundColor3 = Color3.fromRGB(98, 152, 0)
-	grassBase.BorderSizePixel = 0
-	grassBase.ZIndex = 101
-	grassBase.Parent = root
-
 	-- REAL 1:1 October 2005 Habbo UK Hotel View artwork (720x434 from hh_entry_uk.cst!)
+	-- Full-bleed Crop anchored at bottom-center keeps the orange Habbo tower, HABBO sign,
+	-- hedge maze garden, London bus & black cab completely visible edge-to-edge on all aspect ratios.
 	local backdrop = Instance.new("ImageLabel")
 	backdrop.Name = "HabboUKBackdrop"
 	backdrop.AnchorPoint = Vector2.new(0.5, 1)
@@ -73,7 +56,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	backdrop.BorderSizePixel = 0
 	backdrop.ZIndex = 105
 	RealV7SpriteCache.applySprite(backdrop, "hotel_view", "backdrop")
-	backdrop.ScaleType = Enum.ScaleType.Fit
+	backdrop.ScaleType = Enum.ScaleType.Crop
 	backdrop.Parent = root
 
 	-- Classic Habbo UK floating Welcome Card on right side over the skyline (leaves the orange tower & HABBO sign 100% clear!)

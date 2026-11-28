@@ -168,7 +168,9 @@ local SHOE_ALL = { "001", "002" }
 local REAL_BADGE_SPRITES: { [string]: string } = {
 	ADM = "badge_ADM",
 	HBA = "badge_HBA",
+	GLD = "badge_HBA",
 	NWB = "badge_NWB",
+	NEW = "badge_NWB",
 	HC1 = "logo_hc",
 	HC2 = "logo_hc",
 }
@@ -257,7 +259,7 @@ function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 		img.Name = "Layer_" .. key
 		img.BackgroundTransparency = 1
 		img.BorderSizePixel = 0
-		img.ResampleMode = Enum.ResampleMode.Pixelated
+		img.ResampleMode = Enum.ResamplerMode.Pixelated
 		img.Visible = false
 		img.Parent = root
 		layers[key] = img
@@ -337,11 +339,12 @@ function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 
 	local gender: "M" | "F" = data.gender or "M"
 	local palette, models = decodeAppearance(data.figure, gender)
-	local animator = AvatarAnimator.new()
-	animator:setState(data.action or "std", data.bodyDir or 2, data.headDir or 2, 0)
-	if data.danceStyle ~= nil and data.danceStyle > 0 then
-		animator:startDance(data.danceStyle, 0)
-	end
+	local initBodyDir = data.bodyDir or 2
+	local initHeadDir = data.headDir or initBodyDir
+	local initPosture: AvatarAnimator.Posture = (data.action :: any) or "std"
+	local animator = AvatarAnimator.new(initBodyDir)
+	animator:setDirections(initBodyDir, initHeadDir)
+	animator:setPosture(initPosture, data.danceStyle or 0)
 
 	local self: AvatarViewState = {
 		userId = data.userId,
@@ -406,7 +409,8 @@ function AvatarView.startStep(
 	self.headDir = headDir
 	self.action = "wlk"
 	self.danceStyle = 0
-	self._animator:setState("wlk", bodyDir, headDir, nowSec)
+	self._animator:setDirections(bodyDir, headDir)
+	self._animator:setPosture("wlk", 0)
 	self._step = {
 		fromX = fromX,
 		fromY = fromY,
@@ -441,11 +445,11 @@ function AvatarView.stopAt(
 	if action ~= "dance" then
 		self.danceStyle = 0
 	end
-	self._animator:setState(action, bodyDir, headDir, os.clock())
+	self._animator:setDirections(bodyDir, headDir)
+	self._animator:setPosture((action :: any) or "std", self.danceStyle)
 end
 
 function AvatarView.applyUpdate(self: AvatarViewState, packet: any)
-	local nowSec = os.clock()
 	if type(packet.figure) == "string" and (packet.figure ~= self.figure or packet.gender ~= self.gender) then
 		self.figure = packet.figure
 		if packet.gender == "M" or packet.gender == "F" then
@@ -475,26 +479,33 @@ function AvatarView.applyUpdate(self: AvatarViewState, packet: any)
 	if type(packet.headDir) == "number" then
 		self.headDir = packet.headDir
 	end
-	if type(packet.action) == "string" then
-		self.action = packet.action
-		self._animator:setState(packet.action, self.bodyDir, self.headDir, nowSec)
-	end
+	self._animator:setDirections(self.bodyDir, self.headDir)
+
 	if type(packet.danceStyle) == "number" then
 		self.danceStyle = packet.danceStyle
+	end
+	if type(packet.action) == "string" then
+		self.action = packet.action
+		self._animator:setPosture((packet.action :: any), self.danceStyle)
+	elseif type(packet.danceStyle) == "number" then
 		if packet.danceStyle > 0 then
-			self._animator:startDance(packet.danceStyle, nowSec)
+			self.action = "dance"
+			self._animator:setPosture("dance", packet.danceStyle)
 		else
-			self._animator:stopDance(nowSec)
+			if self.action == "dance" then
+				self.action = "std"
+			end
+			self._animator:setPosture((self.action :: any), 0)
 		end
 	end
 	if packet.wave == true then
-		self._animator:triggerWave(nowSec)
+		self._animator:triggerWave(2.2)
 	end
 	if type(packet.speakDurationMs) == "number" and packet.speakDurationMs > 0 then
-		self._animator:triggerSpeak(nowSec, packet.speakDurationMs / 1000)
+		self._animator:triggerSpeak(packet.speakDurationMs / 1000)
 	end
 	if type(packet.gesture) == "string" and packet.gesture ~= "" then
-		self._animator:triggerGesture(packet.gesture, nowSec)
+		self._animator:triggerGesture(packet.gesture :: AvatarAnimator.Gesture, 4.0)
 	end
 end
 
@@ -518,7 +529,7 @@ function AvatarView.update(self: AvatarViewState, nowSec: number, dt: number)
 			self.renderZ = step.toZ
 		end
 	end
-	self._animator:update(nowSec)
+	self._animator:step(dt)
 end
 
 local function partTint(self: AvatarViewState, part: string): Color3?
@@ -558,7 +569,7 @@ end
 local function resolveAvatarSpriteKey(
 	self: AvatarViewState,
 	part: string,
-	frame: AvatarAnimator.AnimatorFrame
+	frame: AvatarAnimator.AnimatorFrameOutput
 ): string?
 	local model = partModel(self, part)
 	local bodyDir = frame.bodyDir % 8
@@ -624,28 +635,45 @@ local function resolveAvatarSpriteKey(
 	return nil
 end
 
+local function computeDanceOffset(frame: AvatarAnimator.AnimatorFrameOutput): (number, number)
+	if frame.posture ~= "dance" then
+		return 0, 0
+	end
+	local f = frame.danceFrame % 4
+	local style = frame.danceStyle
+	if style == 2 then
+		-- Duck Funk: bouncy side-to-side bob
+		return if f == 1 then -2 elseif f == 3 then 2 else 0, if f % 2 == 1 then -2 else 0
+	elseif style == 3 then
+		-- The Rollie: smooth horizontal sway
+		return if f == 0 then -3 elseif f == 2 then 3 else 0, if f == 1 or f == 3 then -1 else 0
+	elseif style == 4 then
+		-- Pogo Mogo: energetic vertical hop
+		return 0, if f == 1 then -5 elseif f == 2 then -2 else 0
+	end
+	-- Style 1 (HabHop): classic rhythmic step-bob
+	return if f == 1 then -1 elseif f == 3 then 1 else 0, if f % 2 == 1 then -2 else 0
+end
+
 function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: number)
 	local sx, sy = IsoCoord.gridToStage(self.renderX, self.renderY, self.renderZ)
 	self._lastStageX = sx
 	self._lastStageY = sy
 
-	local frame = self._animator:getFrame()
-	local danceOffX = frame.danceOffsetX
-	local danceOffY = frame.danceOffsetY
+	local frame = self._animator:getSnapshot()
+	local danceOffX, danceOffY = computeDanceOffset(frame)
 	local footX = sx + danceOffX
 	local footY = sy + 12 + danceOffY
 
 	self._root.Position = UDim2.fromOffset(math.round(footX * zoom), math.round(footY * zoom))
 
-	-- Authentic V7 Shockwave part z-ordering from AvatarAnimator
-	local order = AvatarAnimator.getLayerOrder(frame.bodyDir, frame.posture)
+	-- Authentic V7 Shockwave part z-ordering from AvatarAnimator.getV7LayerOrder
+	local upperAction: AvatarAnimator.UpperAction = if frame.isWaving then "wav" else "none"
+	local order = AvatarAnimator.getV7LayerOrder(frame.bodyDir, frame.posture, upperAction)
 	local zRank: { [string]: number } = { sd = 0 }
 	for idx, key in order do
 		zRank[key] = idx
 	end
-	-- Map sleeve layers right behind their corresponding hand/arm layers
-	zRank.ls = (zRank.lh or 2)
-	zRank.rs = (zRank.rh or 11)
 
 	for _, part in PART_KEYS do
 		local img = self._layers[part]
@@ -656,10 +684,7 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 			local tint = partTint(self, part)
 			local rect = RealV7SpriteCache.applySprite(img, "avatars", spriteKey, tint)
 			if rect ~= nil then
-				local extraY = 0
-				if part == "ey" and frame.isSpeaking and frame.speakFrame == 1 then
-					extraY = -1
-				end
+				local extraY = if part == "ey" then frame.eyeYFix else 0
 				img.Position = UDim2.fromOffset(
 					math.round(-rect.ax * zoom),
 					math.round((-rect.ay + extraY) * zoom)

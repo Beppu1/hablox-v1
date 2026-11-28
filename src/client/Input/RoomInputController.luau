@@ -16,7 +16,14 @@
 	    * Keyboard Z -> toggles integer 1x / 2x zoom
 ]]
 
+local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
+
+-- Converts UserInputService input.Position (GuiInset-relative) into ScreenGui IgnoreGuiInset=true coordinates
+local function toViewportScreenPos(pos: Vector3): (number, number)
+	local topLeftInset = GuiService:GetGuiInset()
+	return pos.X + topLeftInset.X, pos.Y + topLeftInset.Y
+end
 
 export type InputCallbacks = {
 	onAvatarClicked: (userId: number) -> (),
@@ -89,11 +96,11 @@ function RoomInputController.new(
 			end
 
 			if input.UserInputType == Enum.UserInputType.MouseButton1 then
-				local pos = input.Position
+				local sx, sy = toViewportScreenPos(input.Position)
 
 				-- Placement / Move Ghost Mode takes top priority on left-click
 				if ghost ~= nil then
-					local tx, ty = self._renderer:pickTileAtScreen(pos.X, pos.Y)
+					local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
 					if tx ~= nil and ty ~= nil then
 						self._callbacks.onGhostConfirm(ghost.mode, ghost.itemId, tx, ty, ghost.dir, ghost.valid)
 					else
@@ -103,14 +110,14 @@ function RoomInputController.new(
 				end
 
 				-- Priority 1: Avatar click selection
-				local hitUserId = self._renderer:pickAvatarAtScreen(pos.X, pos.Y)
+				local hitUserId = self._renderer:pickAvatarAtScreen(sx, sy)
 				if hitUserId ~= nil then
 					self._callbacks.onAvatarClicked(hitUserId)
 					return
 				end
 
 				-- Priority 2: Furni click selection (with double-click quick toggle!)
-				local hitFurniId = self._renderer:pickFurniAtScreen(pos.X, pos.Y)
+				local hitFurniId = self._renderer:pickFurniAtScreen(sx, sy)
 				if hitFurniId ~= nil then
 					local now = os.clock()
 					local isDouble = (self._lastFurniClickId == hitFurniId) and ((now - self._lastFurniClickAt) <= 0.42)
@@ -120,7 +127,7 @@ function RoomInputController.new(
 					-- If it's a seat, bed, or rug, also walk onto it so sitting/laying feels instant like classic Habbo!
 					local inspect = self._renderer:getFurniInspectData(hitFurniId)
 					if inspect ~= nil and inspect.def ~= nil and (inspect.def.canSit or inspect.def.canLay or inspect.def.isRug) then
-						local tx, ty = self._renderer:pickTileAtScreen(pos.X, pos.Y)
+						local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
 						if tx ~= nil and ty ~= nil then
 							self._callbacks.onTileClicked(tx, ty)
 						end
@@ -129,7 +136,7 @@ function RoomInputController.new(
 				end
 
 				-- Priority 3: Tile / doorway click
-				local tx, ty = self._renderer:pickTileAtScreen(pos.X, pos.Y)
+				local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
 				if tx ~= nil and ty ~= nil then
 					local doorX, doorY = self._renderer:getDoorTile()
 					if doorX == tx and doorY == ty then
@@ -168,7 +175,8 @@ function RoomInputController.new(
 					self._camera:panBy(dx, dy)
 					self._lastDragPos = Vector2.new(pos.X, pos.Y)
 				elseif not gameProcessed then
-					local tx, ty = self._renderer:pickTileAtScreen(pos.X, pos.Y)
+					local sx, sy = toViewportScreenPos(pos)
+					local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
 					self._renderer:setHoverTile(tx, ty)
 				else
 					self._renderer:setHoverTile(nil, nil)

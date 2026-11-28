@@ -4,7 +4,7 @@
 	Authentic Habbo V7 Chat Balloon Manager (Balloon Manager.ls + Balloon Class.ls):
 	- Up to 6 visible chat balloons scrolling smoothly upward across the top of the room
 	- V7 Auto-scroll every 4000ms (pAutoScrollTime = 4000), row pitch 21px, smooth 3px/frame scroll step
-	- Shirt-tinted bubble color (via ChatLogic.computeBalloonRgb)
+	- Shirt-tinted bubble color (via ChatLogic.computeBalloonRGB)
 	- Exact V7 mode styling: CHAT (plain), SHOUT (bold), WHISPER (italic)
 	- Anchored horizontally to speaker's screen X coordinate, clamped cleanly inside viewport
 ]]
@@ -130,7 +130,7 @@ function ChatBubbles.pushMessage(
 
 	local balloonTint = Color3.fromRGB(bgRgb[1], bgRgb[2], bgRgb[3])
 
-	-- Real hh_room.cst balloon.left (6x19) + balloon.middle (1x19 stretched) tinted with V7 shirt RGB!
+	-- Real hh_room.cst balloon.left (6x19) + balloon.middle (1x19 stretched) + balloon_right (6x19) tinted with V7 shirt RGB!
 	local leftCap = Instance.new("ImageLabel")
 	leftCap.Name = "BalloonLeft"
 	leftCap.Position = UDim2.fromOffset(0, 0)
@@ -142,19 +142,18 @@ function ChatBubbles.pushMessage(
 	local midBody = Instance.new("ImageLabel")
 	midBody.Name = "BalloonMid"
 	midBody.Position = UDim2.fromOffset(6, 0)
-	midBody.Size = UDim2.fromOffset(estWidth - 8, 19)
+	midBody.Size = UDim2.fromOffset(math.max(4, estWidth - 12), 19)
 	midBody.ZIndex = 500005
 	RealV7SpriteCache.applySprite(midBody, "ui_chrome", "balloon_middle", balloonTint)
 	midBody.Parent = frame
 
-	local rightEdge = Instance.new("Frame")
-	rightEdge.Name = "BalloonRightBorder"
-	rightEdge.Position = UDim2.fromOffset(estWidth - 2, 1)
-	rightEdge.Size = UDim2.fromOffset(2, 17)
-	rightEdge.BackgroundColor3 = if isWhisper then Color3.fromRGB(118, 118, 132) else ClassicTheme.Colors.BorderDark
-	rightEdge.BorderSizePixel = 0
-	rightEdge.ZIndex = 500006
-	rightEdge.Parent = frame
+	local rightCap = Instance.new("ImageLabel")
+	rightCap.Name = "BalloonRight"
+	rightCap.Position = UDim2.fromOffset(estWidth - 6, 0)
+	rightCap.Size = UDim2.fromOffset(6, 19)
+	rightCap.ZIndex = 500005
+	RealV7SpriteCache.applySprite(rightCap, "ui_chrome", "balloon_right", balloonTint)
+	rightCap.Parent = frame
 
 	-- Classic left speaker shirt-color indicator bar
 	local accentPip = Instance.new("Frame")

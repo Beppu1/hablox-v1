@@ -12,7 +12,6 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local IsoCoord = require(Shared.Isometric.IsoCoord)
 local FurniCatalog = require(Shared.Furniture.FurniCatalog)
-local FurniPlacement = require(Shared.Furniture.FurniPlacement)
 local RealV7AtlasMeta = require(Shared.Assets.RealV7AtlasMeta)
 local RealV7SpriteCache = require(script.Parent.RealV7SpriteCache)
 
@@ -127,7 +126,7 @@ function FurniView.new(parent: Frame, data: any, isGhost: boolean?): FurniViewIn
 	sprite.Name = "Sprite"
 	sprite.BackgroundTransparency = 1
 	sprite.BorderSizePixel = 0
-	sprite.ResampleMode = Enum.ResampleMode.Pixelated
+	sprite.ResampleMode = Enum.ResamplerMode.Pixelated
 	sprite.Parent = container
 
 	local self: FurniViewState = {
@@ -210,7 +209,7 @@ end
 
 function FurniView.getBounds3D(self: FurniViewState): (number, number, number, number, number, number)
 	local def = self._def
-	local w, l = FurniPlacement.getOrientedDimensions(def.width, def.length, self.dir)
+	local w, l = IsoCoord.rotateFootprint(def.width, def.length, self.dir)
 	local topZ = self.z + math.max(0.05, def.stackHeight)
 	return self.x, self.x + w, self.y, self.y + l, self.z, topZ
 end

@@ -11,6 +11,17 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BadgeCatalog = require(Shared.Avatar.BadgeCatalog)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local WindowManager = require(script.Parent.WindowManager)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
+
+local REAL_BADGE_SPRITES: { [string]: string } = {
+	ADM = "badge_ADM",
+	HBA = "badge_HBA",
+	GLD = "badge_HBA",
+	NWB = "badge_NWB",
+	NEW = "badge_NWB",
+	HC1 = "logo_hc",
+	HC2 = "logo_hc",
+}
 
 export type BadgeCallbacks = {
 	onApplyBadge: (badgeCode: string, visible: boolean) -> (),
@@ -29,6 +40,7 @@ type BadgeWindowState = {
 	_index: number,
 	_visible: boolean,
 	_emblemBox: Frame,
+	_emblemImg: ImageLabel,
 	_emblemText: TextLabel,
 	_nameLabel: TextLabel,
 	_descLabel: TextLabel,
@@ -43,17 +55,41 @@ BadgeWindow.__index = BadgeWindow
 local function refreshView(self: BadgeWindowState)
 	local code = self._owned[self._index] or "NEW"
 	local def = BadgeCatalog.get(code)
+	local spriteKey = REAL_BADGE_SPRITES[code]
+	local shownSprite = false
+	if spriteKey ~= nil then
+		local rect = RealV7SpriteCache.applySprite(self._emblemImg, "ui_chrome", spriteKey)
+		if rect ~= nil then
+			local scale = math.min(40 / math.max(1, rect.w), 36 / math.max(1, rect.h), 1.5)
+			local rw = math.round(rect.w * scale)
+			local rh = math.round(rect.h * scale)
+			self._emblemImg.Size = UDim2.fromOffset(rw, rh)
+			self._emblemImg.Position = UDim2.fromOffset(math.floor((48 - rw) * 0.5), math.floor((44 - rh) * 0.5))
+			self._emblemImg.Visible = true
+			self._emblemText.Visible = false
+			self._emblemBox.BackgroundColor3 = ClassicTheme.Colors.PanelBg
+			shownSprite = true
+		end
+	end
+	if not shownSprite then
+		self._emblemImg.Visible = false
+		self._emblemText.Visible = true
+	end
 	if def ~= nil then
-		self._emblemBox.BackgroundColor3 = Color3.fromRGB(def.bgRGB[1], def.bgRGB[2], def.bgRGB[3])
-		self._emblemBox.BorderColor3 = Color3.fromRGB(def.borderRGB[1], def.borderRGB[2], def.borderRGB[3])
-		self._emblemText.Text = def.glyph
-		self._emblemText.TextColor3 = Color3.fromRGB(def.fgRGB[1], def.fgRGB[2], def.fgRGB[3])
+		if not shownSprite then
+			self._emblemBox.BackgroundColor3 = Color3.fromRGB(def.bgRGB[1], def.bgRGB[2], def.bgRGB[3])
+			self._emblemBox.BorderColor3 = Color3.fromRGB(def.borderRGB[1], def.borderRGB[2], def.borderRGB[3])
+			self._emblemText.Text = def.glyph
+			self._emblemText.TextColor3 = Color3.fromRGB(def.fgRGB[1], def.fgRGB[2], def.fgRGB[3])
+		end
 		self._nameLabel.Text = def.title
 		self._descLabel.Text = def.description
 	else
-		self._emblemBox.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
-		self._emblemText.Text = code
-		self._emblemText.TextColor3 = ClassicTheme.Colors.BorderDark
+		if not shownSprite then
+			self._emblemBox.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
+			self._emblemText.Text = code
+			self._emblemText.TextColor3 = ClassicTheme.Colors.BorderDark
+		end
 		self._nameLabel.Text = code
 		self._descLabel.Text = "Classic Habbo badge."
 	end
@@ -91,6 +127,14 @@ function BadgeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Bad
 		ClassicTheme.Colors.GoldAccent
 	)
 	emblemBox:SetAttribute("ZOffset", 5)
+
+	local emblemImg = Instance.new("ImageLabel")
+	emblemImg.Name = "RealBadgeSprite"
+	emblemImg.BackgroundTransparency = 1
+	emblemImg.BorderSizePixel = 0
+	emblemImg.Visible = false
+	emblemImg:SetAttribute("ZOffset", 6)
+	emblemImg.Parent = emblemBox
 
 	local emblemText = ClassicTheme.createLabel(
 		emblemBox,
@@ -159,6 +203,7 @@ function BadgeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Bad
 		_index = 1,
 		_visible = true,
 		_emblemBox = emblemBox,
+		_emblemImg = emblemImg,
 		_emblemText = emblemText,
 		_nameLabel = nameLabel,
 		_descLabel = descLabel,

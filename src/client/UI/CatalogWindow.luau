@@ -289,17 +289,9 @@ function CatalogWindow.new(
 	windowManager: WindowManager.WindowManagerInstance,
 	callbacks: CatalogCallbacks
 ): CatalogWindowInstance
-	local win = windowManager:createWindow({
-		id = "catalog",
-		title = "Habbo Catalogue",
-		width = 432,
-		height = 356,
-		x = 120,
-		y = 66,
-		initiallyVisible = false,
-	})
+	local win = windowManager:createWindow("catalog", "Habbo Catalogue", 432, 356, 120, 66, nil)
 
-	local body = win.content
+	local body = win.body
 	local tabButtons: { [string]: TextButton } = {}
 	local tabW = 66
 	for idx, tabName in TABS do

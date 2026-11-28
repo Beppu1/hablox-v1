@@ -143,9 +143,21 @@ function FloorWallView.build(
 	local rightWallKey = if pal.hasStripe then "wall_right_stripe" else "wall_right_solid"
 	local floorKey = if pal.floorPattern == "wood" then "floor_tile_wood" else "floor_tile"
 
-	-- Track extreme front-end walls so we cap them cleanly with real Habbo wall_end_left / wall_end_right
-	local maxLeftWall: RoomGeometry.WallSegmentDesc? = nil
-	local maxRightWall: RoomGeometry.WallSegmentDesc? = nil
+	-- Index wall segments so exposed wall ends (including L-shaped rooms!) get real Habbo 3D wall end-caps
+	local leftWallAt: { [string]: boolean } = {}
+	local rightWallAt: { [string]: boolean } = {}
+	local tileAt: { [string]: boolean } = {}
+	for _, tile in geom.tiles do
+		tileAt[tostring(tile.x) .. "," .. tostring(tile.y)] = true
+	end
+	for _, wall in geom.walls do
+		local k = tostring(wall.x) .. "," .. tostring(wall.y)
+		if wall.side == "left" then
+			leftWallAt[k] = true
+		elseif wall.side == "right" then
+			rightWallAt[k] = true
+		end
+	end
 
 	for _, wall in geom.walls do
 		local baseZ = DepthSortEngine.wallZIndex(wall.x, wall.y, 0)
@@ -155,25 +167,21 @@ function FloorWallView.build(
 			if wall.isDoorCutout then
 				placeArchSprite(self, "door_left_open", wall.stageX - 10, wall.stageY - 16, zoom, baseZ + 3, nil)
 			end
-			if maxLeftWall == nil or wall.y > maxLeftWall.y then
-				maxLeftWall = wall
+			-- Place real wall_end_left cap if wall ends here (no left wall continues at (x, y+1) and no inner corner tile at (x-1, y+1))
+			local nextLeftKey = tostring(wall.x) .. "," .. tostring(wall.y + 1)
+			local innerLeftKey = tostring(wall.x - 1) .. "," .. tostring(wall.y + 1)
+			if not leftWallAt[nextLeftKey] and not tileAt[innerLeftKey] then
+				placeArchSprite(self, "wall_end_left", wall.stageX - 32, wall.stageY - 16, zoom, baseZ + 4, nil)
 			end
 		elseif wall.side == "right" then
 			placeArchSprite(self, rightWallKey, wall.stageX, wall.stageY - 16, zoom, baseZ + 1, pal.wallRight)
-			if maxRightWall == nil or wall.x > maxRightWall.x then
-				maxRightWall = wall
+			-- Place real wall_end_right cap if wall ends here (no right wall continues at (x+1, y) and no inner corner tile at (x+1, y-1))
+			local nextRightKey = tostring(wall.x + 1) .. "," .. tostring(wall.y)
+			local innerRightKey = tostring(wall.x + 1) .. "," .. tostring(wall.y - 1)
+			if not rightWallAt[nextRightKey] and not tileAt[innerRightKey] then
+				placeArchSprite(self, "wall_end_right", wall.stageX, wall.stageY - 16, zoom, baseZ + 4, nil)
 			end
 		end
-	end
-
-	-- Cap front ends of both walls with real Habbo 3D wall thickness caps!
-	if maxLeftWall ~= nil then
-		local zEnd = DepthSortEngine.wallZIndex(maxLeftWall.x, maxLeftWall.y, 4)
-		placeArchSprite(self, "wall_end_left", maxLeftWall.stageX - 32, maxLeftWall.stageY - 16, zoom, zEnd, nil)
-	end
-	if maxRightWall ~= nil then
-		local zEnd = DepthSortEngine.wallZIndex(maxRightWall.x, maxRightWall.y, 4)
-		placeArchSprite(self, "wall_end_right", maxRightWall.stageX, maxRightWall.stageY - 16, zoom, zEnd, nil)
 	end
 
 	-- Draw real hh_room_private.cst isometric floor tiles (back-to-front order from geom.tiles!)

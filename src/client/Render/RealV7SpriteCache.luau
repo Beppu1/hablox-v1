@@ -82,6 +82,9 @@ local function loadAtlas(atlasName: string): CachedAtlas?
 		local decoded = SpriteCodec.decodeAtlas(pack.dataB64)
 		local sizeVec = Vector2.new(decoded.width, decoded.height)
 		local editableImg = AssetService:CreateEditableImage({ Size = sizeVec })
+		if editableImg == nil then
+			error("AssetService:CreateEditableImage returned nil (check EditableImage memory budget or Game Settings -> Security -> Allow Mesh/Image APIs)")
+		end
 		editableImg:WritePixelsBuffer(Vector2.zero, sizeVec, decoded.pixels)
 		local content = Content.fromObject(editableImg)
 		return {
@@ -103,10 +106,14 @@ local function loadAtlas(atlasName: string): CachedAtlas?
 	end
 end
 
-function RealV7SpriteCache.preloadAll()
+function RealV7SpriteCache.preloadAll(): number
+	local loaded = 0
 	for name in PACK_DATA do
-		loadAtlas(name)
+		if loadAtlas(name) ~= nil then
+			loaded += 1
+		end
 	end
+	return loaded
 end
 
 function RealV7SpriteCache.getRect(atlasName: string, spriteKey: string): RealV7AtlasMeta.SpriteRect?
@@ -130,7 +137,7 @@ function RealV7SpriteCache.applySprite(
 
 	imgLabel.BackgroundTransparency = 1
 	imgLabel.BorderSizePixel = 0
-	imgLabel.ResampleMode = Enum.ResampleMode.Pixelated
+	imgLabel.ResampleMode = Enum.ResamplerMode.Pixelated
 	imgLabel.ScaleType = Enum.ScaleType.Stretch
 	if atlas.content ~= nil then
 		imgLabel.ImageContent = atlas.content
@@ -154,7 +161,7 @@ function RealV7SpriteCache.createSpriteLabel(
 	img.Name = name
 	img.BackgroundTransparency = 1
 	img.BorderSizePixel = 0
-	img.ResampleMode = Enum.ResampleMode.Pixelated
+	img.ResampleMode = Enum.ResamplerMode.Pixelated
 	local rect = RealV7SpriteCache.applySprite(img, atlasName, spriteKey, tint)
 	if rect ~= nil then
 		img.Size = UDim2.fromOffset(rect.w, rect.h)

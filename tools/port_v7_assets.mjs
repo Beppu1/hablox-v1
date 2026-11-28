@@ -586,6 +586,21 @@ console.log('Building Atlas 3: ui_chrome (hh_interface.cst + hh_room.cst)...');
     const dec = decodeWithPalette(cast, mem, undefined, mode);
     if (!dec) { console.warn('  missing UI:', mem); continue; }
     atlas.add(key, dec.width, dec.height, dec.rgba, { ax: dec.regX, ay: dec.regY });
+    if (key === 'balloon_left') {
+      // Exact horizontally mirrored right cap so chat balloons have 1:1 rounded Habbo corners on both ends
+      const flipped = new Uint8ClampedArray(dec.rgba.length);
+      for (let y = 0; y < dec.height; y++) {
+        for (let x = 0; x < dec.width; x++) {
+          const src = (y * dec.width + (dec.width - 1 - x)) * 4;
+          const dst = (y * dec.width + x) * 4;
+          flipped[dst] = dec.rgba[src];
+          flipped[dst + 1] = dec.rgba[src + 1];
+          flipped[dst + 2] = dec.rgba[src + 2];
+          flipped[dst + 3] = dec.rgba[src + 3];
+        }
+      }
+      atlas.add('balloon_right', dec.width, dec.height, flipped, { ax: 0, ay: dec.regY });
+    }
   }
 
   atlas.trimHeight();
@@ -1112,6 +1127,7 @@ console.log('Rendering 05_simulated_room.png directly from the packed atlases...
   // Classic Habbo chat balloon preview at top!
   blitSprite('ui_chrome', 'balloon_left', 260, 42, [242, 200, 200], false);
   for (let x = 0; x < 240; x++) blitSprite('ui_chrome', 'balloon_middle', 266 + x, 42, [242, 200, 200], false);
+  blitSprite('ui_chrome', 'balloon_right', 506, 42, [242, 200, 200], false);
 
   writePng(path.join(PREVIEW_DIR, '05_simulated_room.png'), roomW, roomH, out);
   console.log('Wrote workspace_processed/v7_preview/05_simulated_room.png!');

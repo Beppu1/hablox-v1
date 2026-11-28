@@ -65,8 +65,9 @@ local Atlases: { [string]: { [string]: SpriteRect } } = {
 		["logo_hc"] = r(2, 58, 66, 76, 0, 0),
 		["info_plate"] = r(70, 58, 94, 50, 0, 0),
 		["balloon_left"] = r(166, 58, 6, 19, 0, 0),
-		["balloon_middle"] = r(174, 58, 1, 19, 0, 0),
-		["balloon_pulse"] = r(177, 58, 7, 7, 3, 3),
+		["balloon_right"] = r(174, 58, 6, 19, 0, 0),
+		["balloon_middle"] = r(182, 58, 1, 19, 0, 0),
+		["balloon_pulse"] = r(185, 58, 7, 7, 3, 3),
 	}),
 	furni = freezeAtlas({
 		["plasto_chair_red_0_0"] = r(2, 2, 43, 50, -10, 38),

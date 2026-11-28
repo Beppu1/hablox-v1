@@ -76,10 +76,16 @@ local cachedRooms: { any } = {}
 local ignoreList = ChatLogic.newIgnoreList()
 
 -- Pre-hydrate all 5 1:1 authentic 2005-2006 Habbo Shockwave atlases (hotel_view, room_arch, ui_chrome, furni, avatars)
-RealV7SpriteCache.preloadAll()
+local preloadOk, loadedAtlases = pcall(function()
+	return RealV7SpriteCache.preloadAll()
+end)
+if not preloadOk then
+	warn("[Hablox] Atlas preload warning: " .. tostring(loadedAtlases))
+end
 
 local camera = CameraController.new()
 local renderer = RoomRenderer.new(viewport, camera)
+renderer:setVisible(false)
 local windowManager = WindowManager.new(viewport, 600000)
 local chatBubbles = ChatBubbles.new(viewport)
 
@@ -166,6 +172,8 @@ hotelView = HotelView.new(viewport, {
 		end
 	end,
 })
+-- Show the authentic 2005 Habbo Hotel View immediately on launch (zero black screen while connecting!)
+hotelView:setVisible(true)
 
 navigator = NavigatorWindow.new(windowManager, {
 	onEnterRoom = function(roomId: string)

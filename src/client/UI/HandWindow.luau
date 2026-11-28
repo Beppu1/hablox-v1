@@ -200,17 +200,9 @@ local function renderPage(self: HandState)
 end
 
 function HandWindow.new(windowManager: WindowManager.WindowManagerInstance, callbacks: HandCallbacks): HandWindowInstance
-	local win = windowManager:createWindow({
-		id = "hand",
-		title = "My Hand (Inventory)",
-		width = 430,
-		height = 304,
-		x = 24,
-		y = 92,
-		initiallyVisible = false,
-	})
+	local win = windowManager:createWindow("hand", "My Hand (Inventory)", 430, 304, 24, 92, nil)
 
-	local body = win.content
+	local body = win.body
 
 	local countLabel = ClassicTheme.createLabel(
 		body,

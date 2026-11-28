@@ -89,16 +89,14 @@ function RoomInfoWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: 
 	)
 	metaLabel:SetAttribute("ZOffset", 4)
 
-	local leaveBtn = ClassicTheme.createButton(
+	local leaveBtn = ClassicTheme.createRealButton(
 		body,
 		"LeaveBtn",
 		"Leave Room (Hotel View)",
-		UDim2.new(1, 0, 0, 24),
+		252,
 		UDim2.fromOffset(0, 118),
-		ClassicTheme.Colors.GoldAccent,
-		ClassicTheme.Colors.BorderDark
+		5
 	)
-	leaveBtn:SetAttribute("ZOffset", 5)
 	leaveBtn.MouseButton1Click:Connect(function()
 		win:hide()
 		callbacks.onLeaveRoom()

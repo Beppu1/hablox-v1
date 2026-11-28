@@ -59,7 +59,7 @@ function ChatBubbles.new(parent: Instance): ChatBubblesInstance
 	local container = Instance.new("Frame")
 	container.Name = "ChatBubbles"
 	container.Size = UDim2.new(1, 0, 0, 190)
-	container.Position = UDim2.fromOffset(0, 4)
+	container.Position = UDim2.fromOffset(0, 28)
 	container.BackgroundTransparency = 1
 	container.BorderSizePixel = 0
 	container.ClipsDescendants = true
@@ -171,11 +171,11 @@ function ChatBubbles.pushMessage(
 	label.Size = UDim2.new(1, -12, 1, 0)
 	label.Position = UDim2.fromOffset(10, 0)
 	label.Font = if isShout
-		then Enum.Font.GothamBold
+		then ClassicTheme.FontBold
 		elseif isWhisper then Enum.Font.SourceSansItalic
-		else Enum.Font.Code
-	label.TextSize = if isShout then 12 else 11
-	label.TextColor3 = if isWhisper then Color3.fromRGB(82, 82, 98) else Color3.fromRGB(20, 20, 20)
+		else Enum.Font.SourceSans
+	label.TextSize = if isShout then 13 else 12
+	label.TextColor3 = if isWhisper then Color3.fromRGB(96, 96, 112) else Color3.fromRGB(0, 0, 0)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextTruncate = Enum.TextTruncate.AtEnd
 	label.Text = fullText

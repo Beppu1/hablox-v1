@@ -642,22 +642,24 @@ end
 
 function Toolbar.setInRoom(self: ToolbarState, inRoom: boolean, roomName: string?, ownerName: string?)
 	self._inRoom = inRoom
+	self._bar.Visible = inRoom
+	self._roomOverlay.Visible = inRoom
 	self._roomInfoBtn.Visible = inRoom
 	self._roomSettingsBtn.Visible = inRoom
 	self._hotelViewBtn.Text = if inRoom then "Hotel" else "Lounge"
 	self._handIcon.ImageTransparency = if inRoom then 0 else 0.45
 	if inRoom then
-		self._roomNameLabel.Text = roomName or "Room"
+		self._roomNameLabel.Text = "Room: " .. (roomName or "Room")
 		self._roomOwnerLabel.Text = if ownerName ~= nil and ownerName ~= ""
 			then ("Owner: " .. ownerName)
-			else "Classic Habbo Room"
+			else "Owner: Habbo Staff"
 		self._tooltipLabel.Text = ""
 	else
 		self._roomNameLabel.Text = ""
 		self._roomOwnerLabel.Text = ""
 		self._whisperUserId = nil
 		self._whisperName = nil
-		self._tooltipLabel.Text = "Welcome to Hablox Hotel! Click the Hotel icon to open Navigator."
+		self._tooltipLabel.Text = ""
 	end
 	refreshChatBarLayout(self)
 end

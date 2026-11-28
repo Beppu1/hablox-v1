@@ -403,40 +403,34 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	ticketInfoLabel:SetAttribute("ZOffset", 6)
 
 	-- =========================================================================
-	-- CLASSIC PURSE BOTTOM BUTTONS (y=217: [Vouchers] [History] [Daily +50c])
+	-- CLASSIC PURSE BOTTOM BUTTONS (y=216: real 3-slice `button.a` [Vouchers] [History] [Daily +50c])
 	-- =========================================================================
-	local voucherBtn = ClassicTheme.createButton(
+	local voucherBtn = ClassicTheme.createRealButton(
 		body,
 		"VoucherTabBtn",
 		"Vouchers",
-		UDim2.fromOffset(82, 20),
-		UDim2.fromOffset(36, 217),
-		ClassicTheme.Colors.ButtonBg
+		82,
+		UDim2.fromOffset(36, 216),
+		6
 	)
-	voucherBtn.TextSize = 10
-	voucherBtn:SetAttribute("ZOffset", 6)
 
-	local historyBtn = ClassicTheme.createButton(
+	local historyBtn = ClassicTheme.createRealButton(
 		body,
 		"HistoryTabBtn",
-		"Transactions",
-		UDim2.fromOffset(86, 20),
-		UDim2.fromOffset(122, 217),
-		ClassicTheme.Colors.ButtonBg
+		"History",
+		86,
+		UDim2.fromOffset(122, 216),
+		6
 	)
-	historyBtn.TextSize = 10
-	historyBtn:SetAttribute("ZOffset", 6)
 
-	local dailyBtn = ClassicTheme.createButton(
+	local dailyBtn = ClassicTheme.createRealButton(
 		body,
 		"ClaimDaily",
 		"Daily +50c",
-		UDim2.fromOffset(87, 20),
-		UDim2.fromOffset(212, 217),
-		ClassicTheme.Colors.GoldAccent
+		87,
+		UDim2.fromOffset(212, 216),
+		6
 	)
-	dailyBtn.TextSize = 10
-	dailyBtn:SetAttribute("ZOffset", 6)
 
 	local self: PurseWindowState = {
 		_win = win,
@@ -497,16 +491,23 @@ function PurseWindow.updatePurse(self: PurseWindowState, packet: any)
 
 	local canClaim = (packet.canClaimDaily == true)
 	self._canClaimDaily = canClaim
+	local dailyLbl = self._dailyBtn:FindFirstChild("Label")
 	if canClaim then
-		self._dailyBtn.Text = "Daily +50c"
-		self._dailyBtn.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
+		if dailyLbl ~= nil and dailyLbl:IsA("TextLabel") then
+			dailyLbl.Text = "Daily +50c"
+		else
+			self._dailyBtn.Text = "Daily +50c"
+		end
 		self._ticketInfoLabel.Text = "0 Game Tickets   |   Daily +50c Ready!"
 	else
 		local remSec = tonumber(packet.dailyCooldownRemainingSec) or 0
 		local hrs = math.floor(remSec / 3600)
 		local mins = math.floor((remSec % 3600) / 60)
-		self._dailyBtn.Text = "Claimed"
-		self._dailyBtn.BackgroundColor3 = ClassicTheme.Colors.ButtonTabIdle
+		if dailyLbl ~= nil and dailyLbl:IsA("TextLabel") then
+			dailyLbl.Text = "Claimed"
+		else
+			self._dailyBtn.Text = "Claimed"
+		end
 		self._ticketInfoLabel.Text = string.format("0 Game Tickets   |   Next bonus %dh %dm", hrs, mins)
 	end
 

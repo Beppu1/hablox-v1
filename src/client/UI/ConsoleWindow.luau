@@ -75,18 +75,14 @@ local TAB_SPRITES: { [ConsoleTab]: { up: string, down: string } } = {
 }
 
 local function addLcdDivider(parent: Instance, y: number)
-	local div = ClassicTheme.createLabel(
-		parent,
-		"DashDiv_" .. tostring(y),
-		"- - - - - - - - - - - - - - - - - - - - - - -",
-		UDim2.new(1, -8, 0, 8),
-		UDim2.fromOffset(4, y),
-		8,
-		false,
-		Color3.fromRGB(190, 190, 190),
-		Enum.TextXAlignment.Left
-	)
-	div:SetAttribute("ZOffset", 7)
+	local img = Instance.new("ImageLabel")
+	img.Name = "DashDiv_" .. tostring(y)
+	img.Size = UDim2.fromOffset(207, 1)
+	img.Position = UDim2.fromOffset(4, y + 3)
+	img.BackgroundTransparency = 1
+	img:SetAttribute("ZOffset", 7)
+	RealV7SpriteCache.applySprite(img, "ui_chrome", "con_dotted_line")
+	img.Parent = parent
 end
 
 local function makeLcdButton(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2): TextButton
@@ -386,48 +382,78 @@ function ConsoleWindow.new(
 	local win = wm:createCustomWindow("console", 256, 304, 36, 68)
 	local body = win.body
 
-	-- Drop shadow (+4px, 30%)
-	local shadow = Instance.new("Frame")
-	shadow.Name = "Shadow"
-	shadow.Size = UDim2.fromScale(1, 1)
-	shadow.Position = UDim2.fromOffset(4, 4)
-	shadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	shadow.BackgroundTransparency = 0.70
-	shadow.BorderSizePixel = 0
-	shadow:SetAttribute("ZOffset", 0)
-	shadow.Parent = body
+	-- Authentic +4px 30% rounded drop shadow (`habbo_messenger.window`)
+	local shR = Instance.new("Frame")
+	shR.Size = UDim2.new(0, 6, 1, -14)
+	shR.Position = UDim2.new(1, -2, 0, 12)
+	shR.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	shR.BackgroundTransparency = 0.70
+	shR.BorderSizePixel = 0
+	shR:SetAttribute("ZOffset", 0)
+	shR.Parent = body
 
-	-- Bright Yellow Handheld PDA Chassis (`#FFCB00`, crisp 1px black outline & inner bevel!)
+	local shB = Instance.new("Frame")
+	shB.Size = UDim2.new(1, -14, 0, 6)
+	shB.Position = UDim2.new(0, 12, 1, -2)
+	shB.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	shB.BackgroundTransparency = 0.70
+	shB.BorderSizePixel = 0
+	shB:SetAttribute("ZOffset", 0)
+	shB.Parent = body
+
+	for _, sc in {
+		{ k = "shadow_tr", p = UDim2.new(1, -7, 0, 4) },
+		{ k = "shadow_bl", p = UDim2.new(0, 4, 1, -7) },
+		{ k = "shadow_br", p = UDim2.new(1, -7, 1, -7) },
+	} do
+		local cImg = Instance.new("ImageLabel")
+		cImg.Size = UDim2.fromOffset(11, 11)
+		cImg.Position = sc.p
+		cImg.BackgroundTransparency = 1
+		cImg.ImageTransparency = 0.70
+		cImg:SetAttribute("ZOffset", 0)
+		RealV7SpriteCache.applySprite(cImg, "ui_chrome", sc.k)
+		cImg.Parent = body
+	end
+
+	-- TRUE 9-slice stepped-pixel rounded golden-yellow PDA Chassis (`con_win_*`!)
 	local shell = Instance.new("Frame")
 	shell.Name = "YellowChassis"
 	shell.Size = UDim2.fromScale(1, 1)
-	shell.BackgroundColor3 = ClassicTheme.Colors.ConsoleYellow
-	shell.BorderSizePixel = 1
-	shell.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	shell.BackgroundTransparency = 1
+	shell.BorderSizePixel = 0
 	shell:SetAttribute("ZOffset", 1)
 	shell.Parent = body
 
-	local hiT = Instance.new("Frame")
-	hiT.Size = UDim2.new(1, 0, 0, 2)
-	hiT.BackgroundColor3 = ClassicTheme.Colors.ConsoleYellowHi
-	hiT.BorderSizePixel = 0
-	hiT:SetAttribute("ZOffset", 2)
-	hiT.Parent = shell
+	local yellowFill = Instance.new("Frame")
+	yellowFill.Size = UDim2.new(1, -20, 1, -20)
+	yellowFill.Position = UDim2.fromOffset(10, 10)
+	yellowFill.BackgroundColor3 = ClassicTheme.Colors.ConsoleYellow
+	yellowFill.BorderSizePixel = 0
+	yellowFill:SetAttribute("ZOffset", 1)
+	yellowFill.Parent = shell
 
-	local hiL = Instance.new("Frame")
-	hiL.Size = UDim2.new(0, 2, 1, 0)
-	hiL.BackgroundColor3 = ClassicTheme.Colors.ConsoleYellowHi
-	hiL.BorderSizePixel = 0
-	hiL:SetAttribute("ZOffset", 2)
-	hiL.Parent = shell
-
-	local shB = Instance.new("Frame")
-	shB.Size = UDim2.new(1, 0, 0, 2)
-	shB.Position = UDim2.new(0, 0, 1, -2)
-	shB.BackgroundColor3 = ClassicTheme.Colors.ConsoleYellowDark
-	shB.BorderSizePixel = 0
-	shB:SetAttribute("ZOffset", 2)
-	shB.Parent = shell
+	local function addConSlice(sName: string, key: string, sz: UDim2, pos: UDim2, stretch: boolean)
+		local img = Instance.new("ImageLabel")
+		img.Name = sName
+		img.Size = sz
+		img.Position = pos
+		img.BackgroundTransparency = 1
+		img:SetAttribute("ZOffset", 2)
+		RealV7SpriteCache.applySprite(img, "ui_chrome", key)
+		if stretch then
+			img.ScaleType = Enum.ScaleType.Stretch
+		end
+		img.Parent = shell
+	end
+	addConSlice("ConTL", "con_win_tl", UDim2.fromOffset(11, 11), UDim2.fromOffset(0, 0), false)
+	addConSlice("ConTM", "con_win_tm", UDim2.new(1, -22, 0, 12), UDim2.fromOffset(11, 0), true)
+	addConSlice("ConTR", "con_win_tr", UDim2.fromOffset(11, 11), UDim2.new(1, -11, 0, 0), false)
+	addConSlice("ConML", "con_win_ml", UDim2.new(0, 12, 1, -22), UDim2.fromOffset(0, 11), true)
+	addConSlice("ConMR", "con_win_mr", UDim2.new(0, 12, 1, -22), UDim2.new(1, -12, 0, 11), true)
+	addConSlice("ConBL", "con_win_bl", UDim2.fromOffset(11, 11), UDim2.new(0, 0, 1, -11), false)
+	addConSlice("ConBM", "con_win_bm", UDim2.new(1, -22, 0, 12), UDim2.new(0, 11, 1, -12), true)
+	addConSlice("ConBR", "con_win_br", UDim2.fromOffset(11, 11), UDim2.new(1, -11, 1, -11), false)
 
 	-- Yellow Dotted Title Bar (`con_grid_tl/tm/tr` + `"Habbo Console"` in #996600 + `con_close_up`!)
 	local titleBar = Instance.new("Frame")

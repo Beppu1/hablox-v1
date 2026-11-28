@@ -1,8 +1,11 @@
 --!strict
 --[[
 	BadgeWindow.luau
-	Classic Habbo V7 Badge Chooser modeled directly on `Badge Manager Class.ls`.
-	Browse owned badges (< / >), preview emblem + title + description, and toggle Show/Hide.
+	Authentic 1:1 2005-2006 Habbo Hotel Badge Chooser (`hh_room.cst` :: `habbo_badge_select.window`):
+	- Real `char_part_viewer` (74x65) badge preview pedestal
+	- Real `char_btn_left` / `char_btn_right` selector arrows
+	- Real `radio_on` / `radio_off` Show / Hide Badge options
+	- Real 3-slice `button.a` [Save Badge] button
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -40,14 +43,13 @@ type BadgeWindowState = {
 	_owned: { string },
 	_index: number,
 	_visible: boolean,
-	_emblemBox: Frame,
 	_emblemImg: ImageLabel,
 	_emblemText: TextLabel,
 	_nameLabel: TextLabel,
 	_descLabel: TextLabel,
 	_countLabel: TextLabel,
-	_showBtn: TextButton,
-	_hideBtn: TextButton,
+	_showRadioImg: ImageLabel,
+	_hideRadioImg: ImageLabel,
 }
 
 local BadgeWindow = {}
@@ -61,14 +63,13 @@ local function refreshView(self: BadgeWindowState)
 	if spriteKey ~= nil then
 		local rect = RealV7SpriteCache.applySprite(self._emblemImg, "ui_chrome", spriteKey)
 		if rect ~= nil then
-			local scale = math.min(40 / math.max(1, rect.w), 36 / math.max(1, rect.h), 1.5)
+			local scale = math.min(48 / math.max(1, rect.w), 46 / math.max(1, rect.h), 1.5)
 			local rw = math.round(rect.w * scale)
 			local rh = math.round(rect.h * scale)
 			self._emblemImg.Size = UDim2.fromOffset(rw, rh)
-			self._emblemImg.Position = UDim2.fromOffset(math.floor((48 - rw) * 0.5), math.floor((44 - rh) * 0.5))
+			self._emblemImg.Position = UDim2.fromOffset(math.floor((74 - rw) * 0.5), math.floor((65 - rh) * 0.5))
 			self._emblemImg.Visible = true
 			self._emblemText.Visible = false
-			self._emblemBox.BackgroundColor3 = ClassicTheme.Colors.PanelBg
 			shownSprite = true
 		end
 	end
@@ -78,67 +79,71 @@ local function refreshView(self: BadgeWindowState)
 	end
 	if def ~= nil then
 		if not shownSprite then
-			self._emblemBox.BackgroundColor3 = Color3.fromRGB(def.bgRGB[1], def.bgRGB[2], def.bgRGB[3])
-			self._emblemBox.BorderColor3 = Color3.fromRGB(def.borderRGB[1], def.borderRGB[2], def.borderRGB[3])
 			self._emblemText.Text = def.glyph
-			self._emblemText.TextColor3 = Color3.fromRGB(def.fgRGB[1], def.fgRGB[2], def.fgRGB[3])
 		end
 		self._nameLabel.Text = def.title
 		self._descLabel.Text = def.description
 	else
 		if not shownSprite then
-			self._emblemBox.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
 			self._emblemText.Text = code
-			self._emblemText.TextColor3 = ClassicTheme.Colors.BorderDark
 		end
 		self._nameLabel.Text = code
 		self._descLabel.Text = "Classic Habbo badge."
 	end
 	self._countLabel.Text = string.format("%d / %d", self._index, math.max(1, #self._owned))
 
-	self._showBtn.BackgroundColor3 = if self._visible
-		then ClassicTheme.Colors.GoldAccent
-		else ClassicTheme.Colors.ButtonBg
-	self._hideBtn.BackgroundColor3 = if not self._visible
-		then ClassicTheme.Colors.GoldAccent
-		else ClassicTheme.Colors.ButtonBg
+	RealV7SpriteCache.applySprite(self._showRadioImg, "ui_chrome", if self._visible then "radio_on" else "radio_off")
+	RealV7SpriteCache.applySprite(self._hideRadioImg, "ui_chrome", if not self._visible then "radio_on" else "radio_off")
 end
 
 function BadgeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: BadgeCallbacks): BadgeWindowInstance
-	local win = wm:createWindow("badges", "My Badges", 268, 224, 460, 120, nil)
+	local win = wm:createWindow("badges", "My Badges", 282, 232, 460, 120, nil)
 	local body = win.body
 
-	local card = ClassicTheme.createPanel(
+	local card = ClassicTheme.createContentBox(
 		body,
 		"BadgeCard",
-		UDim2.new(1, 0, 0, 114),
+		UDim2.new(1, 0, 0, 118),
 		UDim2.fromOffset(0, 0),
-		ClassicTheme.Colors.PanelInset
+		Color3.fromRGB(255, 255, 255),
+		4
 	)
-	card:SetAttribute("ZOffset", 4)
 
-	local prevBtn = ClassicTheme.createButton(card, "Prev", "<", UDim2.fromOffset(24, 34), UDim2.fromOffset(8, 16))
-	prevBtn:SetAttribute("ZOffset", 5)
+	-- Real `char_btn_left` + `char_part_viewer` (74x65) + `char_btn_right`!
+	local prevBtn = Instance.new("TextButton")
+	prevBtn.Name = "Prev"
+	prevBtn.Text = ""
+	prevBtn.Size = UDim2.fromOffset(17, 17)
+	prevBtn.Position = UDim2.fromOffset(8, 30)
+	prevBtn.BackgroundTransparency = 1
+	prevBtn:SetAttribute("ZOffset", 6)
+	prevBtn.Parent = card
+	local prevImg = Instance.new("ImageLabel")
+	prevImg.Size = UDim2.fromOffset(17, 17)
+	prevImg.BackgroundTransparency = 1
+	prevImg:SetAttribute("ZOffset", 7)
+	RealV7SpriteCache.applySprite(prevImg, "ui_chrome", "char_btn_left")
+	prevImg.Parent = prevBtn
 
-	local emblemBox = ClassicTheme.createPanel(
-		card,
-		"Emblem",
-		UDim2.fromOffset(48, 44),
-		UDim2.fromOffset(40, 12),
-		ClassicTheme.Colors.GoldAccent
-	)
-	emblemBox:SetAttribute("ZOffset", 5)
+	local viewer = Instance.new("ImageLabel")
+	viewer.Name = "EmblemViewer"
+	viewer.Size = UDim2.fromOffset(74, 65)
+	viewer.Position = UDim2.fromOffset(30, 8)
+	viewer.BackgroundTransparency = 1
+	viewer:SetAttribute("ZOffset", 6)
+	RealV7SpriteCache.applySprite(viewer, "ui_chrome", "char_part_viewer")
+	viewer.Parent = card
 
 	local emblemImg = Instance.new("ImageLabel")
 	emblemImg.Name = "RealBadgeSprite"
 	emblemImg.BackgroundTransparency = 1
 	emblemImg.BorderSizePixel = 0
 	emblemImg.Visible = false
-	emblemImg:SetAttribute("ZOffset", 6)
-	emblemImg.Parent = emblemBox
+	emblemImg:SetAttribute("ZOffset", 7)
+	emblemImg.Parent = viewer
 
 	local emblemText = ClassicTheme.createLabel(
-		emblemBox,
+		viewer,
 		"Code",
 		"NEW",
 		UDim2.fromScale(1, 1),
@@ -148,54 +153,80 @@ function BadgeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Bad
 		ClassicTheme.Colors.BorderDark,
 		Enum.TextXAlignment.Center
 	)
-	emblemText:SetAttribute("ZOffset", 6)
+	emblemText:SetAttribute("ZOffset", 7)
 
-	local nextBtn = ClassicTheme.createButton(card, "Next", ">", UDim2.fromOffset(24, 34), UDim2.fromOffset(96, 16))
-	nextBtn:SetAttribute("ZOffset", 5)
+	local nextBtn = Instance.new("TextButton")
+	nextBtn.Name = "Next"
+	nextBtn.Text = ""
+	nextBtn.Size = UDim2.fromOffset(17, 17)
+	nextBtn.Position = UDim2.fromOffset(109, 30)
+	nextBtn.BackgroundTransparency = 1
+	nextBtn:SetAttribute("ZOffset", 6)
+	nextBtn.Parent = card
+	local nextImg = Instance.new("ImageLabel")
+	nextImg.Size = UDim2.fromOffset(17, 17)
+	nextImg.BackgroundTransparency = 1
+	nextImg:SetAttribute("ZOffset", 7)
+	RealV7SpriteCache.applySprite(nextImg, "ui_chrome", "char_btn_right")
+	nextImg.Parent = nextBtn
 
-	local nameLabel = ClassicTheme.createLabel(card, "Name", "New Arrival", UDim2.fromOffset(124, 20), UDim2.fromOffset(128, 12), 12, true)
-	nameLabel:SetAttribute("ZOffset", 5)
+	local nameLabel = ClassicTheme.createLabel(card, "Name", "New Arrival", UDim2.fromOffset(124, 20), UDim2.fromOffset(134, 14), 12, true)
+	nameLabel:SetAttribute("ZOffset", 6)
 
 	local countLabel = ClassicTheme.createLabel(
 		card,
 		"Count",
 		"1 / 4",
 		UDim2.fromOffset(124, 16),
-		UDim2.fromOffset(128, 34),
+		UDim2.fromOffset(134, 36),
 		10,
 		false,
 		ClassicTheme.Colors.TextMuted
 	)
-	countLabel:SetAttribute("ZOffset", 5)
+	countLabel:SetAttribute("ZOffset", 6)
 
 	local descLabel = ClassicTheme.createLabel(
 		card,
 		"Desc",
 		"Classic hotel badge.",
-		UDim2.new(1, -16, 0, 38),
-		UDim2.fromOffset(8, 66),
+		UDim2.new(1, -16, 0, 34),
+		UDim2.fromOffset(8, 78),
 		10,
 		false,
 		ClassicTheme.Colors.TextDark
 	)
 	descLabel.TextWrapped = true
-	descLabel:SetAttribute("ZOffset", 5)
+	descLabel:SetAttribute("ZOffset", 6)
 
-	local showBtn = ClassicTheme.createButton(body, "ShowOpt", "Show Badge", UDim2.fromOffset(124, 24), UDim2.fromOffset(0, 122))
-	showBtn:SetAttribute("ZOffset", 5)
-	local hideBtn = ClassicTheme.createButton(body, "HideOpt", "Hide Badge", UDim2.fromOffset(124, 24), UDim2.fromOffset(132, 122))
-	hideBtn:SetAttribute("ZOffset", 5)
+	-- Real `radio_on` / `radio_off` Show / Hide Badge buttons!
+	local function makeRadio(name: string, label: string, x: number): (TextButton, ImageLabel)
+		local btn = Instance.new("TextButton")
+		btn.Name = name
+		btn.Text = ""
+		btn.Size = UDim2.fromOffset(126, 22)
+		btn.Position = UDim2.fromOffset(x, 126)
+		btn.BackgroundTransparency = 1
+		btn.BorderSizePixel = 0
+		btn:SetAttribute("ZOffset", 6)
+		btn.Parent = body
 
-	local applyBtn = ClassicTheme.createButton(
-		body,
-		"Apply",
-		"Save Badge",
-		UDim2.new(1, 0, 0, 28),
-		UDim2.fromOffset(0, 154),
-		ClassicTheme.Colors.ButtonPrimary,
-		ClassicTheme.Colors.TextLight
-	)
-	applyBtn:SetAttribute("ZOffset", 5)
+		local rImg = Instance.new("ImageLabel")
+		rImg.Size = UDim2.fromOffset(16, 16)
+		rImg.Position = UDim2.fromOffset(4, 3)
+		rImg.BackgroundTransparency = 1
+		rImg:SetAttribute("ZOffset", 7)
+		RealV7SpriteCache.applySprite(rImg, "ui_chrome", "radio_off")
+		rImg.Parent = btn
+
+		local lbl = ClassicTheme.createLabel(btn, "Lbl", label, UDim2.fromOffset(100, 16), UDim2.fromOffset(24, 3), 10, true)
+		lbl:SetAttribute("ZOffset", 7)
+		return btn, rImg
+	end
+
+	local showBtn, showRadioImg = makeRadio("ShowOpt", "Show Badge", 4)
+	local hideBtn, hideRadioImg = makeRadio("HideOpt", "Hide Badge", 136)
+
+	local applyBtn = ClassicTheme.createRealButton(body, "Apply", "Save Badge", 266, UDim2.fromOffset(0, 156), 6)
 
 	local self: BadgeWindowState = {
 		window = win,
@@ -203,14 +234,13 @@ function BadgeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Bad
 		_owned = { "NEW" },
 		_index = 1,
 		_visible = true,
-		_emblemBox = emblemBox,
 		_emblemImg = emblemImg,
 		_emblemText = emblemText,
 		_nameLabel = nameLabel,
 		_descLabel = descLabel,
 		_countLabel = countLabel,
-		_showBtn = showBtn,
-		_hideBtn = hideBtn,
+		_showRadioImg = showRadioImg,
+		_hideRadioImg = hideRadioImg,
 	}
 
 	prevBtn.MouseButton1Click:Connect(function()
@@ -219,31 +249,26 @@ function BadgeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Bad
 			refreshView(self)
 		end
 	end)
-
 	nextBtn.MouseButton1Click:Connect(function()
 		if #self._owned > 0 then
 			self._index = (self._index % #self._owned) + 1
 			refreshView(self)
 		end
 	end)
-
 	showBtn.MouseButton1Click:Connect(function()
 		self._visible = true
 		refreshView(self)
 	end)
-
 	hideBtn.MouseButton1Click:Connect(function()
 		self._visible = false
 		refreshView(self)
 	end)
-
 	applyBtn.MouseButton1Click:Connect(function()
 		local code = self._owned[self._index] or "NEW"
 		callbacks.onApplyBadge(code, self._visible)
 		win:hide()
 	end)
 
-	refreshView(self)
 	setmetatable(self :: any, BadgeWindow)
 	return (self :: any) :: BadgeWindowInstance
 end
@@ -255,14 +280,14 @@ function BadgeWindow.openWithBadges(
 	isVisible: boolean
 )
 	self._owned = if #ownedBadges > 0 then ownedBadges else { "NEW" }
-	self._visible = isVisible
 	self._index = 1
-	for i, code in self._owned do
-		if code == currentCode then
-			self._index = i
+	for idx, c in self._owned do
+		if c == currentCode then
+			self._index = idx
 			break
 		end
 	end
+	self._visible = isVisible
 	refreshView(self)
 	self.window:show()
 end

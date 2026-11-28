@@ -117,10 +117,6 @@ local function refreshZOrder(self: ManagerState)
 			local chromeColor = if isFocused
 				then ClassicTheme.Colors.TitleBarBg
 				else ClassicTheme.Colors.TitleBarInactive
-			win.root.BackgroundColor3 = chromeColor
-			if win.titleBar ~= nil then
-				win.titleBar.BackgroundColor3 = chromeColor
-			end
 			if win.titlePill ~= nil then
 				win.titlePill.BackgroundColor3 = chromeColor
 			end
@@ -270,71 +266,84 @@ function WindowManager.createWindow(
 	initialY: number,
 	onClose: (() -> ())?
 ): WindowHandle
-	-- Authentic habbo_full.window outer steel-blue chrome (#6794A7)
+	-- Authentic habbo_full.window transparent root hosting TRUE 9-slice steel-blue stepped-pixel chrome!
 	local root = Instance.new("Frame")
 	root.Name = "Win_" .. id
 	root.Size = UDim2.fromOffset(width, height)
 	root.Position = UDim2.fromOffset(initialX, initialY)
-	root.BackgroundColor3 = ClassicTheme.Colors.TitleBarBg
-	root.BorderSizePixel = 1
-	root.BorderColor3 = ClassicTheme.Colors.BorderDark
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
 	root.Active = true
 	root.Visible = false
 	root:SetAttribute("ZOffset", 1)
 	root.Parent = self._parent
 
-	-- Authentic +4px 30% drop shadow (habbo_full.window: #blend: 30)
-	local shadow = Instance.new("Frame")
-	shadow.Name = "DropShadow"
-	shadow.Size = UDim2.fromScale(1, 1)
-	shadow.Position = UDim2.fromOffset(4, 4)
-	shadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	shadow.BackgroundTransparency = 0.70
-	shadow.BorderSizePixel = 0
-	shadow:SetAttribute("ZOffset", 0)
-	shadow.Parent = root
+	-- Authentic +4px 30% rounded drop shadow (`shadow_tr`, `shadow_bl`, `shadow_br` + edges, habbo_full.window)
+	local shRight = Instance.new("Frame")
+	shRight.Name = "ShadowR"
+	shRight.Size = UDim2.new(0, 6, 1, -14)
+	shRight.Position = UDim2.new(1, -2, 0, 12)
+	shRight.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	shRight.BackgroundTransparency = 0.70
+	shRight.BorderSizePixel = 0
+	shRight:SetAttribute("ZOffset", 0)
+	shRight.Parent = root
 
-	-- 1px inner pixel bevel on steel-blue shell
-	local topHi = Instance.new("Frame")
-	topHi.Name = "ShellHiT"
-	topHi.Size = UDim2.new(1, 0, 0, 1)
-	topHi.BackgroundColor3 = ClassicTheme.Colors.TitleBarHighlight
-	topHi.BorderSizePixel = 0
-	topHi:SetAttribute("ZOffset", 2)
-	topHi.Parent = root
+	local shBot = Instance.new("Frame")
+	shBot.Name = "ShadowB"
+	shBot.Size = UDim2.new(1, -14, 0, 6)
+	shBot.Position = UDim2.new(0, 12, 1, -2)
+	shBot.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	shBot.BackgroundTransparency = 0.70
+	shBot.BorderSizePixel = 0
+	shBot:SetAttribute("ZOffset", 0)
+	shBot.Parent = root
 
-	local leftHi = Instance.new("Frame")
-	leftHi.Name = "ShellHiL"
-	leftHi.Size = UDim2.new(0, 1, 1, 0)
-	leftHi.BackgroundColor3 = ClassicTheme.Colors.TitleBarHighlight
-	leftHi.BorderSizePixel = 0
-	leftHi:SetAttribute("ZOffset", 2)
-	leftHi.Parent = root
+	local function addShadowCorner(cName: string, key: string, pos: UDim2)
+		local img = Instance.new("ImageLabel")
+		img.Name = cName
+		img.Size = UDim2.fromOffset(11, 11)
+		img.Position = pos
+		img.BackgroundTransparency = 1
+		img.ImageTransparency = 0.70
+		img:SetAttribute("ZOffset", 0)
+		RealV7SpriteCache.applySprite(img, "ui_chrome", key)
+		img.Parent = root
+	end
+	addShadowCorner("ShTR", "shadow_tr", UDim2.new(1, -7, 0, 4))
+	addShadowCorner("ShBL", "shadow_bl", UDim2.new(0, 4, 1, -7))
+	addShadowCorner("ShBR", "shadow_br", UDim2.new(1, -7, 1, -7))
 
-	local botSh = Instance.new("Frame")
-	botSh.Name = "ShellShB"
-	botSh.Size = UDim2.new(1, 0, 0, 1)
-	botSh.Position = UDim2.new(0, 0, 1, -1)
-	botSh.BackgroundColor3 = ClassicTheme.Colors.TitleBarShadow
-	botSh.BorderSizePixel = 0
-	botSh:SetAttribute("ZOffset", 2)
-	botSh.Parent = root
-
-	local rightSh = Instance.new("Frame")
-	rightSh.Name = "ShellShR"
-	rightSh.Size = UDim2.new(0, 1, 1, 0)
-	rightSh.Position = UDim2.new(1, -1, 0, 0)
-	rightSh.BackgroundColor3 = ClassicTheme.Colors.TitleBarShadow
-	rightSh.BorderSizePixel = 0
-	rightSh:SetAttribute("ZOffset", 2)
-	rightSh.Parent = root
+	-- EXACT 9-slice `window.*` stepped-pixel rounded steel-blue shell (hh_interface.cst `habbo_full.window`!)
+	local function addShellSlice(sName: string, key: string, sz: UDim2, pos: UDim2, stretch: boolean)
+		local img = Instance.new("ImageLabel")
+		img.Name = sName
+		img.Size = sz
+		img.Position = pos
+		img.BackgroundTransparency = 1
+		img:SetAttribute("ZOffset", 1)
+		RealV7SpriteCache.applySprite(img, "ui_chrome", key)
+		if stretch then
+			img.ScaleType = Enum.ScaleType.Stretch
+		end
+		img.Parent = root
+	end
+	addShellSlice("WinTL", "win_tl", UDim2.fromOffset(11, 11), UDim2.fromOffset(0, 0), false)
+	addShellSlice("WinTM", "win_tm", UDim2.new(1, -22, 0, 12), UDim2.fromOffset(11, 0), true)
+	addShellSlice("WinTR", "win_tr", UDim2.fromOffset(11, 11), UDim2.new(1, -11, 0, 0), false)
+	addShellSlice("WinML", "win_ml", UDim2.new(0, 12, 1, -22), UDim2.fromOffset(0, 11), true)
+	addShellSlice("WinMM", "win_mm", UDim2.new(1, -24, 1, -24), UDim2.fromOffset(12, 12), true)
+	addShellSlice("WinMR", "win_mr", UDim2.new(0, 12, 1, -22), UDim2.new(1, -12, 0, 11), true)
+	addShellSlice("WinBL", "win_bl", UDim2.fromOffset(11, 11), UDim2.new(0, 0, 1, -11), false)
+	addShellSlice("WinBM", "win_bm", UDim2.new(1, -22, 0, 12), UDim2.new(0, 11, 1, -12), true)
+	addShellSlice("WinBR", "win_br", UDim2.fromOffset(11, 11), UDim2.new(1, -11, 1, -11), false)
 
 	-- Title Bar with REAL hh_interface.cst dotted grille (grid_tl + grid_tm + grid_tr)!
 	local titleBar = Instance.new("Frame")
 	titleBar.Name = "TitleBar"
-	titleBar.Size = UDim2.new(1, -2, 0, TITLE_BAR_H)
-	titleBar.Position = UDim2.fromOffset(1, 1)
-	titleBar.BackgroundColor3 = ClassicTheme.Colors.TitleBarBg
+	titleBar.Size = UDim2.new(1, -8, 0, TITLE_BAR_H)
+	titleBar.Position = UDim2.fromOffset(4, 2)
+	titleBar.BackgroundTransparency = 1
 	titleBar.BorderSizePixel = 0
 	titleBar.Active = true
 	titleBar:SetAttribute("ZOffset", 2)
@@ -343,7 +352,7 @@ function WindowManager.createWindow(
 	local gridL = Instance.new("ImageLabel")
 	gridL.Name = "GridLeft"
 	gridL.Size = UDim2.fromOffset(16, 17)
-	gridL.Position = UDim2.fromOffset(3, 3)
+	gridL.Position = UDim2.fromOffset(2, 3)
 	gridL.BackgroundTransparency = 1
 	gridL:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gridL, "ui_chrome", "grid_tl")
@@ -351,8 +360,8 @@ function WindowManager.createWindow(
 
 	local gridM = Instance.new("ImageLabel")
 	gridM.Name = "GridMid"
-	gridM.Size = UDim2.new(1, -38, 0, 17)
-	gridM.Position = UDim2.fromOffset(19, 3)
+	gridM.Size = UDim2.new(1, -36, 0, 17)
+	gridM.Position = UDim2.fromOffset(18, 3)
 	gridM.BackgroundTransparency = 1
 	gridM.ScaleType = Enum.ScaleType.Tile
 	gridM.TileSize = UDim2.fromOffset(2, 17)
@@ -363,14 +372,14 @@ function WindowManager.createWindow(
 	local gridR = Instance.new("ImageLabel")
 	gridR.Name = "GridRight"
 	gridR.Size = UDim2.fromOffset(17, 17)
-	gridR.Position = UDim2.new(1, -20, 0, 3)
+	gridR.Position = UDim2.new(1, -19, 0, 3)
 	gridR.BackgroundTransparency = 1
 	gridR:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gridR, "ui_chrome", "grid_tr")
 	gridR.Parent = titleBar
 
 	-- Centered #6794A7 title pill over the dotted grille (habbo_full.window exact spec!)
-	local pillW = math.clamp(#title * 7 + 16, 68, math.max(80, width - 64))
+	local pillW = math.clamp(#title * 7 + 18, 68, math.max(80, width - 64))
 	local titlePill = Instance.new("Frame")
 	titlePill.Name = "TitlePill"
 	titlePill.Size = UDim2.fromOffset(pillW, 15)
@@ -398,7 +407,7 @@ function WindowManager.createWindow(
 	closeBtn.Name = "CloseBtn"
 	closeBtn.Text = ""
 	closeBtn.Size = UDim2.fromOffset(15, 15)
-	closeBtn.Position = UDim2.new(1, -21, 0, 4)
+	closeBtn.Position = UDim2.new(1, -19, 0, 4)
 	closeBtn.BackgroundTransparency = 1
 	closeBtn.BorderSizePixel = 0
 	closeBtn:SetAttribute("ZOffset", 6)
@@ -423,24 +432,23 @@ function WindowManager.createWindow(
 		RealV7SpriteCache.applySprite(closeImg, "ui_chrome", "btn_close_up")
 	end)
 
-	-- Inset light-silver content container inside steel-blue border (habbo_full.window `content.*`)
-	local contentWell = Instance.new("Frame")
-	contentWell.Name = "ContentWell"
-	contentWell.Size = UDim2.new(1, -(FRAME_PAD * 2), 1, -(TITLE_BAR_H + FRAME_PAD + 2))
-	contentWell.Position = UDim2.fromOffset(FRAME_PAD, TITLE_BAR_H + 1)
-	contentWell.BackgroundColor3 = ClassicTheme.Colors.WindowBg
-	contentWell.BorderSizePixel = 1
-	contentWell.BorderColor3 = ClassicTheme.Colors.BorderDark
-	contentWell:SetAttribute("ZOffset", 2)
-	contentWell.Parent = root
+	-- Inset rounded 9-slice content container inside steel-blue border (habbo_full.window `content.*`)
+	local contentWell = ClassicTheme.createContentBox(
+		root,
+		"ContentWell",
+		UDim2.new(1, -(FRAME_PAD * 2), 1, -(TITLE_BAR_H + FRAME_PAD + 3)),
+		UDim2.fromOffset(FRAME_PAD, TITLE_BAR_H + 1),
+		ClassicTheme.Colors.WindowBg,
+		2
+	)
 
 	local body = Instance.new("Frame")
 	body.Name = "Body"
-	body.Size = UDim2.new(1, -6, 1, -6)
-	body.Position = UDim2.fromOffset(3, 3)
+	body.Size = UDim2.new(1, -8, 1, -8)
+	body.Position = UDim2.fromOffset(4, 4)
 	body.BackgroundTransparency = 1
 	body.BorderSizePixel = 0
-	body:SetAttribute("ZOffset", 3)
+	body:SetAttribute("ZOffset", 4)
 	body.Parent = contentWell
 
 	local managed: InternalWindow = {

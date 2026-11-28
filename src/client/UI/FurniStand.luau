@@ -48,6 +48,15 @@ type StandState = {
 local FurniStand = {}
 FurniStand.__index = FurniStand
 
+local function setPillText(btn: TextButton, txt: string)
+	local lbl = btn:FindFirstChild("Label")
+	if lbl ~= nil and lbl:IsA("TextLabel") then
+		lbl.Text = txt
+	else
+		btn.Text = txt
+	end
+end
+
 local function makeActionBtn(
 	parent: Instance,
 	name: string,
@@ -55,31 +64,19 @@ local function makeActionBtn(
 	size: UDim2,
 	pos: UDim2,
 	iconKey: string?,
-	bgColor: Color3?,
-	fgColor: Color3?
+	_bgColor: Color3?,
+	_fgColor: Color3?
 ): TextButton
-	local btn = ClassicTheme.createButton(
+	local btn = ClassicTheme.createPillButton(
 		parent,
 		name,
-		if iconKey ~= nil then ("   " .. text) else text,
-		size,
+		text,
+		size.X.Offset,
 		pos,
-		bgColor or Color3.fromRGB(232, 232, 232),
-		fgColor or Color3.fromRGB(0, 0, 0)
+		iconKey,
+		108
 	)
-	btn.TextSize = 10
-	btn.ZIndex = 108
-
-	if iconKey ~= nil then
-		local ico = Instance.new("ImageLabel")
-		ico.Name = "ActIcon"
-		ico.Size = UDim2.fromOffset(12, 12)
-		ico.Position = UDim2.fromOffset(4, 3)
-		ico.BackgroundTransparency = 1
-		ico.ZIndex = 109
-		RealV7SpriteCache.applySprite(ico, "ui_chrome", iconKey)
-		ico.Parent = btn
-	end
+	btn.Size = size
 	return btn
 end
 
@@ -320,19 +317,19 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 			elseif def.dispenseItem == "icecream" then "Ice Cream"
 			else "Drink"
 		self._stateLabel.Text = "Dispenser · Click to grab!"
-		self._useBtn.Text = "Get " .. itemName
+		setPillText(self._useBtn, "Get " .. itemName)
 		self._useBtn.Visible = true
 	elseif def.interactionType == "gate" then
 		self._stateLabel.Text = if data.state == 1 then "State: OPEN" else "State: CLOSED"
-		self._useBtn.Text = if data.state == 1 then "Close Gate" else "Open Gate"
+		setPillText(self._useBtn, if data.state == 1 then "Close Gate" else "Open Gate")
 		self._useBtn.Visible = canModify
 	elseif def.interactionType == "dice" then
 		self._stateLabel.Text = if data.state >= 1 then ("Rolled: " .. tostring(data.state)) else "Click Roll!"
-		self._useBtn.Text = "Roll Dice"
+		setPillText(self._useBtn, "Roll Dice")
 		self._useBtn.Visible = true
 	elseif isInteractive then
 		self._stateLabel.Text = if data.state == 1 then "Power: ON" else "Power: OFF"
-		self._useBtn.Text = if data.state == 1 then "Turn Off" else "Turn On"
+		setPillText(self._useBtn, if data.state == 1 then "Turn Off" else "Turn On")
 		self._useBtn.Visible = true
 	else
 		self._stateLabel.Text = string.format("%dx%d · %s", def.width, def.length, def.category)

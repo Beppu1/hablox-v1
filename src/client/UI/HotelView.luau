@@ -80,7 +80,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	backdrop.BorderSizePixel = 0
 	backdrop.ZIndex = 105
 	RealV7SpriteCache.applySprite(backdrop, "hotel_view", "backdrop")
-	backdrop.ScaleType = Enum.ScaleType.Crop
+	backdrop.ScaleType = Enum.ScaleType.Fit
 	backdrop.Parent = root
 
 	-- Subtle animated classic pixel sky clouds drifting softly across the top horizon
@@ -141,9 +141,8 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	for _, p in headParts do
 		local img = Instance.new("ImageLabel")
 		img.BackgroundTransparency = 1
-		img.ImageColor3 = p.c
 		img.ZIndex = p.z
-		local r = RealV7SpriteCache.applySprite(img, "avatars", p.k)
+		local r = RealV7SpriteCache.applySprite(img, "avatars", p.k, p.c)
 		if r ~= nil then
 			img.Size = UDim2.fromOffset(r.w, r.h)
 			img.Position = UDim2.fromOffset(20 - r.ax, 48 - r.ay)

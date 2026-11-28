@@ -62,10 +62,9 @@ function RoomTransition.new(parent: Instance): RoomTransitionInstance
 	gM.Size = UDim2.new(1, -42, 0, 17)
 	gM.Position = UDim2.fromOffset(21, 3)
 	gM.BackgroundTransparency = 1
-	gM.ScaleType = Enum.ScaleType.Tile
-	gM.TileSize = UDim2.fromOffset(2, 17)
 	gM.ZIndex = 650003
 	RealV7SpriteCache.applySprite(gM, "ui_chrome", "grid_tm")
+	gM.ScaleType = Enum.ScaleType.Stretch
 	gM.Parent = card
 
 	local gR = Instance.new("ImageLabel")

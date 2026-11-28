@@ -195,9 +195,23 @@ function ClassicTheme.createRealButton(
 	text: string,
 	width: number,
 	position: UDim2,
+	zBase: number?,
 	tint: Color3?,
 	textColor: Color3?
 ): TextButton
+	local zVal = if type(zBase) == "number" then zBase else 5
+	local isAbsoluteZ = (zVal >= 1000)
+	local imgTint = if typeof(tint) == "Color3" then tint else Color3.fromRGB(255, 255, 255)
+	local txtColor = if typeof(textColor) == "Color3" then textColor else ClassicTheme.Colors.TextDark
+
+	local function applyLayer(obj: GuiObject, delta: number)
+		if isAbsoluteZ then
+			obj.ZIndex = zVal + delta
+		else
+			obj:SetAttribute("ZOffset", zVal + delta)
+		end
+	end
+
 	local btn = Instance.new("TextButton")
 	btn.Name = name
 	btn.Size = UDim2.fromOffset(width, 23)
@@ -206,18 +220,16 @@ function ClassicTheme.createRealButton(
 	btn.BorderSizePixel = 0
 	btn.Text = ""
 	btn.AutoButtonColor = false
+	applyLayer(btn, 0)
 	btn.Parent = parent
-
-	local imgTint = tint or Color3.fromRGB(255, 255, 255)
 
 	local imgL = Instance.new("ImageLabel")
 	imgL.Name = "BtnL"
 	imgL.Size = UDim2.fromOffset(5, 23)
 	imgL.Position = UDim2.fromOffset(0, 0)
 	imgL.BackgroundTransparency = 1
-	imgL.ImageColor3 = imgTint
-	imgL:SetAttribute("ZOffset", 4)
-	RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l")
+	applyLayer(imgL, 0)
+	RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l", imgTint)
 	imgL.Parent = btn
 
 	local imgM = Instance.new("ImageLabel")
@@ -225,10 +237,9 @@ function ClassicTheme.createRealButton(
 	imgM.Size = UDim2.new(1, -11, 0, 23)
 	imgM.Position = UDim2.fromOffset(5, 0)
 	imgM.BackgroundTransparency = 1
-	imgM.ImageColor3 = imgTint
+	applyLayer(imgM, 0)
+	RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m", imgTint)
 	imgM.ScaleType = Enum.ScaleType.Stretch
-	imgM:SetAttribute("ZOffset", 4)
-	RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m")
 	imgM.Parent = btn
 
 	local imgR = Instance.new("ImageLabel")
@@ -236,9 +247,8 @@ function ClassicTheme.createRealButton(
 	imgR.Size = UDim2.fromOffset(6, 23)
 	imgR.Position = UDim2.new(1, -6, 0, 0)
 	imgR.BackgroundTransparency = 1
-	imgR.ImageColor3 = imgTint
-	imgR:SetAttribute("ZOffset", 4)
-	RealV7SpriteCache.applySprite(imgR, "ui_chrome", "btn_a_r")
+	applyLayer(imgR, 0)
+	RealV7SpriteCache.applySprite(imgR, "ui_chrome", "btn_a_r", imgTint)
 	imgR.Parent = btn
 
 	local lbl = Instance.new("TextLabel")
@@ -249,20 +259,20 @@ function ClassicTheme.createRealButton(
 	lbl.Font = ClassicTheme.FontBold
 	lbl.Text = text
 	lbl.TextSize = 11
-	lbl.TextColor3 = textColor or ClassicTheme.Colors.TextDark
+	lbl.TextColor3 = txtColor
 	lbl.TextXAlignment = Enum.TextXAlignment.Center
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
-	lbl:SetAttribute("ZOffset", 5)
+	applyLayer(lbl, 1)
 	lbl.Parent = btn
 
 	btn.MouseButton1Down:Connect(function()
-		RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l_dn")
-		RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m_dn")
+		RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l_dn", imgTint)
+		RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m_dn", imgTint)
 		lbl.Position = UDim2.fromOffset(5, 1)
 	end)
 	local function release()
-		RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l")
-		RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m")
+		RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l", imgTint)
+		RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m", imgTint)
 		lbl.Position = UDim2.fromOffset(4, 0)
 	end
 	btn.MouseButton1Up:Connect(release)

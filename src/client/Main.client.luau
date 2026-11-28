@@ -33,6 +33,10 @@ local WardrobeWindow = require(script.Parent.UI.WardrobeWindow)
 local BadgeWindow = require(script.Parent.UI.BadgeWindow)
 local HandWindow = require(script.Parent.UI.HandWindow)
 local CatalogWindow = require(script.Parent.UI.CatalogWindow)
+local PurseWindow = require(script.Parent.UI.PurseWindow)
+local ConsoleWindow = require(script.Parent.UI.ConsoleWindow)
+local TradeWindow = require(script.Parent.UI.TradeWindow)
+local RoomSettingsWindow = require(script.Parent.UI.RoomSettingsWindow)
 local InfoStand = require(script.Parent.UI.InfoStand)
 local FurniStand = require(script.Parent.UI.FurniStand)
 local RoomInfoWindow = require(script.Parent.UI.RoomInfoWindow)
@@ -96,6 +100,10 @@ local wardrobe: WardrobeWindow.WardrobeInstance
 local badgeWindow: BadgeWindow.BadgeWindowInstance
 local handWindow: HandWindow.HandWindowInstance
 local catalogWindow: CatalogWindow.CatalogWindowInstance
+local purseWindow: PurseWindow.PurseWindowInstance
+local consoleWindow: ConsoleWindow.ConsoleWindowInstance
+local tradeWindow: TradeWindow.TradeWindowInstance
+local roomSettingsWindow: RoomSettingsWindow.RoomSettingsWindowInstance
 local infoStand: InfoStand.InfoStandInstance
 local furniStand: FurniStand.FurniStandInstance
 local roomInfo: RoomInfoWindow.RoomInfoInstance
@@ -110,10 +118,33 @@ local function canModifyCurrentRoom(): boolean
 	if currentRoomMeta == nil or currentRoomMeta.roomType == "public" then
 		return false
 	end
-	if currentRoomMeta.ownerUserId == 0 then
+	if currentRoomMeta.ownerUserId == 0 or currentRoomMeta.ownerUserId == localPlayer.UserId then
 		return true
 	end
-	return currentRoomMeta.ownerUserId == localPlayer.UserId
+	if type(currentRoomMeta.rightsUserIds) == "table" then
+		for _, uid in currentRoomMeta.rightsUserIds do
+			if uid == localPlayer.UserId then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function refreshRoomSettings()
+	if currentRoomMeta == nil then
+		return
+	end
+	local isOwner = (currentRoomMeta.ownerUserId == localPlayer.UserId) or (currentRoomMeta.ownerUserId == 0)
+	roomSettingsWindow:setRoomContext(
+		currentRoomMeta.name or "Room",
+		currentRoomMeta.roomType or "private",
+		isOwner,
+		currentRoomMeta.accessMode or "open",
+		if type(currentRoomMeta.rightsUserIds) == "table" then currentRoomMeta.rightsUserIds else {},
+		renderer:getAvatarList(),
+		localPlayer.UserId
+	)
 end
 
 local function updateHotelStatsFromRooms(rooms: { any })
@@ -133,6 +164,7 @@ local function enterHotelView(rooms: { any }?)
 	infoStand:hide()
 	furniStand:hide()
 	roomInfo.window:hide()
+	roomSettingsWindow:close()
 	chatBubbles:clear()
 	hotelView:setVisible(true)
 	toolbar:setInRoom(false, nil)
@@ -252,6 +284,67 @@ roomInfo = RoomInfoWindow.new(windowManager, {
 	end,
 })
 
+purseWindow = PurseWindow.new(windowManager, {
+	onClaimDaily = function()
+		net:sendClaimDailyCredits()
+	end,
+	onRedeemVoucher = function(code: string)
+		net:sendRedeemVoucher(code)
+	end,
+})
+
+consoleWindow = ConsoleWindow.new(windowManager, {
+	onRespondRequest = function(requesterUserId: number, accept: boolean)
+		net:sendFriendRespond(requesterUserId, accept)
+	end,
+	onRemoveFriend = function(friendUserId: number)
+		net:sendFriendRemove(friendUserId)
+	end,
+	onFollowFriend = function(friendUserId: number)
+		net:sendFriendFollow(friendUserId)
+	end,
+	onSendPM = function(targetUserId: number, text: string)
+		net:sendConsolePM(targetUserId, text)
+	end,
+})
+
+tradeWindow = TradeWindow.new(windowManager, {
+	onAddItem = function(itemId: string)
+		net:sendTradeAddItem(itemId)
+	end,
+	onRemoveItem = function(itemId: string)
+		net:sendTradeRemoveItem(itemId)
+	end,
+	onToggleAccept = function()
+		net:sendTradeAccept()
+	end,
+	onConfirm = function()
+		net:sendTradeConfirm()
+	end,
+	onCancel = function()
+		net:sendTradeCancel()
+	end,
+})
+
+roomSettingsWindow = RoomSettingsWindow.new(windowManager, {
+	onUpdateAccess = function(accessMode: string, password: string?)
+		net:sendRoomAccessUpdate(accessMode, password)
+		toolbar:showNotice("Updated room access: " .. accessMode)
+	end,
+	onUpdateRights = function(targetUserId: number, grant: boolean)
+		net:sendRoomRightsUpdate(targetUserId, grant)
+	end,
+	onKickUser = function(targetUserId: number, ban: boolean)
+		net:sendRoomKick(targetUserId, ban)
+	end,
+	onDoorbellRespond = function(visitorUserId: number, approve: boolean)
+		net:sendDoorbellResponse(visitorUserId, approve)
+	end,
+	onSubmitRoomPassword = function(roomId: string, password: string)
+		net:sendSwitchRoom(roomId, password)
+	end,
+})
+
 infoStand = InfoStand.new(viewport, {
 	onClose = function()
 		renderer:setSelectedUser(nil)
@@ -277,6 +370,14 @@ infoStand = InfoStand.new(viewport, {
 	end,
 	onStartWhisper = function(userId: number, name: string)
 		toolbar:setWhisperTarget(userId, name)
+	end,
+	onStartTrade = function(userId: number, name: string)
+		net:sendTradeStart(userId)
+		toolbar:showNotice("Opened Safe Trade with " .. name .. "!")
+	end,
+	onAddFriend = function(userId: number, name: string)
+		net:sendFriendAdd(userId)
+		toolbar:showNotice("Sent friend request to " .. name .. "!")
 	end,
 	onToggleIgnore = function(userId: number, name: string): boolean
 		local ignored = ignoreList:toggleIgnored(userId)
@@ -327,6 +428,13 @@ toolbar = Toolbar.new(viewport, {
 	onToggleCatalog = function()
 		catalogWindow:toggle()
 	end,
+	onTogglePurse = function()
+		purseWindow:toggle()
+	end,
+	onToggleConsole = function()
+		consoleWindow:toggle()
+		toolbar:setConsoleUnread(consoleWindow:getUnreadCount())
+	end,
 	onToggleWardrobe = function()
 		local me = getLocalAvatarData()
 		if me ~= nil then
@@ -347,6 +455,12 @@ toolbar = Toolbar.new(viewport, {
 		if currentRoomId ~= nil then
 			refreshCurrentRoomInfo()
 			roomInfo:toggle()
+		end
+	end,
+	onToggleRoomSettings = function()
+		if currentRoomId ~= nil then
+			refreshRoomSettings()
+			roomSettingsWindow:toggle()
 		end
 	end,
 	onToggleZoom = function()
@@ -449,6 +563,7 @@ net = ClientNet.new({
 		renderer:loadRoom(snapshot)
 		toolbar:setInRoom(true, snapshot.name)
 		refreshCurrentRoomInfo()
+		refreshRoomSettings()
 
 		if type(snapshot.availableRooms) == "table" then
 			cachedRooms = snapshot.availableRooms
@@ -469,6 +584,7 @@ net = ClientNet.new({
 	onAvatarJoined = function(avatarData: any)
 		renderer:addAvatar(avatarData)
 		refreshCurrentRoomInfo()
+		refreshRoomSettings()
 	end,
 	onAvatarLeft = function(packet: any)
 		renderer:removeAvatar(packet.userId)
@@ -476,6 +592,7 @@ net = ClientNet.new({
 			infoStand:hide()
 		end
 		refreshCurrentRoomInfo()
+		refreshRoomSettings()
 	end,
 	onAvatarStep = function(packet: any)
 		renderer:handleAvatarStep(packet, os.clock())
@@ -493,6 +610,7 @@ net = ClientNet.new({
 	onInventorySnapshot = function(packet: any)
 		if type(packet) == "table" and type(packet.items) == "table" then
 			handWindow:setItems(packet.items)
+			tradeWindow:setHandItems(packet.items)
 		end
 	end,
 	onFurniPlaced = function(packet: any)
@@ -518,9 +636,61 @@ net = ClientNet.new({
 			renderer:applyRoomStyle(packet.wallId, packet.floorId)
 		end
 	end,
+	onPurseUpdated = function(packet: any)
+		if type(packet) == "table" then
+			local credits = tonumber(packet.credits) or 0
+			toolbar:setCredits(credits)
+			catalogWindow:setCredits(credits)
+			purseWindow:updatePurse(packet)
+		end
+	end,
+	onTradeStateUpdated = function(packet: any)
+		tradeWindow:updateTradeState(packet)
+		if type(packet) == "table" then
+			if packet.state == "completed" then
+				toolbar:showNotice("Safe Trade completed! Items swapped cleanly.")
+			elseif packet.state == "cancelled" and packet.cancelReason ~= nil then
+				toolbar:showNotice("Trade cancelled (" .. tostring(packet.cancelReason) .. ").")
+			end
+		end
+	end,
+	onConsoleSnapshot = function(packet: any)
+		consoleWindow:updateSnapshot(packet)
+		toolbar:setConsoleUnread(consoleWindow:getUnreadCount())
+	end,
+	onConsolePMReceived = function(packet: any)
+		consoleWindow:receivePM(packet)
+		toolbar:setConsoleUnread(consoleWindow:getUnreadCount())
+		if type(packet) == "table" and packet.fromUserId ~= localPlayer.UserId then
+			toolbar:showNotice("Console PM from " .. tostring(packet.fromName or "Habbo") .. "!")
+		end
+	end,
+	onDoorbellRinging = function(packet: any)
+		if type(packet) == "table" then
+			roomSettingsWindow:showDoorbell(
+				tostring(packet.roomId or ""),
+				tonumber(packet.visitorUserId) or 0,
+				tostring(packet.visitorName or "Habbo")
+			)
+		end
+	end,
+	onRoomPermissionsUpdated = function(packet: any)
+		if currentRoomMeta ~= nil and type(packet) == "table" and packet.roomId == currentRoomId then
+			currentRoomMeta.accessMode = packet.accessMode
+			currentRoomMeta.rightsUserIds = packet.rightsUserIds
+			refreshRoomSettings()
+		end
+	end,
 	onSystemError = function(packet: any)
-		if type(packet) == "table" and type(packet.message) == "string" then
-			toolbar:showNotice(packet.message)
+		if type(packet) == "table" then
+			local code = tostring(packet.code or "")
+			if string.sub(code, 1, 18) == "PASSWORD_REQUIRED:" then
+				local targetRoomId = string.sub(code, 19)
+				roomSettingsWindow:showPasswordPrompt(targetRoomId)
+			end
+			if type(packet.message) == "string" then
+				toolbar:showNotice(packet.message)
+			end
 		end
 	end,
 	onChatMessage = function(senderUserId: number, senderName: string, text: string, mode: "CHAT" | "SHOUT" | "WHISPER")
@@ -547,6 +717,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		renderer:updateAndRender(now, dt)
 	end
 	chatBubbles:update(now, dt)
+	tradeWindow:step(now)
 end)
 
 net:requestRoomSnapshot()

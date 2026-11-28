@@ -65,6 +65,7 @@ export type RoomRendererInstance = {
 	getAvatarScreenHead: (self: RoomRendererInstance, userId: number) -> (number?, number?),
 	getAvatarShirtRgb: (self: RoomRendererInstance, userId: number) -> { number },
 	getAvatarCount: (self: RoomRendererInstance) -> number,
+	getAvatarList: (self: RoomRendererInstance) -> { any },
 	updateAndRender: (self: RoomRendererInstance, nowSec: number, dt: number) -> (),
 	destroy: (self: RoomRendererInstance) -> (),
 }
@@ -660,6 +661,20 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 			gv:setVisible(false)
 		end
 	end
+end
+
+function RoomRenderer.getAvatarList(self: RendererState): { any }
+	local out: { any } = {}
+	for userId, av in self._avatars do
+		table.insert(out, {
+			userId = userId,
+			name = av.name,
+		})
+	end
+	table.sort(out, function(a: any, b: any): boolean
+		return a.userId < b.userId
+	end)
+	return out
 end
 
 function RoomRenderer.destroy(self: RendererState)

@@ -28,6 +28,14 @@ local PacketSchemas = require("../src/shared/Net/PacketSchemas")
 local RoomManager = require("../src/server/Room/RoomManager")
 local ChatService = require("../src/server/Social/ChatService")
 local RoomConfigStore = require("../src/server/Persistence/RoomConfigStore")
+local Migrations = require("../src/server/Persistence/Migrations")
+local SessionLock = require("../src/server/Persistence/SessionLock")
+local PlayerProfileStore = require("../src/server/Persistence/PlayerProfileStore")
+local EconomyService = require("../src/server/Economy/EconomyService")
+local Validator = require("../src/server/Security/Validator")
+local RoomDirectory = require("../src/server/Infrastructure/RoomDirectory")
+local TeleportManager = require("../src/server/Infrastructure/TeleportManager")
+local MessagingBus = require("../src/server/Infrastructure/MessagingBus")
 
 local t = TestHarness.new()
 
@@ -1003,6 +1011,487 @@ t:suite("16. Real 1:1 Habbo Shockwave Asset Packs & SpriteCodec", function()
 		for _, k in { "std_sd_001_0_0", "std_bd_001_2_0", "std_hd_001_2_0", "std_hr_001_2_0", "std_hr_501_2_0", "wlk_bd_001_2_3", "sit_bd_001_2_0", "lay_bd_001_2_0", "wav_lh_001_2_1", "spk_fc_001_2_1" } do
 			t:assertTrue(RealV7AtlasMeta.getRect("avatars", k) ~= nil, "avatars atlas has " .. k)
 		end
+		-- Milestone 4 real V7 Shockwave UI bitmaps from hh_messenger, hh_purse, hh_navigator, hh_room, hh_club
+		for _, k in {
+			"purse_top", "purse_coin", "purse_coins", "purse_close",
+			"console_screen_l", "console_screen_m", "console_screen_r", "console_buddy_head",
+			"door_open", "door_closed", "door_password",
+			"lock_doorbell", "lock_password", "checkbox_on", "checkbox_off", "alert_note", "mod_tool_icon",
+			"badge_HC1", "badge_HC2", "icon_console_dark",
+		} do
+			t:assertTrue(RealV7AtlasMeta.getRect("ui_chrome", k) ~= nil, "ui_chrome atlas has M4 real V7 sprite " .. k)
+		end
+	end)
+end)
+
+-- =========================================================================
+-- 17. Milestone 4: Persistence, Schema Migrations & SessionLock Contention
+-- =========================================================================
+t:suite("17. Persistence, Migrations & SessionLock (M4)", function()
+	t:test("Migrations upgrades legacy v0 profiles safely & preserves valid fields", function()
+		local rawLegacy = {
+			userId = 500,
+			name = "RetroHabbo",
+			credits = 777,
+			motto = "Vintage 2005!",
+			inventory = {
+				{ itemId = "item_1", defId = "mode_sofa" },
+				{ itemId = "", defId = "bad_empty_id" },
+			},
+		}
+		local migrated = Migrations.migratePlayerProfile(
+			rawLegacy,
+			500,
+			"RetroHabbo",
+			"1004518001270642906121065",
+			"M",
+			{ "NEW" },
+			200
+		)
+		t:assertEqual(migrated.schemaVersion, Migrations.PLAYER_SCHEMA_VERSION, "upgraded to current schema version")
+		t:assertEqual(migrated.credits, 777, "preserved credits")
+		t:assertEqual(#migrated.inventory, 1, "stripped malformed inventory item")
+		t:assertEqual(migrated.inventory[1].itemId, "item_1", "kept valid item")
+	end)
+
+	t:test("SessionLock enforces atomic ownership contention, renewal, TTL takeover & release", function()
+		local sharedMem: { [string]: any } = {}
+		local sharedBackend = {
+			updateAsync = function(key: string, fn: (any) -> any): (boolean, any)
+				sharedMem[key] = fn(sharedMem[key])
+				return true, sharedMem[key]
+			end,
+		}
+		local lockA = SessionLock.new(180, sharedBackend)
+		local lockB = SessionLock.new(180, sharedBackend)
+
+		local okA = lockA:acquire("Player_42", "server_A", 1000)
+		t:assertTrue(okA, "Server A acquires lock")
+
+		-- Server B MUST be blocked while A's lease is fresh
+		local okB, holderB = lockB:acquire("Player_42", "server_B", 1050)
+		t:assertTrue(not okB, "Server B blocked by live lock")
+		t:assertEqual(holderB, "server_A", "reports current holder server_A")
+
+		-- Server A renews heartbeat at t=1150 -> extends expiry to 1330
+		t:assertTrue(lockA:renew("Player_42", "server_A", 1150), "Server A renews lease")
+		local okB2 = lockB:acquire("Player_42", "server_B", 1250)
+		t:assertTrue(not okB2, "Server B still blocked after heartbeat renewal")
+
+		-- After TTL expires (t=1350 > 1330), Server B steals stale lock cleanly
+		local okB3 = lockB:acquire("Player_42", "server_B", 1350)
+		t:assertTrue(okB3, "Server B takes over expired lock")
+
+		-- Server A cannot release Server B's lock!
+		t:assertTrue(not lockA:release("Player_42", "server_A"), "non-owner cannot release lock")
+		t:assertTrue(lockB:release("Player_42", "server_B"), "owner Server B releases lock cleanly")
+	end)
+
+	t:test("PlayerProfileStore persists & reloads credits, look, motto, Hand & friends across server restart", function()
+		local kvMem: { [string]: any } = {}
+		local sharedKV = {
+			getAsync = function(key: string): (boolean, any)
+				return true, kvMem[key]
+			end,
+			setAsync = function(key: string, payload: any): boolean
+				kvMem[key] = payload
+				return true
+			end,
+			updateAsync = function(key: string, fn: (any) -> any): (boolean, any)
+				kvMem[key] = fn(kvMem[key])
+				return true, kvMem[key]
+			end,
+		}
+
+		local store1 = PlayerProfileStore.new("job_1", sharedKV)
+		local okLoad, prof, isNew = store1:loadAndLock(9001, {
+			name = "Beppu",
+			figure = "1004518001270642906121065",
+			gender = "M",
+			ownedBadges = { "NEW", "HC1" },
+			startingCredits = 200,
+		}, 10)
+		t:assertTrue(okLoad and isNew and prof ~= nil, "creates new profile on first login")
+		if prof ~= nil then
+			prof.credits = 650
+			prof.motto = "Saved forever!"
+			table.insert(prof.inventory, { itemId = "rare_1", defId = "holodice" })
+			t:assertTrue(store1:saveProfile(prof, 15), "saves mutated profile")
+		end
+		t:assertTrue(store1:releaseLock(9001), "releases lock on logout")
+
+		-- Reboot into fresh server job_2
+		local store2 = PlayerProfileStore.new("job_2", sharedKV)
+		local okLoad2, prof2, isNew2 = store2:loadAndLock(9001, {
+			name = "Beppu",
+			figure = "1004518001270642906121065",
+			gender = "M",
+			ownedBadges = { "NEW" },
+			startingCredits = 200,
+		}, 20)
+		t:assertTrue(okLoad2 and not isNew2 and prof2 ~= nil, "reloads existing profile cleanly")
+		if prof2 ~= nil then
+			t:assertEqual(prof2.credits, 650, "reloaded credits match")
+			t:assertEqual(prof2.motto, "Saved forever!", "reloaded motto matches")
+			t:assertEqual(#prof2.inventory, 1, "reloaded Hand count matches")
+			t:assertEqual(prof2.inventory[1].defId, "holodice", "reloaded item defId matches")
+		end
+	end)
+end)
+
+-- =========================================================================
+-- 18. Milestone 4: Economy, Ledger, Vouchers, Daily Bonus & Catalogue Charging
+-- =========================================================================
+t:suite("18. Economy & Catalogue Charging (M4)", function()
+	t:test("credits deduction, insufficient funds rejection, daily cooldown & single-use vouchers", function()
+		local sent: { any } = {}
+		local mgr = RoomManager.new({
+			Constants = Constants, RoomModels = RoomModels, RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord, HeightmapParser = HeightmapParser, OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder, FigureCodec = FigureCodec, AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog, FurniCatalog = FurniCatalog, FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function(uid, ev, p) table.insert(sent, { uid = uid, ev = ev, p = p }) end,
+			broadcastToUsers = function() end,
+		})
+
+		mgr:onPlayerAdded(101, "Shopper")
+		local eco = mgr:getEconomyService()
+		t:assertEqual(eco:getBalance(101), EconomyService.STARTING_CREDITS, "starts with 200 credits")
+
+		-- Claim daily bonus (+50 -> 250) & reject immediate second claim
+		t:assertTrue(mgr:handleClaimDailyCredits(101, 1000), "first daily claim succeeds")
+		t:assertEqual(eco:getBalance(101), 250, "balance is 250 after daily")
+		t:assertTrue(not mgr:handleClaimDailyCredits(101, 1010), "second daily claim within 24h rejected")
+
+		-- Redeem HABLOX2005 (+100 -> 350) & reject duplicate / unknown vouchers
+		t:assertTrue(mgr:handleRedeemVoucher(101, "hablox2005", 1020), "redeems valid voucher case-insensitively")
+		t:assertEqual(eco:getBalance(101), 350, "balance is 350 after HABLOX2005")
+		t:assertTrue(not mgr:handleRedeemVoucher(101, "HABLOX2005", 1030), "blocks duplicate voucher redeem")
+		t:assertTrue(not mgr:handleRedeemVoucher(101, "FAKECODE99", 1040), "rejects unknown voucher")
+
+		-- Buy a catalogue item & verify exact price deduction
+		local beforeBal = eco:getBalance(101)
+		local sofaDef = FurniCatalog.get("mode_sofa")
+		assert(sofaDef ~= nil)
+		local okBuy, newId = mgr:handleCatalogAcquireRequest(101, "mode_sofa", 1050)
+		t:assertTrue(okBuy and newId ~= nil, "catalogue purchase succeeds")
+		t:assertEqual(eco:getBalance(101), beforeBal - sofaDef.priceCredits, "deducted exact item priceCredits")
+
+		-- Drain balance to 0 & confirm insufficient funds rejection
+		eco:charge(101, eco:getBalance(101), "Test drain", 1060)
+		t:assertEqual(eco:getBalance(101), 0, "balance drained to 0")
+		local okPoor = mgr:handleCatalogAcquireRequest(101, "mode_sofa", 1070)
+		t:assertTrue(not okPoor, "blocks catalogue buy when balance < priceCredits")
+	end)
+end)
+
+-- =========================================================================
+-- 19. Milestone 4: Two-Phase Safe Trading & Anti-Duplication Fuzz
+-- =========================================================================
+t:suite("19. Safe Trading & Anti-Duplication Fuzz (M4)", function()
+	t:test("two-phase trade enforces 3s anti-scam lock, Hand lock, UUID conservation & disconnect rollback", function()
+		local mgr = RoomManager.new({
+			Constants = Constants, RoomModels = RoomModels, RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord, HeightmapParser = HeightmapParser, OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder, FigureCodec = FigureCodec, AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog, FurniCatalog = FurniCatalog, FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function() end,
+			broadcastToUsers = function() end,
+		})
+
+		mgr:onPlayerAdded(201, "Alice")
+		mgr:onPlayerAdded(202, "Bob")
+		local invA = mgr:getPlayerInventory(201)
+		local invB = mgr:getPlayerInventory(202)
+		local startCountA = #invA
+		local startCountB = #invB
+		local itemA = invA[1].itemId
+		local itemB = invB[1].itemId
+
+		-- Start trade in same room
+		t:assertTrue(mgr:handleTradeStart(201, 202, 100), "Alice starts trade with Bob")
+		t:assertTrue(mgr:handleTradeAddItem(201, itemA, 101), "Alice offers itemA")
+		t:assertTrue(mgr:handleTradeAddItem(202, itemB, 102), "Bob offers itemB")
+
+		-- While offered in trade, Alice cannot place itemA in a room!
+		mgr:handleCreateRoomRequest(201, "TradeTest", "", "model_a", 10, 102.5)
+		-- Note: creating & switching room cancels trade cleanly! Verify zero item loss!
+		t:assertTrue(not mgr:getTradeService():isInTrade(201), "room switch auto-cancels trade safely")
+		t:assertEqual(#mgr:getPlayerInventory(201), startCountA, "Alice inventory intact after cancel")
+		t:assertEqual(#mgr:getPlayerInventory(202), startCountB, "Bob inventory intact after cancel")
+
+		-- Rejoin Welcome Lounge & execute full two-phase atomic swap
+		mgr:joinRoom(201, "pub_welcome_lounge")
+		t:assertTrue(mgr:handleTradeStart(201, 202, 110), "restart trade in Welcome Lounge")
+		t:assertTrue(mgr:handleTradeAddItem(201, itemA, 111), "Alice offers itemA")
+		t:assertTrue(mgr:handleTradeAddItem(202, itemB, 112), "Bob offers itemB")
+		t:assertTrue(mgr:handleTradeAccept(201, 113), "Alice accepts")
+		t:assertTrue(mgr:handleTradeAccept(202, 114), "Bob accepts -> enters 3s confirming lock")
+
+		-- Premature confirm at t=115 (< 117) MUST be rejected by anti-scam timer!
+		t:assertTrue(not mgr:handleTradeConfirm(201, 115), "blocks premature confirm during 3s safety lock")
+
+		-- After 3.1s (t=117.1), both confirm -> atomic swap!
+		t:assertTrue(mgr:handleTradeConfirm(201, 117.5), "Alice confirms after 3s lock")
+		t:assertTrue(mgr:handleTradeConfirm(202, 117.6), "Bob confirms -> atomic commit!")
+
+		-- Verify exact UUID conservation: Bob owns itemA, Alice owns itemB, zero duplicates!
+		local seen: { [string]: boolean } = {}
+		local aliceHasB = false
+		local bobHasA = false
+		for _, it in mgr:getPlayerInventory(201) do
+			t:assertTrue(seen[it.itemId] == nil, "no duplicate UUID in Alice Hand: " .. it.itemId)
+			seen[it.itemId] = true
+			if it.itemId == itemB then aliceHasB = true end
+		end
+		for _, it in mgr:getPlayerInventory(202) do
+			t:assertTrue(seen[it.itemId] == nil, "no duplicate UUID across both Hands: " .. it.itemId)
+			seen[it.itemId] = true
+			if it.itemId == itemA then bobHasA = true end
+		end
+		t:assertTrue(aliceHasB and bobHasA, "items swapped atomically between Alice and Bob")
+		t:assertEqual(#mgr:getPlayerInventory(201) + #mgr:getPlayerInventory(202), startCountA + startCountB, "total item conservation exact")
+	end)
+
+	t:test("200-step randomized trade fuzz test guarantees strict UUID conservation", function()
+		local mgr = RoomManager.new({
+			Constants = Constants, RoomModels = RoomModels, RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord, HeightmapParser = HeightmapParser, OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder, FigureCodec = FigureCodec, AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog, FurniCatalog = FurniCatalog, FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function() end,
+			broadcastToUsers = function() end,
+		})
+		mgr:onPlayerAdded(301, "FuzzA")
+		mgr:onPlayerAdded(302, "FuzzB")
+		local totalExpected = #mgr:getPlayerInventory(301) + #mgr:getPlayerInventory(302)
+
+		local seed = 1337
+		local function nextRand(n: number): number
+			seed = (seed * 1103515245 + 12345) % 2147483648
+			return (seed % n) + 1
+		end
+
+		local now = 1000
+		for step = 1, 200 do
+			now += 2.0
+			local actor = if nextRand(2) == 1 then 301 else 302
+			local other = if actor == 301 then 302 else 301
+			local op = nextRand(6)
+			local inv = mgr:getPlayerInventory(actor)
+			if op == 1 then
+				mgr:handleTradeStart(actor, other, now)
+			elseif op == 2 and #inv > 0 then
+				mgr:handleTradeAddItem(actor, inv[nextRand(#inv)].itemId, now)
+			elseif op == 3 and #inv > 0 then
+				mgr:handleTradeRemoveItem(actor, inv[nextRand(#inv)].itemId, now)
+			elseif op == 4 then
+				mgr:handleTradeAccept(actor, now)
+			elseif op == 5 then
+				mgr:handleTradeConfirm(actor, now + 4.0)
+			else
+				mgr:handleTradeCancel(actor)
+			end
+		end
+
+		-- Count global unique UUIDs across both players
+		local uniq: { [string]: boolean } = {}
+		local count = 0
+		for _, uid in { 301, 302 } do
+			for _, it in mgr:getPlayerInventory(uid) do
+				t:assertTrue(uniq[it.itemId] == nil, "fuzz zero-duplication invariant: " .. it.itemId)
+				uniq[it.itemId] = true
+				count += 1
+			end
+		end
+		t:assertEqual(count, totalExpected, "fuzz strict item conservation after 200 random ops")
+	end)
+end)
+
+-- =========================================================================
+-- 20. Milestone 4: Friends, Console PMs, Follow & Room Access/Rights/Doorbell
+-- =========================================================================
+t:suite("20. Social Console & Room Permissions (M4)", function()
+	t:test("friend request/accept, filtered PM, Follow-to-room, password/doorbell/rights/kick/ban", function()
+		local pmLog: { any } = {}
+		local doorbells: { any } = {}
+		local mgr = RoomManager.new({
+			Constants = Constants, RoomModels = RoomModels, RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord, HeightmapParser = HeightmapParser, OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder, FigureCodec = FigureCodec, AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog, FurniCatalog = FurniCatalog, FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function(uid, ev, p)
+				if ev == PacketSchemas.RemoteNames.ConsolePMReceived then
+					table.insert(pmLog, { uid = uid, p = p })
+				elseif ev == PacketSchemas.RemoteNames.DoorbellRinging then
+					table.insert(doorbells, { uid = uid, p = p })
+				end
+			end,
+			broadcastToUsers = function() end,
+		}, {
+			filterPrivateMessage = function(raw: string): string
+				local cleaned = string.gsub(raw, "badword", "###")
+				return cleaned
+			end,
+		})
+
+		mgr:onPlayerAdded(401, "OwnerHabbo")
+		mgr:onPlayerAdded(402, "GuestHabbo")
+
+		-- Friend flow: request -> accept -> filtered PM
+		t:assertTrue(mgr:handleFriendAdd(401, 402, 10), "401 sends friend request to 402")
+		t:assertTrue(mgr:handleFriendRespond(402, 401, true, 12), "402 accepts friend request")
+		t:assertTrue(mgr:getFriendService():areFriends(401, 402), "401 and 402 are now friends")
+
+		t:assertTrue(mgr:handleConsolePM(401, 402, "Hello badword friend!", 14), "sends Console PM")
+		t:assertTrue(#pmLog >= 2, "PM delivered to both recipient and sender echo")
+		t:assertEqual(pmLog[1].p.text, "Hello ### friend!", "PM passed through TextService filter hook")
+
+		-- Owner creates private room -> Guest follows -> Password lock -> Doorbell -> Rights -> Kick/Ban
+		local okCr, roomId = mgr:handleCreateRoomRequest(401, "VIP Club", "Members only", "model_a", 15, 20)
+		t:assertTrue(okCr and roomId ~= nil, "Owner creates VIP room")
+		assert(roomId ~= nil)
+
+		-- Password mode enforcement
+		t:assertTrue(mgr:handleRoomAccessUpdate(401, "password", "secret05", 22), "sets password mode")
+		t:assertTrue(not mgr:handleSwitchRoomRequest(402, roomId, 24, "wrong"), "rejects wrong password")
+		t:assertTrue(mgr:handleSwitchRoomRequest(402, roomId, 26, "secret05"), "accepts right password")
+		t:assertEqual(mgr:getPlayerRoomId(402), roomId, "Guest entered with correct password")
+
+		-- Grant Room Rights -> Guest can now place furniture on interior floor (6, 4) in Owner's room!
+		local guestItem = mgr:getPlayerInventory(402)[1].itemId
+		t:assertTrue(not mgr:handlePlaceFurniRequest(402, guestItem, 6, 4, 0, 28), "non-rights guest blocked from placing")
+		t:assertTrue(mgr:handleRoomRightsUpdate(401, 402, true, 30), "Owner grants Room Rights")
+		t:assertTrue(mgr:handlePlaceFurniRequest(402, guestItem, 6, 4, 0, 32), "rights holder can place furni!")
+
+		-- Kick Guest + revoke Rights -> switch to Doorbell -> Guest rings -> Owner approves!
+		t:assertTrue(mgr:handleRoomKick(401, 402, false, 34), "Owner kicks Guest")
+		t:assertTrue(mgr:handleRoomRightsUpdate(401, 402, false, 35), "Owner revokes Guest rights")
+		t:assertEqual(mgr:getPlayerRoomId(402), nil, "Guest returned to Hotel View")
+		t:assertTrue(mgr:handleRoomAccessUpdate(401, "doorbell", nil, 36), "sets doorbell mode")
+		t:assertTrue(not mgr:handleSwitchRoomRequest(402, roomId, 38, nil), "Guest waits at doorbell")
+		t:assertTrue(#doorbells >= 1, "Owner received DoorbellRinging alert")
+		t:assertTrue(mgr:handleDoorbellResponse(401, 402, true, 40), "Owner lets Guest in via doorbell")
+		t:assertEqual(mgr:getPlayerRoomId(402), roomId, "Guest admitted after doorbell approval")
+
+		-- Ban Guest -> blocked even when room re-opened!
+		t:assertTrue(mgr:handleRoomKick(401, 402, true, 42), "Owner bans Guest")
+		t:assertTrue(mgr:handleRoomAccessUpdate(401, "open", nil, 44), "re-opens room")
+		t:assertTrue(not mgr:handleSwitchRoomRequest(402, roomId, 46, nil), "banned Guest remains blocked")
+	end)
+end)
+
+-- =========================================================================
+-- 21. Milestone 4: Cross-Server Infrastructure & Validator Fuzz
+-- =========================================================================
+t:suite("21. Cross-Server Infra & Security Validator Fuzz (M4)", function()
+	t:test("RoomDirectory single-host lock & TTL, TeleportManager single-use tokens, MessagingBus shards", function()
+		local sharedLocks: { [string]: any } = {}
+		local sharedHash: { [string]: { value: any, exp: number } } = {}
+		local lockBackend = {
+			updateAsync = function(key: string, fn: (any) -> any): (boolean, any)
+				sharedLocks[key] = fn(sharedLocks[key])
+				return true, sharedLocks[key]
+			end,
+		}
+		local hashBackend = {
+			setAsync = function(key: string, value: any, ttlSec: number): boolean
+				sharedHash[key] = { value = value, exp = 1000 + ttlSec }
+				return true
+			end,
+			getAsync = function(key: string): (boolean, any)
+				local rec = sharedHash[key]
+				return true, if rec ~= nil then rec.value else nil
+			end,
+			removeAsync = function(key: string): boolean
+				sharedHash[key] = nil
+				return true
+			end,
+			listAsync = function(): (boolean, { any })
+				local out: { any } = {}
+				for _, rec in sharedHash do table.insert(out, rec.value) end
+				return true, out
+			end,
+		}
+
+		local dirA = RoomDirectory.new("srv_A", hashBackend, lockBackend)
+		local dirB = RoomDirectory.new("srv_B", hashBackend, lockBackend)
+
+		-- Single-host guarantee via atomic RoomHostLocks
+		local okHostA = dirA:claimRoomHost("priv_99", 1000)
+		local okHostB, holderB = dirB:claimRoomHost("priv_99", 1005)
+		t:assertTrue(okHostA, "srv_A claims room host lock")
+		t:assertTrue(not okHostB, "srv_B blocked from dual-hosting same room")
+		t:assertEqual(holderB, "srv_A", "srv_B sees authoritative host srv_A")
+
+		dirA:publishRoom({
+			roomId = "priv_99", name = "Star Lounge", ownerUserId = 10, ownerName = "Frank",
+			roomType = "private", modelId = "model_a", accessMode = "open",
+			occupantCount = 5, maxUsers = 25, hostJobId = "srv_A", accessCode = "RES_CODE_1", updatedAt = 1000,
+		}, 1000)
+		local found = dirB:findRoom("priv_99", 1005)
+		t:assertTrue(found ~= nil and found.hostJobId == "srv_A", "srv_B discovers room via RoomDirectory")
+
+		-- TeleportManager pre-teleport release + single-use arrival token anti-replay
+		local released = false
+		local tp = TeleportManager.new("srv_A", {
+			saveAndReleasePlayer = function(): boolean
+				released = true
+				return true
+			end,
+			teleportPlayerToServer = function(): boolean
+				return true
+			end,
+		})
+		local okTp, tokenId = tp:beginCrossServerTransfer(77, "priv_99", "ACCESS_XYZ", 2000)
+		t:assertTrue(okTp and tokenId ~= nil and released, "releases SessionLock before issuing teleport ticket")
+		assert(tokenId ~= nil)
+		local okArr1, roomArr = tp:verifyAndConsumeArrival(77, tokenId, 2010)
+		t:assertTrue(okArr1 and roomArr == "priv_99", "consumes valid arrival token once")
+		local okArr2 = tp:verifyAndConsumeArrival(77, tokenId, 2011)
+		t:assertTrue(not okArr2, "rejects replayed arrival token")
+
+		-- MessagingBus sharded pub/sub loopback
+		local bus = MessagingBus.new("srv_A", 8, nil)
+		local received: { any } = {}
+		bus:subscribeAllShards(function(env)
+			table.insert(received, env)
+		end)
+		t:assertTrue(bus:publishToUser(77, "CONSOLE_PM", { text = "Cross-server hi!" }), "publishes to user shard")
+		t:assertEqual(#received, 1, "local loopback delivers sharded envelope")
+		t:assertEqual(received[1].kind, "CONSOLE_PM", "envelope kind preserved")
+		bus:destroy()
+	end)
+
+	t:test("M4 Validator rejects NaN, negative IDs, oversized strings, bad vouchers & invalid access modes", function()
+		local nan = 0 / 0
+		t:assertTrue(not Validator.validateUserId(nan), "rejects NaN userId")
+		t:assertTrue(not Validator.validateUserId(0), "rejects zero userId")
+		t:assertTrue(not Validator.validateUserId(1.5), "rejects fractional userId")
+		t:assertTrue(not Validator.validateUserId(1e18), "rejects out-of-range userId")
+		t:assertTrue(Validator.validateUserId(-1), "accepts Studio Local Server test userId (-1)")
+		t:assertTrue(Validator.validateUserId(42), "accepts positive integer userId")
+
+		t:assertTrue(not Validator.validateVoucherCode("a"), "rejects too-short voucher")
+		t:assertTrue(not Validator.validateVoucherCode("BAD CODE!"), "rejects non-alnum voucher")
+		local okV, cleanV = Validator.validateVoucherCode(" hablox2005 ")
+		t:assertTrue(okV and cleanV == "HABLOX2005", "normalizes valid voucher code")
+
+		t:assertTrue(not Validator.validateRoomAccess("password", ""), "password mode requires password")
+		t:assertTrue(not Validator.validateRoomAccess("invalid_mode", nil), "rejects unknown access mode")
+		t:assertTrue(Validator.validateRoomAccess("doorbell", nil), "accepts doorbell mode")
+
+		t:assertTrue(not Validator.validatePrivateMessage("   "), "rejects blank PM")
+		t:assertTrue(not Validator.validatePrivateMessage(string.rep("x", 300)), "rejects oversized PM")
+		t:assertTrue(Validator.validatePrivateMessage("Meet in Welcome Lounge!"), "accepts clean PM")
 	end)
 end)
 

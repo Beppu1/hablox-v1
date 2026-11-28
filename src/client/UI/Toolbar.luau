@@ -15,9 +15,12 @@ export type ToolbarCallbacks = {
 	onToggleNavigator: () -> (),
 	onToggleHand: () -> (),
 	onToggleCatalog: () -> (),
+	onTogglePurse: () -> (),
+	onToggleConsole: () -> (),
 	onToggleWardrobe: () -> (),
 	onToggleBadges: () -> (),
 	onToggleRoomInfo: () -> (),
+	onToggleRoomSettings: () -> (),
 	onToggleZoom: () -> (),
 	onSendChat: (text: string, mode: "CHAT" | "SHOUT" | "WHISPER", whisperTargetUserId: number?) -> (),
 	onQuickAction: (actionType: string, param: number?) -> (),
@@ -26,6 +29,8 @@ export type ToolbarCallbacks = {
 export type ToolbarInstance = {
 	setInRoom: (self: ToolbarInstance, inRoom: boolean, roomName: string?) -> (),
 	setZoomLabel: (self: ToolbarInstance, zoom: number) -> (),
+	setCredits: (self: ToolbarInstance, credits: number) -> (),
+	setConsoleUnread: (self: ToolbarInstance, unreadCount: number) -> (),
 	setWhisperTarget: (self: ToolbarInstance, userId: number?, name: string?) -> (),
 	showNotice: (self: ToolbarInstance, msg: string) -> (),
 	destroy: (self: ToolbarInstance) -> (),
@@ -42,7 +47,10 @@ type ToolbarState = {
 	_chatInput: TextBox,
 	_zoomBtn: TextButton,
 	_roomInfoBtn: TextButton,
+	_roomSettingsBtn: TextButton,
 	_hotelViewBtn: TextButton,
+	_purseBtn: TextButton,
+	_consoleBtn: TextButton,
 	_noticeLabel: TextLabel,
 	_inRoom: boolean,
 	_danceCycle: number,
@@ -129,23 +137,26 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		return b
 	end
 
-	local hotelViewBtn = leftBtn("HotelBtn", "Hotel", 6, 44, ClassicTheme.Colors.GoldAccent, "icon_hotel")
-	local navBtn = leftBtn("NavBtn", "Nav", 54, 46, ClassicTheme.Colors.ButtonPrimary, "icon_nav")
+	local hotelViewBtn = leftBtn("HotelBtn", "Hotel", 4, 40, ClassicTheme.Colors.GoldAccent, "icon_hotel")
+	local navBtn = leftBtn("NavBtn", "Nav", 47, 42, ClassicTheme.Colors.ButtonPrimary, "icon_nav")
 	navBtn.TextColor3 = ClassicTheme.Colors.TextLight
-	local handBtn = leftBtn("HandBtn", "Hand", 104, 48, Color3.fromRGB(238, 224, 174), "icon_hand")
-	local catalogBtn = leftBtn("CatalogBtn", "Shop", 156, 48, Color3.fromRGB(246, 206, 114), "icon_catalog")
-	local lookBtn = leftBtn("LookBtn", "Look", 208, 46, ClassicTheme.Colors.ButtonBg, "icon_people")
-	local badgeBtn = leftBtn("BadgeBtn", "Badges", 258, 50, ClassicTheme.Colors.ButtonBg, "icon_hc")
-	local roomInfoBtn = leftBtn("InfoBtn", "Room", 312, 46, ClassicTheme.Colors.ButtonBg, "icon_help")
-	local zoomBtn = leftBtn("ZoomBtn", "1x", 362, 34, ClassicTheme.Colors.ButtonBg, nil)
-	zoomBtn.TextSize = 11
+	local handBtn = leftBtn("HandBtn", "Hand", 92, 42, Color3.fromRGB(238, 224, 174), "icon_hand")
+	local catalogBtn = leftBtn("CatalogBtn", "Shop", 137, 42, Color3.fromRGB(246, 206, 114), "icon_catalog")
+	local purseBtn = leftBtn("PurseBtn", "200c", 182, 46, Color3.fromRGB(246, 232, 162), "icon_purse")
+	local consoleBtn = leftBtn("ConsoleBtn", "Console", 231, 48, Color3.fromRGB(206, 198, 230), "icon_console_dark")
+	local lookBtn = leftBtn("LookBtn", "Look", 282, 40, ClassicTheme.Colors.ButtonBg, "icon_people")
+	local badgeBtn = leftBtn("BadgeBtn", "Club", 325, 40, ClassicTheme.Colors.ButtonBg, "icon_hc")
+	local roomInfoBtn = leftBtn("InfoBtn", "Info", 368, 38, ClassicTheme.Colors.ButtonBg, "icon_help")
+	local roomSettingsBtn = leftBtn("SettingsBtn", "Lock", 409, 40, ClassicTheme.Colors.ButtonBg, "mod_tool_icon")
+	local zoomBtn = leftBtn("ZoomBtn", "1x", 452, 28, ClassicTheme.Colors.ButtonBg, nil)
+	zoomBtn.TextSize = 10
 
 	-- Center chat container
 	local chatWrap = Instance.new("Frame")
 	chatWrap.Name = "ChatWrap"
 	chatWrap.BackgroundTransparency = 1
-	chatWrap.Size = UDim2.new(1, -576, 1, 0)
-	chatWrap.Position = UDim2.fromOffset(412, 0)
+	chatWrap.Size = UDim2.new(1, -648, 1, 0)
+	chatWrap.Position = UDim2.fromOffset(486, 0)
 	chatWrap.ZIndex = 700001
 	chatWrap.Parent = bar
 
@@ -225,7 +236,10 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		_chatInput = chatInput,
 		_zoomBtn = zoomBtn,
 		_roomInfoBtn = roomInfoBtn,
+		_roomSettingsBtn = roomSettingsBtn,
 		_hotelViewBtn = hotelViewBtn,
+		_purseBtn = purseBtn,
+		_consoleBtn = consoleBtn,
 		_noticeLabel = noticeLabel,
 		_inRoom = false,
 		_danceCycle = 0,
@@ -243,6 +257,12 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	catalogBtn.MouseButton1Click:Connect(function()
 		callbacks.onToggleCatalog()
 	end)
+	purseBtn.MouseButton1Click:Connect(function()
+		callbacks.onTogglePurse()
+	end)
+	consoleBtn.MouseButton1Click:Connect(function()
+		callbacks.onToggleConsole()
+	end)
 	lookBtn.MouseButton1Click:Connect(function()
 		callbacks.onToggleWardrobe()
 	end)
@@ -251,6 +271,9 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	end)
 	roomInfoBtn.MouseButton1Click:Connect(function()
 		callbacks.onToggleRoomInfo()
+	end)
+	roomSettingsBtn.MouseButton1Click:Connect(function()
+		callbacks.onToggleRoomSettings()
 	end)
 	zoomBtn.MouseButton1Click:Connect(function()
 		callbacks.onToggleZoom()
@@ -306,6 +329,7 @@ end
 function Toolbar.setInRoom(self: ToolbarState, inRoom: boolean, _roomName: string?)
 	self._inRoom = inRoom
 	self._roomInfoBtn.Visible = inRoom
+	self._roomSettingsBtn.Visible = inRoom
 	self._hotelViewBtn.Text = if inRoom then "Hotel" else "Lounge"
 	if not inRoom then
 		self._whisperUserId = nil
@@ -316,6 +340,20 @@ end
 
 function Toolbar.setZoomLabel(self: ToolbarState, zoom: number)
 	self._zoomBtn.Text = tostring(zoom) .. "x"
+end
+
+function Toolbar.setCredits(self: ToolbarState, credits: number)
+	self._purseBtn.Text = string.format("%dc", credits)
+end
+
+function Toolbar.setConsoleUnread(self: ToolbarState, unreadCount: number)
+	if unreadCount > 0 then
+		self._consoleBtn.Text = string.format("Msg(%d)", unreadCount)
+		self._consoleBtn.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
+	else
+		self._consoleBtn.Text = "Console"
+		self._consoleBtn.BackgroundColor3 = Color3.fromRGB(206, 198, 230)
+	end
 end
 
 function Toolbar.setWhisperTarget(self: ToolbarState, userId: number?, name: string?)

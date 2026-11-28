@@ -36,6 +36,9 @@ local PacketSchemas = require(Shared.Net.PacketSchemas)
 
 local RoomManager = require(script.Parent.Room.RoomManager)
 local ChatService = require(script.Parent.Social.ChatService)
+local RoomDirectory = require(script.Parent.Infrastructure.RoomDirectory)
+local MessagingBus = require(script.Parent.Infrastructure.MessagingBus)
+local TeleportManager = require(script.Parent.Infrastructure.TeleportManager)
 
 -- Create / retrieve ReplicatedStorage RemoteEvents folder
 local remotesFolder = ReplicatedStorage:FindFirstChild(Constants.REMOTE_FOLDER_NAME)
@@ -67,11 +70,45 @@ if channelsFolder == nil then
 	channelsFolder.Parent = TextChatService
 end
 
--- Optional DataStoreService backend for Guest Room configs (graceful no-op if Studio API access is disabled)
+-- Optional DataStoreService backends for Guest Room configs & Player Profiles (graceful in-memory fallback if Studio API access is disabled)
 local roomDataStore: DataStore? = nil
+local profileDataStore: DataStore? = nil
 pcall(function()
 	roomDataStore = DataStoreService:GetDataStore("HabloxRoomConfigs_v1")
+	profileDataStore = DataStoreService:GetDataStore("HabloxPlayerProfiles_v1")
 end)
+
+local profileBackend = if profileDataStore ~= nil
+	then {
+		getAsync = function(key: string): (boolean, any)
+			local store = profileDataStore
+			if store == nil then
+				return false, nil
+			end
+			return pcall(function()
+				return store:GetAsync(key)
+			end)
+		end,
+		setAsync = function(key: string, payload: any): boolean
+			local store = profileDataStore
+			if store == nil then
+				return false
+			end
+			return pcall(function()
+				store:SetAsync(key, payload)
+			end)
+		end,
+		updateAsync = function(key: string, transform: (current: any) -> any): (boolean, any)
+			local store = profileDataStore
+			if store == nil then
+				return false, nil
+			end
+			return pcall(function()
+				return store:UpdateAsync(key, transform)
+			end)
+		end,
+	}
+	else nil
 
 local roomConfigBackend = if roomDataStore ~= nil
 	then {
@@ -171,6 +208,24 @@ local function filterPersistentText(rawText: string, fromUserId: number): string
 	return "###"
 end
 
+local function filterPrivateMessage(rawText: string, fromUserId: number, _toUserId: number): string
+	if rawText == "" then
+		return ""
+	end
+	local ok, filtered = pcall(function()
+		local result = TextService:FilterStringAsync(rawText, fromUserId, Enum.TextFilterContext.PrivateChat)
+		return result:GetNonChatStringForBroadcastAsync()
+	end)
+	if ok and type(filtered) == "string" then
+		return filtered
+	end
+	return "###"
+end
+
+local serverJobId = if game.JobId ~= nil and game.JobId ~= "" then game.JobId else "studio_local"
+local roomDirectory = RoomDirectory.new(serverJobId, nil, nil)
+local messagingBus = MessagingBus.new(serverJobId, 8, nil)
+
 local transport = {
 	sendToUser = function(userId: number, eventName: string, payload: any)
 		local player = playersById[userId]
@@ -210,8 +265,37 @@ manager = RoomManager.new({
 }, transport, {
 	onPlayerRoomChanged = syncPlayerTextChannel,
 	filterPersistentText = filterPersistentText,
+	filterPrivateMessage = filterPrivateMessage,
 	roomConfigBackend = roomConfigBackend,
+	profileBackend = profileBackend,
+	jobId = serverJobId,
 })
+
+local _teleportManager = TeleportManager.new(serverJobId, {
+	saveAndReleasePlayer = function(userId: number, nowSec: number): boolean
+		manager:saveAllProfiles(nowSec)
+		return manager:getProfileStore():releaseLock(userId)
+	end,
+})
+
+-- Publish initial public spaces into RoomDirectory
+for _, summary in manager:getRoomSummaries() do
+	roomDirectory:claimRoomHost(summary.roomId, os.clock())
+	roomDirectory:publishRoom({
+		roomId = summary.roomId,
+		name = summary.name,
+		ownerUserId = summary.ownerUserId,
+		ownerName = summary.ownerName,
+		roomType = summary.roomType,
+		modelId = summary.modelId,
+		accessMode = summary.accessMode or "open",
+		occupantCount = summary.occupantCount,
+		maxUsers = summary.maxUsers,
+		hostJobId = serverJobId,
+		accessCode = nil,
+		updatedAt = os.clock(),
+	}, os.clock())
+end
 
 chatService = ChatService.new({ ChatLogic = ChatLogic }, {
 	getPlayerRoomId = function(userId: number): string?
@@ -232,8 +316,8 @@ remoteEvents[names.RequestWalk].OnServerEvent:Connect(function(player: Player, x
 	manager:handleWalkRequest(player.UserId, x, y, os.clock())
 end)
 
-remoteEvents[names.RequestSwitchRoom].OnServerEvent:Connect(function(player: Player, roomId: any)
-	manager:handleSwitchRoomRequest(player.UserId, roomId, os.clock())
+remoteEvents[names.RequestSwitchRoom].OnServerEvent:Connect(function(player: Player, roomId: any, passwordAttempt: any)
+	manager:handleSwitchRoomRequest(player.UserId, roomId, os.clock(), passwordAttempt)
 end)
 
 remoteEvents[names.RequestRoomSnapshot].OnServerEvent:Connect(function(player: Player)
@@ -307,6 +391,81 @@ remoteEvents[names.RequestSetRoomStyle].OnServerEvent:Connect(function(player: P
 	manager:handleSetRoomStyleRequest(player.UserId, wallId, floorId, os.clock())
 end)
 
+-- Milestone 4: Economy, Safe Trading, Console/Friends & Room Permissions remotes
+remoteEvents[names.RequestClaimDailyCredits].OnServerEvent:Connect(function(player: Player)
+	manager:handleClaimDailyCredits(player.UserId, os.clock())
+end)
+
+remoteEvents[names.RequestRedeemVoucher].OnServerEvent:Connect(function(player: Player, rawCode: any)
+	manager:handleRedeemVoucher(player.UserId, rawCode, os.clock())
+end)
+
+remoteEvents[names.RequestTradeStart].OnServerEvent:Connect(function(player: Player, targetUserId: any)
+	manager:handleTradeStart(player.UserId, targetUserId, os.clock())
+end)
+
+remoteEvents[names.RequestTradeAddItem].OnServerEvent:Connect(function(player: Player, itemId: any)
+	manager:handleTradeAddItem(player.UserId, itemId, os.clock())
+end)
+
+remoteEvents[names.RequestTradeRemoveItem].OnServerEvent:Connect(function(player: Player, itemId: any)
+	manager:handleTradeRemoveItem(player.UserId, itemId, os.clock())
+end)
+
+remoteEvents[names.RequestTradeAccept].OnServerEvent:Connect(function(player: Player)
+	manager:handleTradeAccept(player.UserId, os.clock())
+end)
+
+remoteEvents[names.RequestTradeConfirm].OnServerEvent:Connect(function(player: Player)
+	manager:handleTradeConfirm(player.UserId, os.clock())
+end)
+
+remoteEvents[names.RequestTradeCancel].OnServerEvent:Connect(function(player: Player)
+	manager:handleTradeCancel(player.UserId)
+end)
+
+remoteEvents[names.RequestFriendAdd].OnServerEvent:Connect(function(player: Player, targetUserId: any)
+	manager:handleFriendAdd(player.UserId, targetUserId, os.clock())
+end)
+
+remoteEvents[names.RequestFriendRespond].OnServerEvent:Connect(function(player: Player, requesterUserId: any, accept: any)
+	manager:handleFriendRespond(player.UserId, requesterUserId, accept, os.clock())
+end)
+
+remoteEvents[names.RequestFriendRemove].OnServerEvent:Connect(function(player: Player, friendUserId: any)
+	manager:handleFriendRemove(player.UserId, friendUserId, os.clock())
+end)
+
+remoteEvents[names.RequestFriendFollow].OnServerEvent:Connect(function(player: Player, friendUserId: any)
+	manager:handleFriendFollow(player.UserId, friendUserId, os.clock())
+end)
+
+remoteEvents[names.RequestConsolePM].OnServerEvent:Connect(function(player: Player, targetUserId: any, rawText: any)
+	manager:handleConsolePM(player.UserId, targetUserId, rawText, os.clock())
+end)
+
+remoteEvents[names.RequestRoomAccessUpdate].OnServerEvent:Connect(
+	function(player: Player, accessMode: any, rawPassword: any)
+		manager:handleRoomAccessUpdate(player.UserId, accessMode, rawPassword, os.clock())
+	end
+)
+
+remoteEvents[names.RequestRoomRightsUpdate].OnServerEvent:Connect(
+	function(player: Player, targetUserId: any, grant: any)
+		manager:handleRoomRightsUpdate(player.UserId, targetUserId, grant, os.clock())
+	end
+)
+
+remoteEvents[names.RequestRoomKick].OnServerEvent:Connect(function(player: Player, targetUserId: any, ban: any)
+	manager:handleRoomKick(player.UserId, targetUserId, ban, os.clock())
+end)
+
+remoteEvents[names.RequestDoorbellResponse].OnServerEvent:Connect(
+	function(player: Player, visitorUserId: any, approve: any)
+		manager:handleDoorbellResponse(player.UserId, visitorUserId, approve, os.clock())
+	end
+)
+
 local function registerPlayer(player: Player)
 	playersById[player.UserId] = player
 	manager:onPlayerAdded(player.UserId, player.Name)
@@ -323,6 +482,11 @@ end)
 for _, player in Players:GetPlayers() do
 	registerPlayer(player)
 end
+
+game:BindToClose(function()
+	manager:shutdownAll(os.clock())
+	messagingBus:destroy()
+end)
 
 RunService.Heartbeat:Connect(function()
 	manager:tick(os.clock())

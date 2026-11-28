@@ -354,6 +354,10 @@ const castEntry = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh
 const castRoomPriv = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_room_private.cst'))));
 const castRoom = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_room.cst'))));
 const castIface = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_interface.cst'))));
+const castMessenger = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_messenger.cst'))));
+const castPurse = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_purse.cst'))));
+const castNav = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_navigator.cst'))));
+const castClub = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_club.cst'))));
 const castDrken = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_furni_drken.cst'))));
 const castArmas = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_furni_armas.cst'))));
 const castP1 = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_people_1.cst'))));
@@ -548,9 +552,9 @@ console.log('Building Atlas 2: room_arch (real floor tiles, walls, doorway, hili
 // =============================================================================
 // ATLAS 3: REAL HABBO UI CHROME, TOOLBAR ICONS, BADGES & CHAT BALLOONS
 // =============================================================================
-console.log('Building Atlas 3: ui_chrome (hh_interface.cst + hh_room.cst)...');
+console.log('Building Atlas 3: ui_chrome (hh_interface + hh_room + hh_messenger + hh_purse + hh_navigator + hh_club)...');
 {
-  const atlas = new ShelfAtlas(512, 256, 2);
+  const atlas = new ShelfAtlas(512, 768, 2);
   const uiList = [
     [castIface, 'win_tl', 'window.top.left', 'flood'],
     [castIface, 'win_tm', 'window.top.middle', 'none'],
@@ -570,14 +574,48 @@ console.log('Building Atlas 3: ui_chrome (hh_interface.cst + hh_room.cst)...');
     [castIface, 'icon_hand', 'hand_icon', 'flood'],
     [castIface, 'icon_catalog', 'brochure_icon', 'flood'],
     [castIface, 'icon_console', 'mes_lite_icon', 'flood'],
+    [castIface, 'icon_console_dark', 'mes_dark_icon', 'flood'],
     [castIface, 'icon_purse', 'credits_icon', 'flood'],
     [castIface, 'icon_hc', 'club_icon', 'flood'],
     [castIface, 'icon_help', 'help_icon', 'flood'],
     [castIface, 'badge_ADM', 'badge ADM', 'flood'],
     [castIface, 'badge_HBA', 'badge HBA', 'flood'],
     [castIface, 'badge_NWB', 'badge NWB', 'flood'],
+    [castClub, 'badge_HC1', 'badge HC1', 'flood'],
+    [castClub, 'badge_HC2', 'badge HC2', 'flood'],
     [castIface, 'logo_hc', 'habboclub_logo', 'flood'],
     [castIface, 'info_plate', 'info_plate', 'flood'],
+    [castIface, 'info_name_bg', 'info_name_bg', 'none'],
+    [castIface, 'info_stand_txt_bg', 'info_stand_txt_bg', 'none'],
+    [castIface, 'act_move', 'move_button_icon', 'flood'],
+    [castIface, 'act_rotate', 'rotate_button_icon', 'flood'],
+    [castIface, 'act_wave', 'pick/wave_button_icon', 'flood'],
+    [castIface, 'act_dance', 'dance_button_icon', 'flood'],
+    [castIface, 'act_delete', 'delete_button_icon', 'flood'],
+    [castIface, 'checkbox_on', 'button.checkbox.on', 'flood'],
+    [castIface, 'checkbox_off', 'button.checkbox.off', 'flood'],
+    [castIface, 'lock_doorbell', 'lock1', 'flood'],
+    [castIface, 'lock_password', 'lock2', 'flood'],
+    [castIface, 'alert_note', 'alert_note', 'flood'],
+    [castIface, 'mod_tool_icon', 'mod_tool_icon', 'flood'],
+    [castIface, 'thumb_welcome_lounge', 'thumb.welcome_lounge', 'none'],
+    // Real hh_messenger.cst Habbo Console bitmaps
+    [castMessenger, 'console_screen_l', 'screen_left', 'flood'],
+    [castMessenger, 'console_screen_m', 'screen_mid', 'none'],
+    [castMessenger, 'console_screen_r', 'screen_right', 'flood'],
+    [castMessenger, 'console_buddy_head', 'mes_smallbuddy_head', 'flood'],
+    [castMessenger, 'console_search', 'messenger_magnifier', 'flood'],
+    [castMessenger, 'console_check_on', 'messenger_check_1', 'flood'],
+    [castMessenger, 'console_check_off', 'messenger_check_0', 'flood'],
+    // Real hh_purse.cst Habbo Purse & Credits bitmaps
+    [castPurse, 'purse_top', 'purse_top', 'flood'],
+    [castPurse, 'purse_coin', 'purse_coin', 'flood'],
+    [castPurse, 'purse_coins', 'purse_coins', 'flood'],
+    [castPurse, 'purse_close', 'purse_close', 'none'],
+    // Real hh_navigator.cst Room Access Doors & Navigator icons
+    [castNav, 'door_open', 'door_open', 'flood'],
+    [castNav, 'door_closed', 'door_closed', 'flood'],
+    [castNav, 'door_password', 'door_password', 'flood'],
     [castRoom, 'balloon_left', 'balloon.left', 'flood'],
     [castRoom, 'balloon_middle', 'balloon.middle', 'none'],
     [castRoom, 'balloon_pulse', 'balloon.pulse', 'flood'],

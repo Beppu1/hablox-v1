@@ -22,7 +22,8 @@ export type CatalogCallbacks = {
 }
 
 export type CatalogWindowInstance = {
-	window: WindowManager.ManagedWindow,
+	window: WindowManager.WindowHandle,
+	setCredits: (self: CatalogWindowInstance, credits: number) -> (),
 	toggle: (self: CatalogWindowInstance) -> (),
 	show: (self: CatalogWindowInstance) -> (),
 	hide: (self: CatalogWindowInstance) -> (),
@@ -30,7 +31,7 @@ export type CatalogWindowInstance = {
 }
 
 type CatalogState = {
-	window: WindowManager.ManagedWindow,
+	window: WindowManager.WindowHandle,
 	_callbacks: CatalogCallbacks,
 	_activeTab: string,
 	_tabButtons: { [string]: TextButton },
@@ -271,7 +272,7 @@ local function renderTab(self: CatalogState)
 		local buyBtn = ClassicTheme.createButton(
 			row,
 			"BuyBtn",
-			"+ To Hand",
+			string.format("Buy (%dc)", def.priceCredits or 0),
 			UDim2.fromOffset(78, 28),
 			UDim2.new(1, -86, 0, 12),
 			ClassicTheme.Colors.GoldAccent
@@ -342,6 +343,10 @@ function CatalogWindow.new(
 	return (self :: any) :: CatalogWindowInstance
 end
 
+function CatalogWindow.setCredits(self: CatalogState, credits: number)
+	self.window:setTitle(string.format("Habbo Catalogue — %d Credits", credits))
+end
+
 function CatalogWindow.toggle(self: CatalogState)
 	self.window:toggle()
 end
@@ -355,7 +360,7 @@ function CatalogWindow.hide(self: CatalogState)
 end
 
 function CatalogWindow.destroy(self: CatalogState)
-	self.window:destroy()
+	self.window.root:Destroy()
 end
 
 return CatalogWindow

@@ -198,21 +198,14 @@ local function refreshCurrentRoomInfo()
 end
 
 topHeader = TopHeaderBar.new(viewport, {
-	onClickLogo = function()
+	onHotelView = function()
 		if currentRoomId ~= nil then
 			net:sendLeaveRoom()
 		else
-			navigator:show()
+			net:sendSwitchRoom("pub_welcome_lounge")
 		end
 	end,
-	onClickHotelView = function()
-		if currentRoomId ~= nil then
-			net:sendLeaveRoom()
-		else
-			enterHotelView(cachedRooms)
-		end
-	end,
-	onToggleAudio = function(): boolean
+	onToggleSound = function(): boolean
 		local muted = sfx:toggleMute()
 		toolbar:showNotice(if muted then "Sound effects muted." else "Classic 2005 SFX enabled!")
 		return muted

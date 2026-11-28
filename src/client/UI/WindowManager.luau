@@ -213,11 +213,11 @@ local function buildHandle(self: ManagerState, managed: InternalWindow): WindowH
 			local cx, cy = self._layout:moveWindow(
 				id,
 				root.Position.X.Offset,
-				root.Position.Y.Offset,
+				math.max(28, root.Position.Y.Offset),
 				math.max(vp.X, width + 32),
 				math.max(vp.Y, height + 80)
 			)
-			root.Position = UDim2.fromOffset(cx, cy)
+			root.Position = UDim2.fromOffset(cx, math.max(28, cy))
 			root.Visible = true
 			self._layout:setVisible(id, true)
 			refreshZOrder(self)
@@ -363,10 +363,9 @@ function WindowManager.createWindow(
 	gridM.Size = UDim2.new(1, -36, 0, 17)
 	gridM.Position = UDim2.fromOffset(18, 3)
 	gridM.BackgroundTransparency = 1
-	gridM.ScaleType = Enum.ScaleType.Tile
-	gridM.TileSize = UDim2.fromOffset(2, 17)
 	gridM:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gridM, "ui_chrome", "grid_tm")
+	gridM.ScaleType = Enum.ScaleType.Stretch
 	gridM.Parent = titleBar
 
 	local gridR = Instance.new("ImageLabel")

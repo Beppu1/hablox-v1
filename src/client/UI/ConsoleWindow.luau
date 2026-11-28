@@ -478,10 +478,9 @@ function ConsoleWindow.new(
 	gM.Size = UDim2.new(1, -38, 0, 17)
 	gM.Position = UDim2.fromOffset(19, 2)
 	gM.BackgroundTransparency = 1
-	gM.ScaleType = Enum.ScaleType.Tile
-	gM.TileSize = UDim2.fromOffset(2, 17)
 	gM:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gM, "ui_chrome", "con_grid_tm")
+	gM.ScaleType = Enum.ScaleType.Stretch
 	gM.Parent = titleBar
 
 	local gR = Instance.new("ImageLabel")

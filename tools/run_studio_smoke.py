@@ -87,8 +87,8 @@ Enum = setmetatable({}, {
 	end,
 })
 
--- Vector2, Vector3, UDim, UDim2, Color3, Content
-local Vector2MT = {}
+-- Vector2, Vector3, UDim, UDim2, Color3, Content (with Roblox typeof() tags!)
+local Vector2MT = { _rbxType = "Vector2" }
 Vector2MT.__index = Vector2MT
 function Vector2MT.__sub(a, b) return Vector2.new(a.X - b.X, a.Y - b.Y) end
 function Vector2MT.__add(a, b) return Vector2.new(a.X + b.X, a.Y + b.Y) end
@@ -99,20 +99,23 @@ end
 Vector2.zero = Vector2.new(0, 0)
 Vector2.one = Vector2.new(1, 1)
 
+local Vector3MT = { _rbxType = "Vector3" }
 Vector3 = {}
-function Vector3.new(x, y, z) return { X = x or 0, Y = y or 0, Z = z or 0 } end
+function Vector3.new(x, y, z) return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, Vector3MT) end
 
+local UDimMT = { _rbxType = "UDim" }
 UDim = {}
-function UDim.new(s, o) return { Scale = s or 0, Offset = o or 0 } end
+function UDim.new(s, o) return setmetatable({ Scale = s or 0, Offset = o or 0 }, UDimMT) end
 
+local UDim2MT = { _rbxType = "UDim2" }
 UDim2 = {}
 function UDim2.new(xs, xo, ys, yo)
-	return { X = { Scale = xs or 0, Offset = xo or 0 }, Y = { Scale = ys or 0, Offset = yo or 0 } }
+	return setmetatable({ X = { Scale = xs or 0, Offset = xo or 0 }, Y = { Scale = ys or 0, Offset = yo or 0 } }, UDim2MT)
 end
 function UDim2.fromOffset(xo, yo) return UDim2.new(0, xo or 0, 0, yo or 0) end
 function UDim2.fromScale(xs, ys) return UDim2.new(xs or 0, 0, ys or 0, 0) end
 
-local Color3MT = {}
+local Color3MT = { _rbxType = "Color3" }
 Color3MT.__index = Color3MT
 function Color3MT:Lerp(other, alpha)
 	local a = alpha or 0
@@ -125,6 +128,17 @@ end
 Color3 = {}
 function Color3.new(r, g, b) return setmetatable({ R = r or 0, G = g or 0, B = b or 0 }, Color3MT) end
 function Color3.fromRGB(r, g, b) return Color3.new((r or 0) / 255, (g or 0) / 255, (b or 0) / 255) end
+
+local _origTypeof = typeof
+function typeof(v)
+	if type(v) == "table" then
+		local mt = getmetatable(v)
+		if mt ~= nil and mt._rbxType ~= nil then
+			return mt._rbxType
+		end
+	end
+	return _origTypeof(v)
+end
 
 Content = {}
 function Content.fromObject(obj)
@@ -191,7 +205,58 @@ function InstanceMT:__index(key)
 	return nil
 end
 
+local STRICT_PROP_TYPES = {
+	BackgroundColor3 = "Color3",
+	BorderColor3 = "Color3",
+	ImageColor3 = "Color3",
+	TextColor3 = "Color3",
+	TextStrokeColor3 = "Color3",
+	PlaceholderColor3 = "Color3",
+	ScrollBarImageColor3 = "Color3",
+	Size = "UDim2",
+	Position = "UDim2",
+	CanvasSize = "UDim2",
+	TileSize = "UDim2",
+	AnchorPoint = "Vector2",
+	ImageRectOffset = "Vector2",
+	ImageRectSize = "Vector2",
+	ZIndex = "number",
+	TextSize = "number",
+	BorderSizePixel = "number",
+	BackgroundTransparency = "number",
+	ImageTransparency = "number",
+	TextTransparency = "number",
+	TextStrokeTransparency = "number",
+	ScrollBarThickness = "number",
+	LayoutOrder = "number",
+	Visible = "boolean",
+	Active = "boolean",
+	ClipsDescendants = "boolean",
+	TextWrapped = "boolean",
+	AutoButtonColor = "boolean",
+	IgnoreGuiInset = "boolean",
+	ResetOnSpawn = "boolean",
+	Name = "string",
+	Text = "string",
+	PlaceholderText = "string",
+	Image = "string",
+}
+
 function InstanceMT:__newindex(key, value)
+	local expected = STRICT_PROP_TYPES[key]
+	if expected ~= nil then
+		local got = typeof(value)
+		if got ~= expected then
+			error(string.format(
+				"ROBLOX PROPERTY TYPE ERROR on %s.%s: %s expected, got %s (%s)",
+				tostring(rawget(self, "_props").Name),
+				tostring(key),
+				expected,
+				got,
+				tostring(value)
+			))
+		end
+	end
 	local props = rawget(self, "_props")
 	if key == "Parent" then
 		local oldParent = props.Parent
@@ -682,7 +747,16 @@ assert(#bubbles:GetChildren() >= 2, "M5 Frank NPC bot did not reply with a chat 
 print("OK: Milestone 5 live checks (Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, Frank NPC bot reply) verified!")
 
 -- 1:1 Habborator Classic UI Overhaul live checks!
-assert(vp:FindFirstChild("HabboTopHeader") ~= nil, "1:1 HabboTopHeader (#474747 Habbo UK header) missing!")
+local topHdr = vp:FindFirstChild("HabboTopHeader")
+assert(topHdr ~= nil, "1:1 HabboTopHeader (#474747 Habbo UK header) missing!")
+local hdrSoundBtn = topHdr:FindFirstChild("HeaderSoundBtn", true)
+local hdrHotelBtn = topHdr:FindFirstChild("HeaderHotelLink", true)
+assert(hdrSoundBtn ~= nil and hdrHotelBtn ~= nil, "1:1 HabboTopHeader buttons missing!")
+hdrSoundBtn.MouseButton1Click:_fire()
+assert(hdrSoundBtn.Text == "SFX: OFF", "TopHeaderBar SFX mute toggle did not update to SFX: OFF!")
+hdrSoundBtn.MouseButton1Click:_fire()
+assert(hdrSoundBtn.Text == "SFX: ON", "TopHeaderBar SFX unmute toggle did not update to SFX: ON!")
+hdrHotelBtn.MouseButton1Click:_fire()
 assert(hv:FindFirstChild("HotelBlackBar") ~= nil, "1:1 HotelView 56px black dock missing!")
 assert(catWin:FindFirstChild("FrontpageArea", true) ~= nil and catWin:FindFirstChild("FunkyStarburst", true) ~= nil,
 	"1:1 Catalogue Frontpage + FunkyStarburst missing!")

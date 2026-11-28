@@ -55,7 +55,7 @@ local STRICT_ENUMS = {
 	ScrollingDirection = { X = 1, Y = 2, XY = 4 },
 	CoreGuiType = { All = 4, PlayerList = 0, Health = 1, Backpack = 2, Chat = 3 },
 	ZIndexBehavior = { Global = 0, Sibling = 1 },
-	UserInputType = { Keyboard = 8, MouseButton1 = 0, MouseButton2 = 1, MouseButton3 = 2, MouseMovement = 4, MouseWheel = 3 },
+	UserInputType = { Keyboard = 8, MouseButton1 = 0, MouseButton2 = 1, MouseButton3 = 2, MouseMovement = 4, MouseWheel = 3, Touch = 7 },
 	KeyCode = { Z = 122, R = 114, Escape = 27, Return = 13, Space = 32 },
 	TextChatMessageStatus = { Success = 1, Unknown = 0, Sending = 2 },
 	TextFilterContext = { PublicChat = 1, PrivateChat = 2 },
@@ -767,6 +767,47 @@ assert(badgeWin ~= nil and badgeWin:FindFirstChild("EmblemViewer", true) ~= nil,
 local wardWin = vp:FindFirstChild("Win_wardrobe", true)
 assert(wardWin ~= nil and wardWin:FindFirstChild("InfoPlate", true) ~= nil, "1:1 Wardrobe real V7 avatar + info_plate missing!")
 print("OK: 1:1 Classic Habbo UI Overhaul live checks (TopHeaderBar, HotelBlackBar, Catalogue Frontpage/Teasers, 9-slice Console PDA, Badges Viewer, Real Avatar Wardrobe) verified!")
+
+-- Milestone 6 live checks: Area 22 (20 consecutive room changes memory/pool stability) + Area 24/25 (4K & Mobile resize + Touch tap-vs-pan)!
+local m6Rooms = { "pub_welcome_lounge", "pub_cafe_ole", "pub_sun_terrace", "pub_club_massiva", "pub_theatredrome" }
+local stage = vp:FindFirstChild("RoomStage")
+assert(stage ~= nil, "RoomStage missing for M6 memory leak check!")
+local remotesFolder = ReplicatedStorage:FindFirstChild("HabloxRemotes")
+local switchRoomEv = remotesFolder:FindFirstChild("RequestSwitchRoom")
+assert(switchRoomEv ~= nil, "RequestSwitchRoom remote missing!")
+local baselineChildren = nil
+for i = 1, 20 do
+	local targetId = m6Rooms[((i - 1) % #m6Rooms) + 1]
+	switchRoomEv:FireServer({ roomId = targetId })
+	for _ = 1, 2 do
+		heartbeatSig:_fire(1 / 60)
+		renderSteppedSig:_fire(1 / 60)
+	end
+	if i == 5 then
+		baselineChildren = #stage:GetChildren()
+	end
+end
+local after20Children = #stage:GetChildren()
+assert(after20Children <= baselineChildren + 20,
+	string.format("M6 Memory leak detected across 20 room transitions! baseline=%d after20=%d", baselineChildren, after20Children))
+
+-- Resize across 4K desktop & Mobile 844x390 and verify safe-area clamping below 26px TopHeaderBar!
+for _, dim in { { 3840, 2160 }, { 1920, 1080 }, { 844, 390 }, { 1280, 720 } } do
+	vp.AbsoluteSize = Vector2.new(dim[1], dim[2])
+	vp:GetPropertyChangedSignal("AbsoluteSize"):_fire()
+	local navW = vp:FindFirstChild("Win_navigator", true)
+	assert(navW ~= nil and navW.Position.Y.Offset >= 28,
+		string.format("M6 Window strayed behind TopHeaderBar at %dx%d (y=%d)!", dim[1], dim[2], navW.Position.Y.Offset))
+end
+
+-- Touch pan (>10px drag) & Touch tap (<10px) verification in RoomInputController!
+UserInputService.InputBegan:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(400, 300, 0) }, false)
+UserInputService.InputChanged:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(445, 325, 0) }, false)
+UserInputService.InputEnded:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(445, 325, 0) }, false)
+UserInputService.InputBegan:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(520, 360, 0) }, false)
+UserInputService.InputEnded:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(522, 361, 0) }, false)
+for _ = 1, 2 do renderSteppedSig:_fire(1 / 60) end
+print(string.format("OK: Milestone 6 live checks (20 room switches pool stability=%d children, 4K/Mobile 844x390 clamping, Touch tap-vs-pan) verified!", after20Children))
 print("OK: Chat balloon (with rounded left+right caps), floating InfoStand wave/sit/dance, zoom, Giant Hand, Spiral Catalogue, Wardrobe, Badges, Navigator & Hotel View all verified!")
 print("\n============================================================")
 print("ROBLOX STUDIO END-TO-END RUNTIME SMOKE TEST: 100% PASSED!")

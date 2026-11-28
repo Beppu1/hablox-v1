@@ -107,7 +107,11 @@ function RoomConfigStore.saveRoom(self: StoreState, config: SavedRoomConfig): bo
 	copy.schemaVersion = SCHEMA_VERSION
 	self._cache[config.roomId] = copy
 	if self._backend ~= nil then
-		return self._backend.save("room_cfg_" .. config.roomId, copy)
+		local ok, saved = pcall(self._backend.save, "room_cfg_" .. config.roomId, copy)
+		if not ok then
+			return false
+		end
+		return saved == true
 	end
 	return true
 end
@@ -118,8 +122,8 @@ function RoomConfigStore.loadRoom(self: StoreState, roomId: string): SavedRoomCo
 		return cloneConfig(cached)
 	end
 	if self._backend ~= nil then
-		local loaded = self._backend.load("room_cfg_" .. roomId)
-		if loaded ~= nil and type(loaded) == "table" and type(loaded.furni) == "table" then
+		local ok, loaded = pcall(self._backend.load, "room_cfg_" .. roomId)
+		if ok and loaded ~= nil and type(loaded) == "table" and type(loaded.furni) == "table" then
 			self._cache[roomId] = cloneConfig(loaded)
 			return cloneConfig(loaded)
 		end

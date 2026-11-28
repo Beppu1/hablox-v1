@@ -788,6 +788,7 @@ net = ClientNet.new({
 
 viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 	renderer:onViewportResized()
+	windowManager:clampAllToViewport()
 end)
 
 RunService.RenderStepped:Connect(function(dt: number)

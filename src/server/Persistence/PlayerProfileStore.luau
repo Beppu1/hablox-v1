@@ -140,8 +140,8 @@ function PlayerProfileStore.loadAndLock(
 		return false, nil, false, "SESSION_LOCKED:" .. tostring(conflict)
 	end
 
-	local ok, raw = self._backend.getAsync(profileKey(userId))
-	if not ok then
+	local callOk, ok, raw = pcall(self._backend.getAsync, profileKey(userId))
+	if not callOk or not ok then
 		self._locker:release(lockKey(userId), self._jobId)
 		return false, nil, false, "DATASTORE_READ_FAILED"
 	end
@@ -170,7 +170,8 @@ function PlayerProfileStore.saveProfile(
 		return false
 	end
 	self._locker:renew(lockKey(profile.userId), self._jobId, nowSec)
-	return self._backend.setAsync(profileKey(profile.userId), deepCloneProfile(profile))
+	local callOk, saved = pcall(self._backend.setAsync, profileKey(profile.userId), deepCloneProfile(profile))
+	return callOk and saved == true
 end
 
 function PlayerProfileStore.renewLock(self: StoreState, userId: number, nowSec: number): boolean

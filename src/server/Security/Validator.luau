@@ -1,9 +1,9 @@
 --!strict
 --[[
 	Validator.luau
-	Zero-trust server-side input validation for all remote payloads (Milestones 1, 2 & 3).
+	Zero-trust server-side input validation for all remote payloads (Milestones 1–4).
 	Rejects NaN, +-inf, wrong types, out-of-range coordinates, control characters, malformed figures,
-	and invalid furniture/style payloads.
+	invalid furniture/style payloads, spoofed user IDs, invalid voucher/password/access payloads.
 ]]
 
 local Validator = {}
@@ -194,6 +194,74 @@ function Validator.validateStyleId(styleId: any): (boolean, string?)
 		return false, nil
 	end
 	return true, s
+end
+
+-- =========================================================================
+-- Milestone 4: Persistence, Economy, Trading, Friends & Room Permissions
+-- =========================================================================
+
+function Validator.validateUserId(userId: any): (boolean, number?)
+	if not Validator.isFiniteNumber(userId) then
+		return false, nil
+	end
+	local n = userId :: number
+	if math.floor(n) ~= n or n == 0 or math.abs(n) > 1e15 then
+		return false, nil
+	end
+	return true, n
+end
+
+function Validator.validateVoucherCode(rawCode: any): (boolean, string?)
+	if not Validator.isBoundedString(rawCode, 3, 24) then
+		return false, nil
+	end
+	local clean = string.upper(Validator.sanitizePlainText(rawCode :: string, 24))
+	if string.match(clean, "^[%u%d_%-]+$") == nil then
+		return false, nil
+	end
+	return true, clean
+end
+
+function Validator.validatePrivateMessage(rawText: any): (boolean, string?)
+	if not Validator.isBoundedString(rawText, 1, 240) then
+		return false, nil
+	end
+	local clean = Validator.sanitizePlainText(rawText :: string, 200)
+	if #clean == 0 then
+		return false, nil
+	end
+	return true, clean
+end
+
+function Validator.validateRoomAccess(
+	accessMode: any,
+	rawPassword: any
+): (boolean, ("open" | "doorbell" | "password")?, string?)
+	if accessMode ~= "open" and accessMode ~= "doorbell" and accessMode ~= "password" then
+		return false, nil, nil
+	end
+	local mode = accessMode :: ("open" | "doorbell" | "password")
+	if mode == "password" then
+		if not Validator.isBoundedString(rawPassword, 1, 32) then
+			return false, nil, nil
+		end
+		local cleanPass = Validator.sanitizePlainText(rawPassword :: string, 32)
+		if #cleanPass < 1 then
+			return false, nil, nil
+		end
+		return true, mode, cleanPass
+	end
+	return true, mode, nil
+end
+
+function Validator.validateRoomPasswordAttempt(rawPassword: any): string?
+	if rawPassword == nil then
+		return nil
+	end
+	if type(rawPassword) ~= "string" or #(rawPassword :: string) > 32 then
+		return nil
+	end
+	return Validator.sanitizePlainText(rawPassword :: string, 32)
 end
 
 return table.freeze(Validator)

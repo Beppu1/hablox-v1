@@ -27,13 +27,19 @@ export type ClientNetHandlers = {
 	onFurniUpdated: ((packet: any) -> ())?,
 	onFurniRemoved: ((packet: any) -> ())?,
 	onRoomStyleUpdated: ((packet: any) -> ())?,
+	onPurseUpdated: ((packet: any) -> ())?,
+	onTradeStateUpdated: ((packet: any) -> ())?,
+	onConsoleSnapshot: ((packet: any) -> ())?,
+	onConsolePMReceived: ((packet: any) -> ())?,
+	onDoorbellRinging: ((packet: any) -> ())?,
+	onRoomPermissionsUpdated: ((packet: any) -> ())?,
 	onSystemError: ((packet: any) -> ())?,
 	onChatMessage: ((senderUserId: number, senderName: string, text: string, mode: "CHAT" | "SHOUT" | "WHISPER") -> ())?,
 }
 
 export type ClientNetInstance = {
 	sendWalk: (self: ClientNetInstance, x: number, y: number) -> (),
-	sendSwitchRoom: (self: ClientNetInstance, roomId: string) -> (),
+	sendSwitchRoom: (self: ClientNetInstance, roomId: string, passwordAttempt: string?) -> (),
 	sendLeaveRoom: (self: ClientNetInstance) -> (),
 	requestRoomSnapshot: (self: ClientNetInstance) -> (),
 	requestNavigatorList: (self: ClientNetInstance) -> (),
@@ -50,6 +56,24 @@ export type ClientNetInstance = {
 	sendPickupFurni: (self: ClientNetInstance, itemId: string) -> (),
 	sendToggleFurni: (self: ClientNetInstance, itemId: string) -> (),
 	sendSetRoomStyle: (self: ClientNetInstance, wallId: string?, floorId: string?) -> (),
+	-- Milestone 4 senders
+	sendClaimDailyCredits: (self: ClientNetInstance) -> (),
+	sendRedeemVoucher: (self: ClientNetInstance, code: string) -> (),
+	sendTradeStart: (self: ClientNetInstance, targetUserId: number) -> (),
+	sendTradeAddItem: (self: ClientNetInstance, itemId: string) -> (),
+	sendTradeRemoveItem: (self: ClientNetInstance, itemId: string) -> (),
+	sendTradeAccept: (self: ClientNetInstance) -> (),
+	sendTradeConfirm: (self: ClientNetInstance) -> (),
+	sendTradeCancel: (self: ClientNetInstance) -> (),
+	sendFriendAdd: (self: ClientNetInstance, targetUserId: number) -> (),
+	sendFriendRespond: (self: ClientNetInstance, requesterUserId: number, accept: boolean) -> (),
+	sendFriendRemove: (self: ClientNetInstance, friendUserId: number) -> (),
+	sendFriendFollow: (self: ClientNetInstance, friendUserId: number) -> (),
+	sendConsolePM: (self: ClientNetInstance, targetUserId: number, text: string) -> (),
+	sendRoomAccessUpdate: (self: ClientNetInstance, accessMode: string, password: string?) -> (),
+	sendRoomRightsUpdate: (self: ClientNetInstance, targetUserId: number, grant: boolean) -> (),
+	sendRoomKick: (self: ClientNetInstance, targetUserId: number, ban: boolean) -> (),
+	sendDoorbellResponse: (self: ClientNetInstance, visitorUserId: number, approve: boolean) -> (),
 	sendRoomChat: (
 		self: ClientNetInstance,
 		roomId: string,
@@ -97,6 +121,12 @@ function ClientNet.new(handlers: ClientNetHandlers): ClientNetInstance
 	bind(names.FurniUpdated, handlers.onFurniUpdated)
 	bind(names.FurniRemoved, handlers.onFurniRemoved)
 	bind(names.RoomStyleUpdated, handlers.onRoomStyleUpdated)
+	bind(names.PurseUpdated, handlers.onPurseUpdated)
+	bind(names.TradeStateUpdated, handlers.onTradeStateUpdated)
+	bind(names.ConsoleSnapshot, handlers.onConsoleSnapshot)
+	bind(names.ConsolePMReceived, handlers.onConsolePMReceived)
+	bind(names.DoorbellRinging, handlers.onDoorbellRinging)
+	bind(names.RoomPermissionsUpdated, handlers.onRoomPermissionsUpdated)
 	bind(names.SystemError, handlers.onSystemError)
 
 	if handlers.onChatMessage ~= nil then
@@ -129,8 +159,8 @@ function ClientNet.sendWalk(self: ClientNetState, x: number, y: number)
 	self._remotes[PacketSchemas.RemoteNames.RequestWalk]:FireServer(x, y)
 end
 
-function ClientNet.sendSwitchRoom(self: ClientNetState, roomId: string)
-	self._remotes[PacketSchemas.RemoteNames.RequestSwitchRoom]:FireServer(roomId)
+function ClientNet.sendSwitchRoom(self: ClientNetState, roomId: string, passwordAttempt: string?)
+	self._remotes[PacketSchemas.RemoteNames.RequestSwitchRoom]:FireServer(roomId, passwordAttempt)
 end
 
 function ClientNet.sendLeaveRoom(self: ClientNetState)
@@ -202,6 +232,75 @@ end
 
 function ClientNet.sendSetRoomStyle(self: ClientNetState, wallId: string?, floorId: string?)
 	self._remotes[PacketSchemas.RemoteNames.RequestSetRoomStyle]:FireServer(wallId, floorId)
+end
+
+-- Milestone 4 senders
+function ClientNet.sendClaimDailyCredits(self: ClientNetState)
+	self._remotes[PacketSchemas.RemoteNames.RequestClaimDailyCredits]:FireServer()
+end
+
+function ClientNet.sendRedeemVoucher(self: ClientNetState, code: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestRedeemVoucher]:FireServer(code)
+end
+
+function ClientNet.sendTradeStart(self: ClientNetState, targetUserId: number)
+	self._remotes[PacketSchemas.RemoteNames.RequestTradeStart]:FireServer(targetUserId)
+end
+
+function ClientNet.sendTradeAddItem(self: ClientNetState, itemId: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestTradeAddItem]:FireServer(itemId)
+end
+
+function ClientNet.sendTradeRemoveItem(self: ClientNetState, itemId: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestTradeRemoveItem]:FireServer(itemId)
+end
+
+function ClientNet.sendTradeAccept(self: ClientNetState)
+	self._remotes[PacketSchemas.RemoteNames.RequestTradeAccept]:FireServer()
+end
+
+function ClientNet.sendTradeConfirm(self: ClientNetState)
+	self._remotes[PacketSchemas.RemoteNames.RequestTradeConfirm]:FireServer()
+end
+
+function ClientNet.sendTradeCancel(self: ClientNetState)
+	self._remotes[PacketSchemas.RemoteNames.RequestTradeCancel]:FireServer()
+end
+
+function ClientNet.sendFriendAdd(self: ClientNetState, targetUserId: number)
+	self._remotes[PacketSchemas.RemoteNames.RequestFriendAdd]:FireServer(targetUserId)
+end
+
+function ClientNet.sendFriendRespond(self: ClientNetState, requesterUserId: number, accept: boolean)
+	self._remotes[PacketSchemas.RemoteNames.RequestFriendRespond]:FireServer(requesterUserId, accept)
+end
+
+function ClientNet.sendFriendRemove(self: ClientNetState, friendUserId: number)
+	self._remotes[PacketSchemas.RemoteNames.RequestFriendRemove]:FireServer(friendUserId)
+end
+
+function ClientNet.sendFriendFollow(self: ClientNetState, friendUserId: number)
+	self._remotes[PacketSchemas.RemoteNames.RequestFriendFollow]:FireServer(friendUserId)
+end
+
+function ClientNet.sendConsolePM(self: ClientNetState, targetUserId: number, text: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestConsolePM]:FireServer(targetUserId, text)
+end
+
+function ClientNet.sendRoomAccessUpdate(self: ClientNetState, accessMode: string, password: string?)
+	self._remotes[PacketSchemas.RemoteNames.RequestRoomAccessUpdate]:FireServer(accessMode, password)
+end
+
+function ClientNet.sendRoomRightsUpdate(self: ClientNetState, targetUserId: number, grant: boolean)
+	self._remotes[PacketSchemas.RemoteNames.RequestRoomRightsUpdate]:FireServer(targetUserId, grant)
+end
+
+function ClientNet.sendRoomKick(self: ClientNetState, targetUserId: number, ban: boolean)
+	self._remotes[PacketSchemas.RemoteNames.RequestRoomKick]:FireServer(targetUserId, ban)
+end
+
+function ClientNet.sendDoorbellResponse(self: ClientNetState, visitorUserId: number, approve: boolean)
+	self._remotes[PacketSchemas.RemoteNames.RequestDoorbellResponse]:FireServer(visitorUserId, approve)
 end
 
 function ClientNet.sendRoomChat(

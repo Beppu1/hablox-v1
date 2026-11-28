@@ -11,6 +11,11 @@ local Validator = require("../Security/Validator")
 local RateLimiter = require("../Security/RateLimiter")
 local RoomState = require("./RoomState")
 local RoomConfigStore = require("../Persistence/RoomConfigStore")
+local Migrations = require("../Persistence/Migrations")
+local PlayerProfileStore = require("../Persistence/PlayerProfileStore")
+local EconomyService = require("../Economy/EconomyService")
+local TradeService = require("../Economy/TradeService")
+local FriendService = require("../Social/FriendService")
 
 export type Transport = {
 	sendToUser: (userId: number, eventName: string, payload: any) -> (),
@@ -20,7 +25,10 @@ export type Transport = {
 export type ManagerHooks = {
 	onPlayerRoomChanged: ((userId: number, oldRoomId: string?, newRoomId: string?) -> ())?,
 	filterPersistentText: ((rawText: string, fromUserId: number) -> string)?,
+	filterPrivateMessage: ((rawText: string, fromUserId: number, toUserId: number) -> string)?,
 	roomConfigBackend: RoomConfigStore.StorageBackend?,
+	profileBackend: PlayerProfileStore.ProfileKVBackend?,
+	jobId: string?,
 }
 
 export type ManagerDeps = {
@@ -54,6 +62,7 @@ type PlayerSession = {
 	badgeVisible: boolean,
 	ownedBadges: { string },
 	inventory: { HandItem },
+	ownedRoomIds: { string },
 	roomId: string?,
 }
 
@@ -62,6 +71,10 @@ type RoomManagerState = {
 	_transport: Transport,
 	_hooks: ManagerHooks,
 	_configStore: RoomConfigStore.RoomConfigStoreInstance,
+	_profileStore: PlayerProfileStore.PlayerProfileStoreInstance,
+	_economy: EconomyService.EconomyServiceInstance,
+	_trade: TradeService.TradeServiceInstance,
+	_friends: FriendService.FriendServiceInstance,
 	_rateLimiter: RateLimiter.RateLimiterInstance,
 	_rooms: { [string]: RoomState.RoomStateInstance },
 	_roomOrder: { string },
@@ -69,6 +82,7 @@ type RoomManagerState = {
 	_defaultRoomId: string,
 	_nextPrivateRoomSeq: number,
 	_nextItemSeq: number,
+	_lastHeartbeatAt: number,
 }
 
 export type RoomManagerInstance = {
@@ -88,10 +102,10 @@ export type RoomManagerInstance = {
 	getRoomSummaries: (self: RoomManagerInstance) -> { any },
 	onPlayerAdded: (self: RoomManagerInstance, userId: number, name: string) -> (),
 	onPlayerRemoving: (self: RoomManagerInstance, userId: number) -> (),
-	joinRoom: (self: RoomManagerInstance, userId: number, roomId: string) -> boolean,
+	joinRoom: (self: RoomManagerInstance, userId: number, roomId: string, passwordAttempt: string?) -> boolean,
 	leaveRoom: (self: RoomManagerInstance, userId: number) -> boolean,
 	handleWalkRequest: (self: RoomManagerInstance, userId: number, x: any, y: any, nowSec: number) -> boolean,
-	handleSwitchRoomRequest: (self: RoomManagerInstance, userId: number, roomId: any, nowSec: number) -> boolean,
+	handleSwitchRoomRequest: (self: RoomManagerInstance, userId: number, roomId: any, nowSec: number, passwordAttempt: any?) -> boolean,
 	handleLeaveRoomRequest: (self: RoomManagerInstance, userId: number) -> boolean,
 	handleNavigatorListRequest: (self: RoomManagerInstance, userId: number, nowSec: number) -> boolean,
 	handleCreateRoomRequest: (
@@ -138,6 +152,30 @@ export type RoomManagerInstance = {
 		floorId: any,
 		nowSec: number
 	) -> boolean,
+	-- Milestone 4: Economy, Safe Trading, Console/Friends, Room Permissions & Profile Lifecycle
+	getEconomyService: (self: RoomManagerInstance) -> EconomyService.EconomyServiceInstance,
+	getTradeService: (self: RoomManagerInstance) -> TradeService.TradeServiceInstance,
+	getFriendService: (self: RoomManagerInstance) -> FriendService.FriendServiceInstance,
+	getProfileStore: (self: RoomManagerInstance) -> PlayerProfileStore.PlayerProfileStoreInstance,
+	handleClaimDailyCredits: (self: RoomManagerInstance, userId: number, nowSec: number) -> boolean,
+	handleRedeemVoucher: (self: RoomManagerInstance, userId: number, rawCode: any, nowSec: number) -> boolean,
+	handleTradeStart: (self: RoomManagerInstance, userId: number, targetUserId: any, nowSec: number) -> boolean,
+	handleTradeAddItem: (self: RoomManagerInstance, userId: number, itemId: any, nowSec: number) -> boolean,
+	handleTradeRemoveItem: (self: RoomManagerInstance, userId: number, itemId: any, nowSec: number) -> boolean,
+	handleTradeAccept: (self: RoomManagerInstance, userId: number, nowSec: number) -> boolean,
+	handleTradeConfirm: (self: RoomManagerInstance, userId: number, nowSec: number) -> boolean,
+	handleTradeCancel: (self: RoomManagerInstance, userId: number) -> boolean,
+	handleFriendAdd: (self: RoomManagerInstance, userId: number, targetUserId: any, nowSec: number) -> boolean,
+	handleFriendRespond: (self: RoomManagerInstance, userId: number, requesterUserId: any, accept: any, nowSec: number) -> boolean,
+	handleFriendRemove: (self: RoomManagerInstance, userId: number, friendUserId: any, nowSec: number) -> boolean,
+	handleFriendFollow: (self: RoomManagerInstance, userId: number, friendUserId: any, nowSec: number) -> boolean,
+	handleConsolePM: (self: RoomManagerInstance, userId: number, targetUserId: any, rawText: any, nowSec: number) -> boolean,
+	handleRoomAccessUpdate: (self: RoomManagerInstance, userId: number, accessMode: any, rawPassword: any, nowSec: number) -> boolean,
+	handleRoomRightsUpdate: (self: RoomManagerInstance, userId: number, targetUserId: any, grant: any, nowSec: number) -> boolean,
+	handleRoomKick: (self: RoomManagerInstance, userId: number, targetUserId: any, ban: any, nowSec: number) -> boolean,
+	handleDoorbellResponse: (self: RoomManagerInstance, userId: number, visitorUserId: any, approve: any, nowSec: number) -> boolean,
+	saveAllProfiles: (self: RoomManagerInstance, nowSec: number) -> (),
+	shutdownAll: (self: RoomManagerInstance, nowSec: number) -> (),
 	triggerAvatarSpeak: (self: RoomManagerInstance, userId: number, gesture: string, triggerWave: boolean) -> (),
 	tick: (self: RoomManagerInstance, nowSec: number) -> (),
 }
@@ -186,6 +224,52 @@ local function sendInventory(self: RoomManagerState, session: PlayerSession)
 	})
 end
 
+local function sendPurse(self: RoomManagerState, userId: number, nowSec: number)
+	local snap = self._economy:getAccountSnapshot(userId, nowSec)
+	if snap ~= nil then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.PurseUpdated, snap)
+	end
+end
+
+local function savePlayerProfile(self: RoomManagerState, session: PlayerSession, nowSec: number): boolean
+	local credits, lastDaily, vouchers = self._economy:exportAccountData(session.userId)
+	local friendsList, incomingList = self._friends:exportUserSocial(session.userId)
+	local invCopy: { Migrations.SavedInventoryItem } = table.create(#session.inventory) :: any
+	for i, item in session.inventory do
+		invCopy[i] = { itemId = item.itemId, defId = item.defId }
+	end
+	local profile: Migrations.PlayerProfileData = {
+		schemaVersion = Migrations.PLAYER_SCHEMA_VERSION,
+		userId = session.userId,
+		name = session.name,
+		figure = session.figure,
+		gender = session.gender,
+		motto = session.motto,
+		badgeCode = session.badgeCode,
+		badgeVisible = session.badgeVisible,
+		ownedBadges = session.ownedBadges,
+		credits = credits,
+		lastDailyClaimAt = lastDaily,
+		redeemedVouchers = vouchers,
+		inventory = invCopy,
+		friends = friendsList,
+		incomingFriendRequests = incomingList,
+		ownedRoomIds = session.ownedRoomIds,
+	}
+	return self._profileStore:saveProfile(profile, nowSec)
+end
+
+local function notifyRoomPermissions(self: RoomManagerState, room: RoomState.RoomStateInstance)
+	local users = getRoomUserIds(self, room.roomId, nil)
+	if #users > 0 then
+		self._transport.broadcastToUsers(users, self._deps.PacketSchemas.RemoteNames.RoomPermissionsUpdated, {
+			roomId = room.roomId,
+			accessMode = room.permissions:getAccessMode(),
+			rightsUserIds = room.permissions:getRightsList(),
+		})
+	end
+end
+
 local function seedPublicSpaceDecor(self: RoomManagerState)
 	local lounge = self._rooms["pub_welcome_lounge"]
 	if lounge ~= nil then
@@ -230,13 +314,26 @@ function RoomManager.new(
 		look_at = { capacity = 8, refillPerSec = 5 },
 		furni = { capacity = 10, refillPerSec = 5 },
 		catalog = { capacity = 8, refillPerSec = 3 },
+		economy = { capacity = 5, refillPerSec = 1 },
+		trade = { capacity = 12, refillPerSec = 4 },
+		friend = { capacity = 6, refillPerSec = 1 },
+		pm = { capacity = 6, refillPerSec = 2 },
+		room_perm = { capacity = 6, refillPerSec = 1.5 },
 	})
+
+	local jobId = resolvedHooks.jobId or "hablox_local_server"
+	local profileStore = PlayerProfileStore.new(jobId, resolvedHooks.profileBackend)
+	local economy = EconomyService.new()
 
 	local self: RoomManagerState = {
 		_deps = deps,
 		_transport = transport,
 		_hooks = resolvedHooks,
 		_configStore = RoomConfigStore.new(resolvedHooks.roomConfigBackend),
+		_profileStore = profileStore,
+		_economy = economy,
+		_trade = nil :: any,
+		_friends = nil :: any,
 		_rateLimiter = limiter,
 		_rooms = {},
 		_roomOrder = {},
@@ -244,7 +341,119 @@ function RoomManager.new(
 		_defaultRoomId = "pub_welcome_lounge",
 		_nextPrivateRoomSeq = 1,
 		_nextItemSeq = 1000,
+		_lastHeartbeatAt = 0,
 	}
+
+	self._trade = TradeService.new({
+		getPlayerName = function(uid: number): string?
+			local p = self._players[uid]
+			return if p ~= nil then p.name else nil
+		end,
+		getPlayerRoomId = function(uid: number): string?
+			local p = self._players[uid]
+			return if p ~= nil then p.roomId else nil
+		end,
+		getPlayerInventory = function(uid: number): { TradeService.TradeItem }?
+			local p = self._players[uid]
+			return if p ~= nil then (p.inventory :: any) else nil
+		end,
+		getMaxInventorySize = function(): number
+			return MAX_INVENTORY_ITEMS
+		end,
+		commitAtomicSwap = function(
+			userA: number,
+			itemsFromA: { TradeService.TradeItem },
+			userB: number,
+			itemsFromB: { TradeService.TradeItem }
+		): boolean
+			local pA = self._players[userA]
+			local pB = self._players[userB]
+			if pA == nil or pB == nil then
+				return false
+			end
+			-- Build removal sets & verify exact ownership before mutating either Hand
+			local removeA: { [string]: boolean } = {}
+			for _, it in itemsFromA do
+				removeA[it.itemId] = true
+			end
+			local removeB: { [string]: boolean } = {}
+			for _, it in itemsFromB do
+				removeB[it.itemId] = true
+			end
+
+			local nextA: { HandItem } = {}
+			local foundA = 0
+			for _, it in pA.inventory do
+				if removeA[it.itemId] then
+					foundA += 1
+				else
+					table.insert(nextA, it)
+				end
+			end
+			local nextB: { HandItem } = {}
+			local foundB = 0
+			for _, it in pB.inventory do
+				if removeB[it.itemId] then
+					foundB += 1
+				else
+					table.insert(nextB, it)
+				end
+			end
+			if foundA ~= #itemsFromA or foundB ~= #itemsFromB then
+				return false
+			end
+			if (#nextA + #itemsFromB) > MAX_INVENTORY_ITEMS or (#nextB + #itemsFromA) > MAX_INVENTORY_ITEMS then
+				return false
+			end
+			for _, it in itemsFromB do
+				table.insert(nextA, { itemId = it.itemId, defId = it.defId })
+			end
+			for _, it in itemsFromA do
+				table.insert(nextB, { itemId = it.itemId, defId = it.defId })
+			end
+			pA.inventory = nextA
+			pB.inventory = nextB
+			sendInventory(self, pA)
+			sendInventory(self, pB)
+			local nowSec = os.clock()
+			savePlayerProfile(self, pA, nowSec)
+			savePlayerProfile(self, pB, nowSec)
+			return true
+		end,
+		onTradeStateChanged = function(uid: number, packet: any)
+			self._transport.sendToUser(uid, self._deps.PacketSchemas.RemoteNames.TradeStateUpdated, packet)
+		end,
+	})
+
+	self._friends = FriendService.new({
+		isPlayerOnline = function(uid: number): boolean
+			return self._players[uid] ~= nil
+		end,
+		getPlayerName = function(uid: number): string?
+			local p = self._players[uid]
+			return if p ~= nil then p.name else nil
+		end,
+		getPlayerMotto = function(uid: number): string?
+			local p = self._players[uid]
+			return if p ~= nil then p.motto else nil
+		end,
+		getPlayerRoomInfo = function(uid: number): (string?, string?)
+			local p = self._players[uid]
+			if p == nil or p.roomId == nil then
+				return nil, nil
+			end
+			local r = self._rooms[p.roomId]
+			return p.roomId, if r ~= nil then r.name else nil
+		end,
+		filterPrivateMessage = resolvedHooks.filterPrivateMessage,
+		onConsoleUpdated = function(uid: number, snapshot: any)
+			self._transport.sendToUser(uid, self._deps.PacketSchemas.RemoteNames.ConsoleSnapshot, snapshot)
+		end,
+		onPrivateMessage = function(toUserId: number, packet: any)
+			self._transport.sendToUser(toUserId, self._deps.PacketSchemas.RemoteNames.ConsolePMReceived, packet)
+		end,
+	})
+
 	setmetatable(self :: any, RoomManager)
 
 	-- Classic Public Spaces (2005-2006)
@@ -463,6 +672,7 @@ function RoomManager.getRoomSummaries(self: RoomManagerState): { any }
 			modelId = r.modelId,
 			occupantCount = r.occupantCount,
 			maxUsers = r.maxUsers,
+			accessMode = r.permissions:getAccessMode(),
 		}
 	end
 	return summaries
@@ -472,6 +682,9 @@ local function detachFromCurrentRoom(self: RoomManagerState, session: PlayerSess
 	local currentId = session.roomId
 	if currentId == nil then
 		return nil
+	end
+	if self._trade:isInTrade(session.userId) then
+		self._trade:cancelTradeForUser(session.userId, "LEFT_ROOM")
 	end
 	local room = self._rooms[currentId]
 	session.roomId = nil
@@ -487,7 +700,12 @@ local function detachFromCurrentRoom(self: RoomManagerState, session: PlayerSess
 	return currentId
 end
 
-function RoomManager.joinRoom(self: RoomManagerState, userId: number, roomId: string): boolean
+function RoomManager.joinRoom(
+	self: RoomManagerState,
+	userId: number,
+	roomId: string,
+	passwordAttempt: string?
+): boolean
 	local session = self._players[userId]
 	local targetRoom = self._rooms[roomId]
 	if session == nil or targetRoom == nil then
@@ -502,6 +720,44 @@ function RoomManager.joinRoom(self: RoomManagerState, userId: number, roomId: st
 		)
 		return true
 	end
+
+	-- Milestone 4: Enforce Room Access Controls (Open / Doorbell / Password / Banned)
+	local accessResult = targetRoom.permissions:checkEntry(userId, passwordAttempt)
+	if accessResult == "BANNED" then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "ROOM_BANNED",
+			message = "You are banned from this room.",
+		})
+		return false
+	elseif accessResult == "BAD_PASSWORD" then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "PASSWORD_REQUIRED:" .. roomId,
+			message = "This room requires a password.",
+		})
+		return false
+	elseif accessResult == "NEED_DOORBELL" then
+		targetRoom.permissions:ringDoorbell(userId, session.name)
+		local notified = 0
+		for uid in self._players do
+			if self._players[uid].roomId == roomId and targetRoom.permissions:hasRights(uid) then
+				self._transport.sendToUser(uid, self._deps.PacketSchemas.RemoteNames.DoorbellRinging, {
+					roomId = roomId,
+					visitorUserId = userId,
+					visitorName = session.name,
+				})
+				notified += 1
+			end
+		end
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = if notified > 0 then "DOORBELL_RINGING" else "DOORBELL_NO_ANSWER",
+			message = if notified > 0
+				then "Ringing doorbell... waiting for room owner to answer."
+				else "No one with rights is in this room to answer the doorbell.",
+		})
+		return false
+	end
+
+	targetRoom.permissions:consumeDoorbellPass(userId)
 
 	local oldRoomId = detachFromCurrentRoom(self, session)
 
@@ -542,6 +798,7 @@ function RoomManager.joinRoom(self: RoomManagerState, userId: number, roomId: st
 		self._transport.broadcastToUsers(others, self._deps.PacketSchemas.RemoteNames.AvatarJoined, avatarSnap)
 	end
 
+	self._friends:notifyPresenceChanged(userId)
 	return true
 end
 
@@ -557,24 +814,67 @@ function RoomManager.leaveRoom(self: RoomManagerState, userId: number): boolean
 	self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.LeftRoom, {
 		availableRooms = RoomManager.getRoomSummaries(self),
 	})
+	self._friends:notifyPresenceChanged(userId)
 	return true
 end
 
 function RoomManager.onPlayerAdded(self: RoomManagerState, userId: number, name: string)
-	local figure, gender = self._deps.FigureCodec.defaultForUserId(userId)
+	local nowSec = os.clock()
+	local defFigure, defGender = self._deps.FigureCodec.defaultForUserId(userId)
 	local starterBadges = self._deps.BadgeCatalog.DefaultStarterBadges
 	local owned: { string } = {}
 	for i = 1, #starterBadges do
 		owned[i] = starterBadges[i]
 	end
 
-	-- Seed starter Hand inventory so players can immediately furnish & stack in guest rooms
-	local starterHand: { HandItem } = {}
-	for _, defId in self._deps.FurniCatalog.StarterHandItems do
-		table.insert(starterHand, {
-			itemId = nextItemId(self, "item"),
-			defId = defId,
-		})
+	local loadedOk, profile, isNew = self._profileStore:loadAndLock(userId, {
+		name = name,
+		figure = defFigure,
+		gender = defGender,
+		ownedBadges = owned,
+		startingCredits = EconomyService.STARTING_CREDITS,
+	}, nowSec)
+
+	local figure = defFigure
+	local gender: "M" | "F" = defGender
+	local motto = "Checking into Hablox '05!"
+	local badgeCode = "NEW"
+	local badgeVisible = true
+	local playerBadges = owned
+	local playerHand: { HandItem } = {}
+	local ownedRooms: { string } = {}
+	local credits = EconomyService.STARTING_CREDITS
+	local lastDaily = 0
+	local redeemedVouchers: { [string]: boolean } = {}
+	local savedFriends: { FriendService.FriendRecord } = {}
+	local savedIncoming: { FriendService.FriendRecord } = {}
+
+	if loadedOk and profile ~= nil then
+		figure = profile.figure
+		gender = profile.gender
+		motto = profile.motto
+		badgeCode = profile.badgeCode
+		badgeVisible = profile.badgeVisible
+		playerBadges = profile.ownedBadges
+		credits = profile.credits
+		lastDaily = profile.lastDailyClaimAt
+		redeemedVouchers = profile.redeemedVouchers
+		ownedRooms = profile.ownedRoomIds
+		savedFriends = profile.friends
+		savedIncoming = profile.incomingFriendRequests
+		for _, it in profile.inventory do
+			table.insert(playerHand, { itemId = it.itemId, defId = it.defId })
+		end
+	end
+
+	-- Seed starter Hand inventory only for brand-new accounts
+	if isNew or (not loadedOk and #playerHand == 0) then
+		for _, defId in self._deps.FurniCatalog.StarterHandItems do
+			table.insert(playerHand, {
+				itemId = nextItemId(self, "item"),
+				defId = defId,
+			})
+		end
 	end
 
 	local session: PlayerSession = {
@@ -582,26 +882,41 @@ function RoomManager.onPlayerAdded(self: RoomManagerState, userId: number, name:
 		name = name,
 		figure = figure,
 		gender = gender,
-		motto = "Checking into Hablox '05!",
-		badgeCode = "NEW",
-		badgeVisible = true,
-		ownedBadges = owned,
-		inventory = starterHand,
+		motto = motto,
+		badgeCode = badgeCode,
+		badgeVisible = badgeVisible,
+		ownedBadges = playerBadges,
+		inventory = playerHand,
+		ownedRoomIds = ownedRooms,
 		roomId = nil,
 	}
 	self._players[userId] = session
+	self._economy:registerAccount(userId, credits, lastDaily, redeemedVouchers)
+	self._friends:registerUser(userId, name, savedFriends, savedIncoming)
+
 	RoomManager.joinRoom(self, userId, self._defaultRoomId)
 	sendInventory(self, session)
+	sendPurse(self, userId, nowSec)
+	self._friends:pushSnapshot(userId)
 end
 
 function RoomManager.onPlayerRemoving(self: RoomManagerState, userId: number)
+	local nowSec = os.clock()
 	local session = self._players[userId]
 	if session ~= nil then
+		if self._trade:isInTrade(userId) then
+			self._trade:cancelTradeForUser(userId, "DISCONNECTED")
+		end
+		savePlayerProfile(self, session, nowSec)
+		self._profileStore:releaseLock(userId)
+
 		local oldRoomId = detachFromCurrentRoom(self, session)
 		if self._hooks.onPlayerRoomChanged ~= nil then
 			self._hooks.onPlayerRoomChanged(userId, oldRoomId, nil)
 		end
 		self._players[userId] = nil
+		self._friends:unregisterUser(userId)
+		self._economy:unregisterAccount(userId)
 	end
 	self._rateLimiter:clearUser(userId)
 end
@@ -637,7 +952,8 @@ function RoomManager.handleSwitchRoomRequest(
 	self: RoomManagerState,
 	userId: number,
 	roomId: any,
-	nowSec: number
+	nowSec: number,
+	passwordAttempt: any?
 ): boolean
 	if not self._rateLimiter:consume(userId, "switch_room", nowSec, 1) then
 		return false
@@ -646,7 +962,8 @@ function RoomManager.handleSwitchRoomRequest(
 	if not valid or cleanId == nil then
 		return false
 	end
-	return RoomManager.joinRoom(self, userId, cleanId)
+	local cleanPass = Validator.validateRoomPasswordAttempt(passwordAttempt)
+	return RoomManager.joinRoom(self, userId, cleanId, cleanPass)
 end
 
 function RoomManager.handleLeaveRoomRequest(self: RoomManagerState, userId: number): boolean
@@ -889,6 +1206,8 @@ function RoomManager.handleSnapshotRequest(self: RoomManagerState, userId: numbe
 		return false
 	end
 	sendInventory(self, session)
+	sendPurse(self, userId, os.clock())
+	self._friends:pushSnapshot(userId)
 	if session.roomId == nil then
 		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.LeftRoom, {
 			availableRooms = RoomManager.getRoomSummaries(self),
@@ -944,8 +1263,22 @@ function RoomManager.handleCatalogAcquireRequest(
 	if not ok or cleanDefId == nil then
 		return false, nil
 	end
-	if self._deps.FurniCatalog.get(cleanDefId) == nil then
+	local def = self._deps.FurniCatalog.get(cleanDefId)
+	if def == nil then
 		return false, nil
+	end
+
+	-- Milestone 4: Atomic credits deduction from authoritative EconomyService
+	local price = def.priceCredits or 0
+	if price > 0 then
+		local okCharge, reason = self._economy:charge(userId, price, "Catalogue: " .. def.name, nowSec)
+		if not okCharge then
+			self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+				code = reason or "INSUFFICIENT_CREDITS",
+				message = string.format("Not enough Credits! Need %d Credits for %s.", price, def.name),
+			})
+			return false, nil
+		end
 	end
 
 	local newId = nextItemId(self, "item")
@@ -954,6 +1287,8 @@ function RoomManager.handleCatalogAcquireRequest(
 		defId = cleanDefId,
 	})
 	sendInventory(self, session)
+	sendPurse(self, userId, nowSec)
+	savePlayerProfile(self, session, nowSec)
 	return true, newId
 end
 
@@ -995,6 +1330,15 @@ function RoomManager.handlePlaceFurniRequest(
 		end
 	end
 	if invIdx == nil or handItem == nil then
+		return false
+	end
+
+	-- Prevent placing an item that is currently offered in an active Safe Trade!
+	if self._trade:isItemLockedInTrade(userId, cleanId) then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "ITEM_LOCKED_IN_TRADE",
+			message = "Cannot place an item while it is offered in an active trade.",
+		})
 		return false
 	end
 
@@ -1186,6 +1530,493 @@ function RoomManager.handleSetRoomStyleRequest(
 	return true
 end
 
+-- =========================================================================
+-- Milestone 4: Economy, Safe Trading, Console/Friends, Room Permissions & Profile Lifecycle
+-- =========================================================================
+
+function RoomManager.getEconomyService(self: RoomManagerState): EconomyService.EconomyServiceInstance
+	return self._economy
+end
+
+function RoomManager.getTradeService(self: RoomManagerState): TradeService.TradeServiceInstance
+	return self._trade
+end
+
+function RoomManager.getFriendService(self: RoomManagerState): FriendService.FriendServiceInstance
+	return self._friends
+end
+
+function RoomManager.getProfileStore(self: RoomManagerState): PlayerProfileStore.PlayerProfileStoreInstance
+	return self._profileStore
+end
+
+function RoomManager.handleClaimDailyCredits(self: RoomManagerState, userId: number, nowSec: number): boolean
+	if not self._rateLimiter:consume(userId, "economy", nowSec, 1) then
+		return false
+	end
+	local session = self._players[userId]
+	if session == nil then
+		return false
+	end
+	local ok, amount, err = self._economy:claimDailyBonus(userId, nowSec)
+	if not ok then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = err or "DAILY_UNAVAILABLE",
+			message = "You have already claimed your daily Credits bonus!",
+		})
+		return false
+	end
+	sendPurse(self, userId, nowSec)
+	savePlayerProfile(self, session, nowSec)
+	self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+		code = "DAILY_CLAIMED",
+		message = string.format("Claimed +%d daily Habbo Credits!", amount),
+	})
+	return true
+end
+
+function RoomManager.handleRedeemVoucher(
+	self: RoomManagerState,
+	userId: number,
+	rawCode: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "economy", nowSec, 1) then
+		return false
+	end
+	local session = self._players[userId]
+	if session == nil then
+		return false
+	end
+	local valid, cleanCode = Validator.validateVoucherCode(rawCode)
+	if not valid or cleanCode == nil then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "INVALID_VOUCHER",
+			message = "Invalid Habbo voucher code format.",
+		})
+		return false
+	end
+	local ok, amount, err = self._economy:redeemVoucher(userId, cleanCode, nowSec)
+	if not ok then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = err or "VOUCHER_REJECTED",
+			message = if err == "VOUCHER_ALREADY_REDEEMED"
+				then "You have already redeemed that voucher code!"
+				else "Unknown Habbo voucher code.",
+		})
+		return false
+	end
+	sendPurse(self, userId, nowSec)
+	savePlayerProfile(self, session, nowSec)
+	self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+		code = "VOUCHER_REDEEMED",
+		message = string.format("Voucher redeemed! +%d Credits added to your Purse.", amount),
+	})
+	return true
+end
+
+function RoomManager.handleTradeStart(
+	self: RoomManagerState,
+	userId: number,
+	targetUserId: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "trade", nowSec, 1) then
+		return false
+	end
+	local okUid, targetId = Validator.validateUserId(targetUserId)
+	if not okUid or targetId == nil then
+		return false
+	end
+	local ok, err = self._trade:startTrade(userId, targetId, nowSec)
+	if not ok then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = err or "TRADE_FAILED",
+			message = if err == "TARGET_IN_TRADE"
+				then "That Habbo is already trading."
+				elseif err == "NOT_SAME_ROOM" then "You must be in the same room to trade."
+				else "Cannot start trade right now.",
+		})
+		return false
+	end
+	return true
+end
+
+function RoomManager.handleTradeAddItem(
+	self: RoomManagerState,
+	userId: number,
+	itemId: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "trade", nowSec, 1) then
+		return false
+	end
+	local okId, cleanId = Validator.validateFurniId(itemId)
+	if not okId or cleanId == nil then
+		return false
+	end
+	local ok, err = self._trade:addItem(userId, cleanId, nowSec)
+	if not ok and err ~= nil then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = err,
+			message = if err == "OFFER_FULL" then "Trade box is full (max 6 items)." else "Cannot add that item to trade.",
+		})
+	end
+	return ok
+end
+
+function RoomManager.handleTradeRemoveItem(
+	self: RoomManagerState,
+	userId: number,
+	itemId: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "trade", nowSec, 1) then
+		return false
+	end
+	local okId, cleanId = Validator.validateFurniId(itemId)
+	if not okId or cleanId == nil then
+		return false
+	end
+	local ok = self._trade:removeItem(userId, cleanId, nowSec)
+	return ok
+end
+
+function RoomManager.handleTradeAccept(self: RoomManagerState, userId: number, nowSec: number): boolean
+	if not self._rateLimiter:consume(userId, "trade", nowSec, 1) then
+		return false
+	end
+	local ok = self._trade:toggleAccept(userId, nowSec)
+	return ok
+end
+
+function RoomManager.handleTradeConfirm(self: RoomManagerState, userId: number, nowSec: number): boolean
+	if not self._rateLimiter:consume(userId, "trade", nowSec, 1) then
+		return false
+	end
+	local ok, err = self._trade:confirmTrade(userId, nowSec)
+	if not ok and err == "CONFIRM_LOCKED" then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "CONFIRM_LOCKED",
+			message = "Anti-scam safety timer active — wait 3 seconds before confirming!",
+		})
+	end
+	return ok
+end
+
+function RoomManager.handleTradeCancel(self: RoomManagerState, userId: number): boolean
+	return self._trade:cancelTradeForUser(userId, "CANCELLED")
+end
+
+function RoomManager.handleFriendAdd(
+	self: RoomManagerState,
+	userId: number,
+	targetUserId: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "friend", nowSec, 1) then
+		return false
+	end
+	local okUid, targetId = Validator.validateUserId(targetUserId)
+	if not okUid or targetId == nil then
+		return false
+	end
+	local ok, err = self._friends:sendRequest(userId, targetId)
+	if not ok then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = err or "FRIEND_ADD_FAILED",
+			message = if err == "ALREADY_FRIENDS"
+				then "You are already friends with this Habbo."
+				elseif err == "FRIEND_CAP_REACHED" then "Friend list is full (max 100)."
+				else "Could not send friend request.",
+		})
+		return false
+	end
+	return true
+end
+
+function RoomManager.handleFriendRespond(
+	self: RoomManagerState,
+	userId: number,
+	requesterUserId: any,
+	accept: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "friend", nowSec, 1) then
+		return false
+	end
+	local okUid, reqId = Validator.validateUserId(requesterUserId)
+	if not okUid or reqId == nil or type(accept) ~= "boolean" then
+		return false
+	end
+	local ok = self._friends:respondToRequest(userId, reqId, accept)
+	if ok then
+		local p = self._players[userId]
+		if p ~= nil then
+			savePlayerProfile(self, p, nowSec)
+		end
+		local r = self._players[reqId]
+		if r ~= nil then
+			savePlayerProfile(self, r, nowSec)
+		end
+	end
+	return ok
+end
+
+function RoomManager.handleFriendRemove(
+	self: RoomManagerState,
+	userId: number,
+	friendUserId: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "friend", nowSec, 1) then
+		return false
+	end
+	local okUid, fId = Validator.validateUserId(friendUserId)
+	if not okUid or fId == nil then
+		return false
+	end
+	local ok = self._friends:removeFriend(userId, fId)
+	if ok then
+		local p = self._players[userId]
+		if p ~= nil then
+			savePlayerProfile(self, p, nowSec)
+		end
+	end
+	return ok
+end
+
+function RoomManager.handleFriendFollow(
+	self: RoomManagerState,
+	userId: number,
+	friendUserId: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "switch_room", nowSec, 1) then
+		return false
+	end
+	local okUid, fId = Validator.validateUserId(friendUserId)
+	if not okUid or fId == nil then
+		return false
+	end
+	if not self._friends:areFriends(userId, fId) then
+		return false
+	end
+	local friendSession = self._players[fId]
+	if friendSession == nil or friendSession.roomId == nil then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "FRIEND_NOT_IN_ROOM",
+			message = "Your friend is currently on Hotel View or offline.",
+		})
+		return false
+	end
+	return RoomManager.joinRoom(self, userId, friendSession.roomId)
+end
+
+function RoomManager.handleConsolePM(
+	self: RoomManagerState,
+	userId: number,
+	targetUserId: any,
+	rawText: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "pm", nowSec, 1) then
+		return false
+	end
+	local okUid, targetId = Validator.validateUserId(targetUserId)
+	local okTxt, cleanText = Validator.validatePrivateMessage(rawText)
+	if not okUid or targetId == nil or not okTxt or cleanText == nil then
+		return false
+	end
+	local ok, err = self._friends:sendPrivateMessage(userId, targetId, cleanText, nowSec)
+	if not ok and err ~= nil then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = err,
+			message = if err == "NOT_FRIENDS"
+				then "You can only message Habbos on your Friends list."
+				else "Your friend is currently offline.",
+		})
+	end
+	return ok
+end
+
+function RoomManager.handleRoomAccessUpdate(
+	self: RoomManagerState,
+	userId: number,
+	accessMode: any,
+	rawPassword: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "room_perm", nowSec, 1) then
+		return false
+	end
+	local session = self._players[userId]
+	if session == nil or session.roomId == nil then
+		return false
+	end
+	local room = self._rooms[session.roomId]
+	if room == nil or room.roomType == "public" then
+		return false
+	end
+	if room.ownerUserId ~= 0 and room.ownerUserId ~= userId then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "OWNER_ONLY",
+			message = "Only the room owner can change room access settings.",
+		})
+		return false
+	end
+	local okMode, mode, cleanPass = Validator.validateRoomAccess(accessMode, rawPassword)
+	if not okMode or mode == nil then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "INVALID_ACCESS_MODE",
+			message = "Please specify a valid access mode (and password if locked).",
+		})
+		return false
+	end
+	room.permissions:setAccessMode(mode, cleanPass)
+	notifyRoomPermissions(self, room)
+	return true
+end
+
+function RoomManager.handleRoomRightsUpdate(
+	self: RoomManagerState,
+	userId: number,
+	targetUserId: any,
+	grant: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "room_perm", nowSec, 1) then
+		return false
+	end
+	local session = self._players[userId]
+	if session == nil or session.roomId == nil then
+		return false
+	end
+	local room = self._rooms[session.roomId]
+	if room == nil or room.roomType == "public" then
+		return false
+	end
+	if room.ownerUserId ~= 0 and room.ownerUserId ~= userId then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "OWNER_ONLY",
+			message = "Only the room owner can grant or revoke Room Rights.",
+		})
+		return false
+	end
+	local okUid, targetId = Validator.validateUserId(targetUserId)
+	if not okUid or targetId == nil or type(grant) ~= "boolean" then
+		return false
+	end
+	local changed = if grant then room.permissions:grantRights(targetId) else room.permissions:revokeRights(targetId)
+	if changed then
+		notifyRoomPermissions(self, room)
+	end
+	return changed
+end
+
+function RoomManager.handleRoomKick(
+	self: RoomManagerState,
+	userId: number,
+	targetUserId: any,
+	ban: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "room_perm", nowSec, 1) then
+		return false
+	end
+	local session = self._players[userId]
+	if session == nil or session.roomId == nil then
+		return false
+	end
+	local room = self._rooms[session.roomId]
+	if room == nil or room.roomType == "public" then
+		return false
+	end
+	local okUid, targetId = Validator.validateUserId(targetUserId)
+	if not okUid or targetId == nil or targetId == userId or targetId == room.ownerUserId then
+		return false
+	end
+	local doBan = (ban == true)
+	if doBan then
+		if room.ownerUserId ~= 0 and room.ownerUserId ~= userId then
+			return false
+		end
+		room.permissions:banUser(targetId)
+	else
+		if not room.permissions:hasRights(userId) then
+			return false
+		end
+	end
+
+	local targetSession = self._players[targetId]
+	if targetSession ~= nil and targetSession.roomId == room.roomId then
+		RoomManager.leaveRoom(self, targetId)
+		self._transport.sendToUser(targetId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = if doBan then "KICKED_AND_BANNED" else "KICKED_FROM_ROOM",
+			message = if doBan
+				then "You have been banned from that room."
+				else "You have been kicked from the room.",
+		})
+	end
+	return true
+end
+
+function RoomManager.handleDoorbellResponse(
+	self: RoomManagerState,
+	userId: number,
+	visitorUserId: any,
+	approve: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "room_perm", nowSec, 1) then
+		return false
+	end
+	local session = self._players[userId]
+	if session == nil or session.roomId == nil then
+		return false
+	end
+	local room = self._rooms[session.roomId]
+	if room == nil or not room.permissions:hasRights(userId) then
+		return false
+	end
+	local okUid, visitorId = Validator.validateUserId(visitorUserId)
+	if not okUid or visitorId == nil or type(approve) ~= "boolean" then
+		return false
+	end
+	if approve then
+		if not room.permissions:approveDoorbell(visitorId) then
+			return false
+		end
+		return RoomManager.joinRoom(self, visitorId, room.roomId)
+	else
+		local denied = room.permissions:denyDoorbell(visitorId)
+		if denied then
+			self._transport.sendToUser(visitorId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+				code = "DOORBELL_DENIED",
+				message = "No one answered the doorbell.",
+			})
+		end
+		return denied
+	end
+end
+
+function RoomManager.saveAllProfiles(self: RoomManagerState, nowSec: number)
+	for _, session in self._players do
+		savePlayerProfile(self, session, nowSec)
+		self._profileStore:renewLock(session.userId, nowSec)
+	end
+end
+
+function RoomManager.shutdownAll(self: RoomManagerState, nowSec: number)
+	for userId, session in self._players do
+		if self._trade:isInTrade(userId) then
+			self._trade:cancelTradeForUser(userId, "SERVER_SHUTDOWN")
+		end
+		savePlayerProfile(self, session, nowSec)
+		self._profileStore:releaseLock(userId)
+	end
+end
+
 function RoomManager.triggerAvatarSpeak(
 	self: RoomManagerState,
 	userId: number,
@@ -1205,6 +2036,13 @@ end
 function RoomManager.tick(self: RoomManagerState, nowSec: number)
 	for _, roomId in self._roomOrder do
 		self._rooms[roomId]:stepSimulation(nowSec)
+	end
+	-- Periodic 60s SessionLock heartbeat renewal & profile autosave
+	if (nowSec - self._lastHeartbeatAt) >= 60 then
+		self._lastHeartbeatAt = nowSec
+		for _, session in self._players do
+			self._profileStore:renewLock(session.userId, nowSec)
+		end
 	end
 end
 

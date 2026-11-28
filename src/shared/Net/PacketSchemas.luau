@@ -1,7 +1,7 @@
 --!strict
 --[[
 	PacketSchemas.luau
-	Typed client-server packet definitions and RemoteEvent registry for Hablox v1 (Milestones 1, 2 & 3).
+	Typed client-server packet definitions and RemoteEvent registry for Hablox v1 (Milestones 1–4).
 ]]
 
 export type AvatarSnapshot = {
@@ -43,6 +43,8 @@ export type HandItemPacket = {
 	defId: string,
 }
 
+export type RoomAccessMode = "open" | "doorbell" | "password"
+
 export type RoomSummary = {
 	roomId: string,
 	name: string,
@@ -53,6 +55,7 @@ export type RoomSummary = {
 	modelId: string,
 	occupantCount: number,
 	maxUsers: number,
+	accessMode: RoomAccessMode?,
 }
 
 export type RoomSnapshotPacket = {
@@ -69,6 +72,8 @@ export type RoomSnapshotPacket = {
 	doorDir: number,
 	floorId: string,
 	wallId: string,
+	accessMode: RoomAccessMode,
+	rightsUserIds: { number },
 	heightmap: string,
 	avatars: { AvatarSnapshot },
 	furni: { PlacedFurniPacket },
@@ -140,6 +145,81 @@ export type RoomStyleUpdatedPacket = {
 	floorId: string,
 }
 
+-- =========================================================================
+-- Milestone 4: Economy, Safe Trading, Console/Friends & Room Permissions
+-- =========================================================================
+
+export type LedgerEntryPacket = {
+	timestamp: number,
+	delta: number,
+	balanceAfter: number,
+	reason: string,
+}
+
+export type PurseUpdatedPacket = {
+	credits: number,
+	canClaimDaily: boolean,
+	ledger: { LedgerEntryPacket },
+}
+
+export type TradeOfferSide = {
+	userId: number,
+	name: string,
+	items: { HandItemPacket },
+	accepted: boolean,
+	confirmed: boolean,
+}
+
+export type TradeStateUpdatedPacket = {
+	active: boolean,
+	tradeId: string?,
+	phase: "open" | "confirming" | "completed" | "cancelled",
+	confirmUnlockAt: number?,
+	secondsRemaining: number?,
+	reason: string?,
+	selfSide: TradeOfferSide?,
+	partnerSide: TradeOfferSide?,
+}
+
+export type FriendEntryPacket = {
+	userId: number,
+	name: string,
+	motto: string,
+	online: boolean,
+	roomId: string?,
+	roomName: string?,
+}
+
+export type FriendRequestPacket = {
+	fromUserId: number,
+	fromName: string,
+}
+
+export type ConsoleSnapshotPacket = {
+	friends: { FriendEntryPacket },
+	incomingRequests: { FriendRequestPacket },
+}
+
+export type ConsolePMReceivedPacket = {
+	fromUserId: number,
+	fromName: string,
+	toUserId: number,
+	text: string,
+	sentAt: number,
+}
+
+export type DoorbellRingingPacket = {
+	roomId: string,
+	visitorUserId: number,
+	visitorName: string,
+}
+
+export type RoomPermissionsUpdatedPacket = {
+	roomId: string,
+	accessMode: RoomAccessMode,
+	rightsUserIds: { number },
+}
+
 export type SystemErrorPacket = {
 	code: string,
 	message: string,
@@ -172,6 +252,25 @@ PacketSchemas.RemoteNames = table.freeze({
 	RequestToggleFurni = "RequestToggleFurni",
 	RequestSetRoomStyle = "RequestSetRoomStyle",
 
+	-- Client -> Server (Milestone 4: Economy, Trading, Friends Console & Room Permissions)
+	RequestClaimDailyCredits = "RequestClaimDailyCredits",
+	RequestRedeemVoucher = "RequestRedeemVoucher",
+	RequestTradeStart = "RequestTradeStart",
+	RequestTradeAddItem = "RequestTradeAddItem",
+	RequestTradeRemoveItem = "RequestTradeRemoveItem",
+	RequestTradeAccept = "RequestTradeAccept",
+	RequestTradeConfirm = "RequestTradeConfirm",
+	RequestTradeCancel = "RequestTradeCancel",
+	RequestFriendAdd = "RequestFriendAdd",
+	RequestFriendRespond = "RequestFriendRespond",
+	RequestFriendRemove = "RequestFriendRemove",
+	RequestFriendFollow = "RequestFriendFollow",
+	RequestConsolePM = "RequestConsolePM",
+	RequestRoomAccessUpdate = "RequestRoomAccessUpdate",
+	RequestRoomRightsUpdate = "RequestRoomRightsUpdate",
+	RequestRoomKick = "RequestRoomKick",
+	RequestDoorbellResponse = "RequestDoorbellResponse",
+
 	-- Server -> Client (Milestone 1)
 	RoomSnapshot = "RoomSnapshot",
 	AvatarJoined = "AvatarJoined",
@@ -191,6 +290,14 @@ PacketSchemas.RemoteNames = table.freeze({
 	FurniUpdated = "FurniUpdated",
 	FurniRemoved = "FurniRemoved",
 	RoomStyleUpdated = "RoomStyleUpdated",
+
+	-- Server -> Client (Milestone 4: Economy, Trading, Friends Console & Room Permissions)
+	PurseUpdated = "PurseUpdated",
+	TradeStateUpdated = "TradeStateUpdated",
+	ConsoleSnapshot = "ConsoleSnapshot",
+	ConsolePMReceived = "ConsolePMReceived",
+	DoorbellRinging = "DoorbellRinging",
+	RoomPermissionsUpdated = "RoomPermissionsUpdated",
 })
 
 return table.freeze(PacketSchemas)

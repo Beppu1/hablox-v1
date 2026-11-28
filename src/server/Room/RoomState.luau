@@ -7,6 +7,8 @@
 	wall/floor customization, pathfinding, exact 500ms V7 walk ticks, and ownership checks.
 ]]
 
+local RoomPermissions = require("./RoomPermissions")
+
 export type PathStep = {
 	x: number,
 	y: number,
@@ -122,6 +124,7 @@ type RoomStateInternal = {
 	occupantCount: number,
 	placedFurni: { [string]: PlacedFurni },
 	furniCount: number,
+	permissions: RoomPermissions.RoomPermissionsInstance,
 	_deps: SharedDeps,
 	_callbacks: RoomEventCallbacks,
 }
@@ -146,6 +149,7 @@ export type RoomStateInstance = {
 	occupancy: any,
 	occupantCount: number,
 	furniCount: number,
+	permissions: RoomPermissions.RoomPermissionsInstance,
 	canModifyRoom: (self: RoomStateInstance, userId: number) -> boolean,
 	addAvatar: (self: RoomStateInstance, profile: AvatarJoinProfile) -> (boolean, any?),
 	removeAvatar: (self: RoomStateInstance, userId: number) -> boolean,
@@ -222,6 +226,7 @@ function RoomState.new(
 		occupantCount = 0,
 		placedFurni = {},
 		furniCount = 0,
+		permissions = RoomPermissions.new(config.ownerUserId, config.roomType),
 		_deps = deps,
 		_callbacks = callbacks or {},
 	}
@@ -231,15 +236,7 @@ function RoomState.new(
 end
 
 function RoomState.canModifyRoom(self: RoomStateInternal, userId: number): boolean
-	if self.roomType == "public" then
-		return false
-	end
-	-- Classic starter sandbox rooms (ownerUserId == 0) allow any player to test building;
-	-- player-owned Guest Rooms strictly restrict modification to the room owner!
-	if self.ownerUserId == 0 then
-		return true
-	end
-	return self.ownerUserId == userId
+	return self.permissions:hasRights(userId)
 end
 
 local function cloneFurniPacket(f: PlacedFurni): any
@@ -320,6 +317,8 @@ function RoomState.buildRoomSnapshot(self: RoomStateInternal, availableRooms: { 
 		doorDir = self.doorDir,
 		floorId = self.floorId,
 		wallId = self.wallId,
+		accessMode = self.permissions:getAccessMode(),
+		rightsUserIds = self.permissions:getRightsList(),
 		heightmap = self.heightmapRaw,
 		avatars = avatarList,
 		furni = furniList,

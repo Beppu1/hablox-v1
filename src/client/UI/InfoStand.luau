@@ -33,6 +33,8 @@ export type InfoStandCallbacks = {
 	onOpenWardrobe: () -> (),
 	onOpenBadges: () -> (),
 	onStartWhisper: (userId: number, name: string) -> (),
+	onStartTrade: ((userId: number, name: string) -> ())?,
+	onAddFriend: ((userId: number, name: string) -> ())?,
 	onToggleIgnore: (userId: number, name: string) -> boolean,
 	isIgnored: (userId: number) -> boolean,
 }
@@ -259,7 +261,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	)
 	badgeBtn.ZIndex = 580002
 
-	-- Other player actions row
+	-- Other player actions row (Milestone 4: Whisper, Trade, +Friend, Ignore)
 	local otherRow = Instance.new("Frame")
 	otherRow.Name = "OtherActions"
 	otherRow.BackgroundTransparency = 1
@@ -279,21 +281,33 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	)
 	whisperBtn.ZIndex = 580002
 
-	local waveOtherBtn = ClassicTheme.createButton(
+	local tradeBtn = ClassicTheme.createButton(
 		otherRow,
-		"WaveAt",
-		"Wave",
+		"Trade",
+		"Trade",
 		UDim2.fromOffset(105, 24),
-		UDim2.fromOffset(111, 0)
+		UDim2.fromOffset(111, 0),
+		Color3.fromRGB(238, 224, 174)
 	)
-	waveOtherBtn.ZIndex = 580002
+	tradeBtn.ZIndex = 580002
+
+	local friendBtn = ClassicTheme.createButton(
+		otherRow,
+		"AddFriend",
+		"+ Friend",
+		UDim2.fromOffset(105, 24),
+		UDim2.fromOffset(0, 30),
+		ClassicTheme.Colors.ButtonPrimary,
+		ClassicTheme.Colors.TextLight
+	)
+	friendBtn.ZIndex = 580002
 
 	local ignoreBtn = ClassicTheme.createButton(
 		otherRow,
 		"Ignore",
 		"Ignore",
-		UDim2.fromOffset(216, 24),
-		UDim2.fromOffset(0, 30),
+		UDim2.fromOffset(105, 24),
+		UDim2.fromOffset(111, 30),
 		ClassicTheme.Colors.ButtonBg
 	)
 	ignoreBtn.ZIndex = 580002
@@ -341,8 +355,15 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	waveSelfBtn.MouseButton1Click:Connect(function()
 		callbacks.onAction("wave", nil)
 	end)
-	waveOtherBtn.MouseButton1Click:Connect(function()
-		callbacks.onAction("wave", nil)
+	tradeBtn.MouseButton1Click:Connect(function()
+		if self._selectedUserId ~= nil and callbacks.onStartTrade ~= nil then
+			callbacks.onStartTrade(self._selectedUserId, self._selectedName)
+		end
+	end)
+	friendBtn.MouseButton1Click:Connect(function()
+		if self._selectedUserId ~= nil and callbacks.onAddFriend ~= nil then
+			callbacks.onAddFriend(self._selectedUserId, self._selectedName)
+		end
 	end)
 
 	sitBtn.MouseButton1Click:Connect(function()

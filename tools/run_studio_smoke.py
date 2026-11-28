@@ -52,6 +52,7 @@ local STRICT_ENUMS = {
 	TextTruncate = { None = 0, AtEnd = 1, SplitWord = 2 },
 	SortOrder = { LayoutOrder = 0, Name = 1 },
 	ScaleType = { Stretch = 0, Slice = 1, Tile = 2, Fit = 3, Crop = 4 },
+	ScrollingDirection = { X = 1, Y = 2, XY = 4 },
 	CoreGuiType = { All = 4, PlayerList = 0, Health = 1, Backpack = 2, Chat = 3 },
 	ZIndexBehavior = { Global = 0, Sibling = 1 },
 	UserInputType = { Keyboard = 8, MouseButton1 = 0, MouseButton2 = 1, MouseButton3 = 2, MouseMovement = 4, MouseWheel = 3 },
@@ -213,9 +214,13 @@ function InstanceMT:__newindex(key, value)
 	end
 end
 
-function InstanceMT:FindFirstChild(name)
+function InstanceMT:FindFirstChild(name, recursive)
 	for _, child in rawget(self, "_children") do
 		if rawget(child, "_props").Name == name then return child end
+		if recursive then
+			local found = child:FindFirstChild(name, true)
+			if found ~= nil then return found end
+		end
 	end
 	return nil
 end
@@ -449,6 +454,7 @@ rawget(DataStoreService, "_props").GetDataStore = function()
 end
 
 game = {
+	JobId = "studio_smoke_job",
 	GetService = function(_, name)
 		local s = _services[name]
 		if s == nil then s = makeService(name) end
@@ -576,12 +582,32 @@ end
 clickBtn("NavBtn")
 clickBtn("HandBtn")
 clickBtn("CatalogBtn")
+clickBtn("PurseBtn")
+clickBtn("ConsoleBtn")
 clickBtn("LookBtn")
 clickBtn("BadgeBtn")
 clickBtn("InfoBtn")
+clickBtn("SettingsBtn")
 clickBtn("ZoomBtn")
 for _ = 1, 5 do renderSteppedSig:_fire(1 / 60) end
 clickBtn("ZoomBtn")
+
+-- Milestone 4 Live Verification: Purse starting 200c -> Daily +50c -> Voucher HABLOX2005 (+100c) -> 350c!
+local purseBtn = toolbar:FindFirstChild("PurseBtn")
+assert(purseBtn ~= nil and purseBtn.Text == "200c", "Expected starting Purse 200c, got " .. tostring(purseBtn and purseBtn.Text))
+local purseWin = vp:FindFirstChild("Win_purse")
+assert(purseWin ~= nil, "Habbo Purse window missing!")
+local claimDailyBtn = purseWin:FindFirstChild("ClaimDaily", true)
+assert(claimDailyBtn ~= nil, "Purse ClaimDaily button missing!")
+claimDailyBtn.MouseButton1Click:_fire()
+assert(purseBtn.Text == "250c", "Expected Purse 250c after Daily Bonus, got " .. tostring(purseBtn.Text))
+local voucherInput = purseWin:FindFirstChild("VoucherInput", true)
+local redeemBtn = purseWin:FindFirstChild("RedeemBtn", true)
+assert(voucherInput ~= nil and redeemBtn ~= nil, "Purse voucher controls missing!")
+voucherInput.Text = "HABLOX2005"
+redeemBtn.MouseButton1Click:_fire()
+assert(purseBtn.Text == "350c", "Expected Purse 350c after HABLOX2005 voucher, got " .. tostring(purseBtn.Text))
+print("OK: Milestone 4 Purse (200c -> Daily +50c -> Voucher HABLOX2005 +100c = 350c), Console, and Room Settings verified live!")
 
 -- Simulate returning to Hotel View & verify HabboUKBackdrop is visible with real EditableImage!
 clickBtn("HotelBtn")

@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local RoomModels = require(Shared.Config.RoomModels)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local WindowManager = require(script.Parent.WindowManager)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type NavigatorCallbacks = {
 	onEnterRoom: (roomId: string) -> (),
@@ -94,12 +95,31 @@ local function rebuildRoomList(self: NavigatorState)
 			)
 			occTxt:SetAttribute("ZOffset", 8)
 
+			-- Milestone 4: Real hh_navigator.cst door access indicator on Guest Rooms
+			local nameOffsetX = 56
+			if wantType ~= "public" then
+				local mode = tostring(room.accessMode or "open")
+				local doorKey = if mode == "password"
+					then "door_password"
+					elseif mode == "doorbell" then "door_closed"
+					else "door_open"
+				local doorImg = Instance.new("ImageLabel")
+				doorImg.Name = "DoorIcon"
+				doorImg.Size = UDim2.fromOffset(18, 22)
+				doorImg.Position = UDim2.fromOffset(52, 11)
+				doorImg.BackgroundTransparency = 1
+				doorImg:SetAttribute("ZOffset", 7)
+				RealV7SpriteCache.applySprite(doorImg, "ui_chrome", doorKey)
+				doorImg.Parent = row
+				nameOffsetX = 74
+			end
+
 			local nameLbl = ClassicTheme.createLabel(
 				row,
 				"Name",
 				room.name,
-				UDim2.new(1, -134, 0, 18),
-				UDim2.fromOffset(56, 4),
+				UDim2.new(1, -(nameOffsetX + 76), 0, 18),
+				UDim2.fromOffset(nameOffsetX, 4),
 				12,
 				true,
 				ClassicTheme.Colors.TextDark,
@@ -114,8 +134,8 @@ local function rebuildRoomList(self: NavigatorState)
 				row,
 				"Sub",
 				subText,
-				UDim2.new(1, -134, 0, 16),
-				UDim2.fromOffset(56, 22),
+				UDim2.new(1, -(nameOffsetX + 76), 0, 16),
+				UDim2.fromOffset(nameOffsetX, 22),
 				10,
 				false,
 				ClassicTheme.Colors.TextMuted,

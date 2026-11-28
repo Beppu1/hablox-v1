@@ -26,6 +26,7 @@ local ChatLogic = require("../src/shared/Social/ChatLogic")
 local WindowLayoutLogic = require("../src/shared/UI/WindowLayoutLogic")
 local PacketSchemas = require("../src/shared/Net/PacketSchemas")
 
+local RoomState = require("../src/server/Room/RoomState")
 local RoomManager = require("../src/server/Room/RoomManager")
 local ChatService = require("../src/server/Social/ChatService")
 local RoomConfigStore = require("../src/server/Persistence/RoomConfigStore")
@@ -1908,6 +1909,142 @@ t:suite("28. M6 Desktop 4K & Mobile Safe-Area Compatibility (Areas 11, 24, 25)",
 				t:assertTrue(r.y <= vp.h - 82, vp.name .. " " .. id .. " titlebar stays above bottom bar")
 				t:assertTrue(r.x <= vp.w - 80, vp.name .. " " .. id .. " remains horizontally grabbable")
 			end
+		end
+	end)
+end)
+
+t:suite("29. Authentic Shockwave Assets, Exact Anchors & Multi-Level Walls", function()
+	t:test("room_arch & ui_chrome include all authentic Shockwave sprites with exact model_d tile-center anchors", function()
+		local wallL = RealV7AtlasMeta.getRect("room_arch", "wall_left_solid")
+		local wallR = RealV7AtlasMeta.getRect("room_arch", "wall_right_solid")
+		local wallLTall = RealV7AtlasMeta.getRect("room_arch", "wall_left_solid_tall")
+		local wallRTall = RealV7AtlasMeta.getRect("room_arch", "wall_right_solid_tall")
+		local doorCut = RealV7AtlasMeta.getRect("room_arch", "wall_left_door_solid")
+		local doorOpen = RealV7AtlasMeta.getRect("room_arch", "door_left_open")
+		local endL = RealV7AtlasMeta.getRect("room_arch", "wall_end_left")
+		local endR = RealV7AtlasMeta.getRect("room_arch", "wall_end_right")
+		local hilite = RealV7AtlasMeta.getRect("room_arch", "blockhilite")
+
+		t:assertTrue(wallL ~= nil and wallL.ax == 32 and wallL.ay == 132, "wall_left_solid exact anchor (32,132)")
+		t:assertTrue(wallR ~= nil and wallR.ax == 0 and wallR.ay == 133, "wall_right_solid exact anchor (0,133)")
+		t:assertTrue(wallLTall ~= nil and wallLTall.ax == 32 and wallLTall.ay == 164, "wall_left_solid_tall exact anchor (32,164)")
+		t:assertTrue(wallRTall ~= nil and wallRTall.ax == 0 and wallRTall.ay == 165, "wall_right_solid_tall exact anchor (0,165)")
+		t:assertTrue(doorCut ~= nil and doorCut.ax == 32 and doorCut.ay == 132, "wall_left_door_solid exact anchor (32,132)")
+		t:assertTrue(doorOpen ~= nil and doorOpen.ax == 32 and doorOpen.ay == 101, "door_left_open exact anchor (32,101)")
+		t:assertTrue(endL ~= nil and endL.ax == 39 and endL.ay == 116, "wall_end_left exact anchor (39,116)")
+		t:assertTrue(endR ~= nil and endR.ax == -32 and endR.ay == 117, "wall_end_right exact anchor (-32,117)")
+		t:assertTrue(hilite ~= nil and hilite.ax == 32 and hilite.ay == 16, "blockhilite exact anchor (32,16)")
+
+		for _, k in {
+			"floor_top_plain", "floor_top_wood", "floor_top_parquet",
+			"floor_slab_left", "floor_slab_right",
+			"stair_left", "stair_right", "window_double",
+			"wall_left_ornament", "wall_right_ornament",
+			"wall_left_tile", "wall_right_tile",
+			"wall_left_stripe", "wall_right_stripe",
+			"wall_end_left_tall", "wall_end_right_tall",
+		} do
+			t:assertTrue(RealV7AtlasMeta.getRect("room_arch", k) ~= nil, "room_arch has " .. k)
+		end
+
+		for _, k in {
+			"puppet_hilite_0", "puppet_hilite_1", "puppet_hilite_2", "puppet_hilite_3",
+			"corner_element", "cloud_0_left", "cloud_0_right", "cloud_1_left", "cloud_2_right",
+			"btn_e_l", "btn_e_m", "btn_e_r",
+		} do
+			t:assertTrue(RealV7AtlasMeta.getRect("ui_chrome", k) ~= nil, "ui_chrome has " .. k)
+		end
+	end)
+
+	t:test("RoomGeometry computes maxZ for multi-level rooms & RoomStyles maps real patterns", function()
+		local modelD = RoomModels.get("model_d")
+		assert(modelD ~= nil, "model_d exists")
+		local parsed = HeightmapParser.parse(modelD.heightmap)
+		local geom = RoomGeometry.build(parsed, modelD.doorX, modelD.doorY)
+		t:assertEqual(geom.maxZ, 2, "model_d maxZ == 2 for uniform top wall alignment")
+
+		local wp202 = RoomStyles.getWallPalette("202")
+		local wp204 = RoomStyles.getWallPalette("204")
+		local wp206 = RoomStyles.getWallPalette("206")
+		t:assertEqual(wp202.wallPattern, "ornament", "wall 202 uses ornament damask pattern")
+		t:assertEqual(wp204.wallPattern, "tile", "wall 204 uses checkered tile pattern")
+		t:assertEqual(wp206.wallPattern, "stripe", "wall 206 uses vertical stripe pattern")
+
+		local fs101 = RoomStyles.getFloorStyle("101")
+		local fs107 = RoomStyles.getFloorStyle("107")
+		t:assertEqual(fs101.floorPattern, "parquet", "floor 101 uses parquet pattern")
+		t:assertEqual(fs107.floorPattern, "wood", "floor 107 uses ceramic tile pattern")
+	end)
+end)
+
+t:suite("30. Pathing & Walking Regression Hardening", function()
+	t:test("Pathfinder and OccupancyGrid.canStepBetween strictly forbid diagonal cliff clipping", function()
+		-- (1,1)=0, (2,1)=3 (cliff!), (1,2)=0, (2,2)=0 -> diagonal (1,1)->(2,2) must NOT clip past cliff at (2,1)!
+		local hm = HeightmapParser.parse("xxxx\nx03x\nx00x\nxxxx")
+		local occ = OccupancyGrid.new(hm, 0, 0)
+		t:assertTrue(not occ:canStepBetween(1, 1, 2, 2, true, nil), "canStepBetween rejects diagonal across orthogonal cliff")
+		local path = Pathfinder.findPath(occ, 1, 1, 2, 2)
+		t:assertTrue(path ~= nil and #path == 2, "Pathfinder routes orthogonally around cliff (2 steps instead of 1 diagonal)")
+		if path ~= nil then
+			t:assertEqual(path[1].x, 1, "first step goes safely south to (1,2)")
+			t:assertEqual(path[1].y, 2, "first step y==2")
+			t:assertEqual(path[2].x, 2, "second step arrives at (2,2)")
+			t:assertEqual(path[2].y, 2, "second step y==2")
+		end
+	end)
+
+	t:test("RoomState.requestWalk stops cleanly when clicking current tile mid-walk", function()
+		local modelB = RoomModels.get("model_b")
+		assert(modelB ~= nil, "model_b exists")
+		local rs = RoomState.new({
+			Constants = Constants,
+			IsoCoord = IsoCoord,
+			HeightmapParser = HeightmapParser,
+			OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder,
+			FurniCatalog = FurniCatalog,
+			FurniPlacement = FurniPlacement,
+			RoomStyles = RoomStyles,
+		}, {
+			roomId = "test_stop",
+			name = "Stop Test",
+			description = "Mid-walk stop test",
+			ownerUserId = 1,
+			ownerName = "Tester",
+			roomType = "private",
+			modelId = modelB.id,
+			heightmapRaw = modelB.heightmap,
+			doorX = modelB.doorX,
+			doorY = modelB.doorY,
+			doorZ = modelB.doorZ,
+			doorDir = modelB.doorDir,
+			floorId = modelB.defaultFloorId,
+			wallId = modelB.defaultWallId,
+			maxUsers = 25,
+		}, {})
+		rs:addAvatar({
+			userId = 10,
+			name = "Walker",
+			figure = FigureCodec.DEFAULT_FIGURE_M,
+			gender = "M",
+			motto = "",
+			badgeCode = "",
+			badgeVisible = true,
+			ownedBadges = {},
+		})
+		-- Walk from door (0,3) across room to (5,3)
+		local started = rs:requestWalk(10, 5, 3, 1.0)
+		t:assertTrue(started, "walk started cleanly")
+		local av = rs:getAvatar(10)
+		t:assertTrue(av ~= nil and av.isMoving, "avatar is mid-walk")
+		if av ~= nil then
+			-- Click current arriving tile (av.x, av.y) while mid-walk -> should cancel remaining path!
+			rs:requestWalk(10, av.x, av.y, 1.1)
+			t:assertEqual(#av.path, 0, "remaining path steps cleared on stop-in-place click")
+			-- Step simulation past current step duration -> avatar stops cleanly right there instead of walking to (5,3)
+			rs:stepSimulation(2.0)
+			t:assertTrue(not av.isMoving, "avatar stopped cleanly after finishing current step")
+			t:assertTrue(av.x < 5, "avatar did not continue all the way to old destination (5,3)")
 		end
 	end)
 end)

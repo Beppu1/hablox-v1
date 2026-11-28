@@ -205,6 +205,11 @@ topHeader = TopHeaderBar.new(viewport, {
 			net:sendSwitchRoom("pub_welcome_lounge")
 		end
 	end,
+	onToggleZoom = function(): number
+		local nextZoom = renderer:toggleZoom()
+		toolbar:setZoomLabel(nextZoom)
+		return nextZoom
+	end,
 	onToggleSound = function(): boolean
 		local muted = sfx:toggleMute()
 		toolbar:showNotice(if muted then "Sound effects muted." else "Classic 2005 SFX enabled!")

@@ -1,27 +1,24 @@
 --!strict
 --[[
 	HotelView.luau
-	Exact 1:1 2005-2007 Habbo UK Hotel View Screen (matching Habborator / Habbo Ages screenshots!):
-	- Full-bleed sky (#84CCE8) + crisp 720x434 authentic hh_entry_uk.cst Hotel View exterior
-	  (orange Habbo tower, yellow HABBO HOTEL rooftop sign, hedge maze garden, London bus & cab)
-	  with gentle drifting pixel clouds.
-	- Authentic 56px SOLID BLACK `#000000` Hotel View bottom status bar:
-	  [Avatar Head + Username/Motto/"Update My Habbo ID >>"]
-	  [Console Icon + "0 New Message(s) / 0 Friend Request(s)"]
-	  [Coins Icon + "X Credits / How To get?"]
-	  [Navigator Icon + "Enter Welcome Lounge"]
-	  [HC Badge + "Habbo Club"] [? Help]
+	100% Authentic October 2005 Habbo UK Hotel View (`hh_entry_uk.cst` + `entry.visual`).
+	Matches reference image-1.png:
+	  - Full-viewport sky (#84CCE8 upper + #6FAECA horizon) with real Shockwave pixel clouds (`cloud_0/1/2`)
+	  - Crisp 720x434 original Habbo UK isometric Hotel Tower, Gardens, Bus & Flags
+	  - Iconic top-left yellow diagonal HABBO HOTEL corner ribbon (`corner_element`, 182x168)
+	  - Authentic 56px pure-black bottom dock (`HotelBlackBar`) with Console, Purse, Navigator,
+	    Enter Welcome Lounge, Habbo Club & Help icons
 ]]
 
-local ClassicTheme = require(script.Parent.ClassicTheme)
-local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
+local ClassicTheme = require("./ClassicTheme")
+local RealV7SpriteCache = require("../Render/RealV7SpriteCache")
 
 export type HotelViewCallbacks = {
 	onEnterWelcomeLounge: () -> (),
 	onOpenNavigator: () -> (),
-	onOpenWardrobe: () -> (),
 	onOpenConsole: (() -> ())?,
 	onOpenPurse: (() -> ())?,
+	onOpenWardrobe: (() -> ())?,
 	onOpenBadges: (() -> ())?,
 }
 
@@ -33,11 +30,11 @@ export type HotelViewInstance = {
 	destroy: (self: HotelViewInstance) -> (),
 }
 
-type CloudDrift = {
-	frame: Frame,
-	speed: number,
+type CloudItem = {
+	sprite: ImageLabel,
 	xScale: number,
 	yOffset: number,
+	speed: number,
 }
 
 type HotelViewState = {
@@ -47,175 +44,171 @@ type HotelViewState = {
 	_mottoLabel: TextLabel,
 	_creditsLabel: TextLabel,
 	_msgLabel: TextLabel,
-	_clouds: { CloudDrift },
+	_clouds: { CloudItem },
 }
 
 local HotelView = {}
 HotelView.__index = HotelView
 
-local BOTTOM_BAR_H = 56
-local TOP_HEADER_H = 26
-
 function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelViewInstance
+	-- Full-viewport Hotel View (zero gray header bar above!)
 	local root = Instance.new("Frame")
 	root.Name = "HotelView"
-	root.Size = UDim2.new(1, 0, 1, -TOP_HEADER_H)
-	root.Position = UDim2.fromOffset(0, TOP_HEADER_H)
-	-- Exact entry.visual Habbo UK sky color (#84CCE8)
-	root.BackgroundColor3 = Color3.fromRGB(132, 204, 232)
+	root.Size = UDim2.fromScale(1, 1)
+	root.Position = UDim2.fromOffset(0, 0)
+	root.BackgroundColor3 = Color3.fromRGB(132, 204, 232) -- Exact entry.visual #84CCE8 sky
 	root.BorderSizePixel = 0
-	root.ClipsDescendants = true
-	root.Active = true
-	root.ZIndex = 100
-	root.Visible = false
+	root.ZIndex = 700000
 	root.Parent = parent
 
-	-- REAL 1:1 October 2005 Habbo UK Hotel View artwork (720x434 from hh_entry_uk.cst!)
-	local backdrop = Instance.new("ImageLabel")
-	backdrop.Name = "HabboUKBackdrop"
-	backdrop.AnchorPoint = Vector2.new(0.5, 1)
-	backdrop.Position = UDim2.new(0.5, 0, 1, -BOTTOM_BAR_H)
-	backdrop.Size = UDim2.new(1, 0, 1, -BOTTOM_BAR_H)
-	backdrop.BackgroundTransparency = 1
-	backdrop.BorderSizePixel = 0
-	backdrop.ZIndex = 105
-	RealV7SpriteCache.applySprite(backdrop, "hotel_view", "backdrop")
-	backdrop.ScaleType = Enum.ScaleType.Fit
-	backdrop.Parent = root
+	-- Horizon sky tint matching entry.visual #6FAECA lower sky band
+	local horizon = Instance.new("Frame")
+	horizon.Name = "SkyHorizon"
+	horizon.Size = UDim2.new(1, 0, 0.44, 0)
+	horizon.Position = UDim2.new(0, 0, 0.56, -56)
+	horizon.BackgroundColor3 = Color3.fromRGB(111, 174, 202)
+	horizon.BorderSizePixel = 0
+	horizon.ZIndex = 700001
+	horizon.Parent = root
 
-	-- Subtle animated classic pixel sky clouds drifting softly across the top horizon
-	local clouds: { CloudDrift } = {}
-	local cloudSpecs = {
-		{ x = 0.08, y = 18, w = 86, h = 16, speed = 0.008 },
-		{ x = 0.42, y = 38, w = 112, h = 18, speed = 0.005 },
-		{ x = 0.74, y = 14, w = 74, h = 14, speed = 0.010 },
+	-- Real Shockwave pixel-art drifting clouds from hh_entry_uk.cst (`cloud_0_left`, `cloud_0_right`, `cloud_1_left`, `cloud_2_right`)
+	local clouds: { CloudItem } = {}
+	local cloudConfigs = {
+		{ spriteKey = "cloud_0_left",  x = 0.08, y = 26,  speed = 0.0045 },
+		{ spriteKey = "cloud_1_left",  x = 0.42, y = 18,  speed = 0.0034 },
+		{ spriteKey = "cloud_0_right", x = 0.74, y = 44,  speed = 0.0052 },
+		{ spriteKey = "cloud_2_right", x = 0.24, y = 68,  speed = 0.0028 },
 	}
-	for idx, spec in cloudSpecs do
-		local cFrame = Instance.new("Frame")
-		cFrame.Name = "SkyCloud_" .. tostring(idx)
-		cFrame.Size = UDim2.fromOffset(spec.w, spec.h)
-		cFrame.Position = UDim2.new(spec.x, 0, 0, spec.y)
-		cFrame.BackgroundColor3 = Color3.fromRGB(246, 252, 255)
-		cFrame.BackgroundTransparency = 0.35
-		cFrame.BorderSizePixel = 0
-		cFrame.ZIndex = 107
-		cFrame.Parent = root
-		table.insert(clouds, { frame = cFrame, speed = spec.speed, xScale = spec.x, yOffset = spec.y })
+	for i, cfg in ipairs(cloudConfigs) do
+		local cImg = Instance.new("ImageLabel")
+		cImg.Name = "SkyCloud_" .. tostring(i)
+		cImg.BackgroundTransparency = 1
+		cImg.BorderSizePixel = 0
+		cImg.ZIndex = 700002
+		local rect = RealV7SpriteCache.applySprite(cImg, "ui_chrome", cfg.spriteKey)
+		if rect ~= nil then
+			cImg.Size = UDim2.fromOffset(rect.w, rect.h)
+		else
+			cImg.Size = UDim2.fromOffset(64, 24)
+		end
+		cImg.Position = UDim2.new(cfg.x, 0, 0, cfg.y)
+		cImg.Parent = root
+		table.insert(clouds, {
+			sprite = cImg,
+			xScale = cfg.x,
+			yOffset = cfg.y,
+			speed = cfg.speed,
+		})
 	end
 
+	-- REAL 720x434 October 2005 Habbo UK Isometric Hotel View artwork (hh_entry_uk.cst)
+	local bgArt = Instance.new("ImageLabel")
+	bgArt.Name = "HabboUKBackdrop"
+	bgArt.Size = UDim2.new(1, 0, 1, -56)
+	bgArt.Position = UDim2.fromOffset(0, 0)
+	bgArt.BackgroundTransparency = 1
+	bgArt.ScaleType = Enum.ScaleType.Fit
+	bgArt.ZIndex = 700003
+	RealV7SpriteCache.applySprite(bgArt, "hotel_view", "backdrop")
+	bgArt.Parent = root
+
+	-- Iconic top-left yellow diagonal HABBO HOTEL corner ribbon (`hh_entry_uk.cst :: corner_element`, 182x168!)
+	local cornerRibbon = Instance.new("ImageLabel")
+	cornerRibbon.Name = "HabboCornerRibbon"
+	cornerRibbon.Size = UDim2.fromOffset(182, 168)
+	cornerRibbon.Position = UDim2.fromOffset(0, 0)
+	cornerRibbon.BackgroundTransparency = 1
+	cornerRibbon.BorderSizePixel = 0
+	cornerRibbon.ZIndex = 700005
+	RealV7SpriteCache.applySprite(cornerRibbon, "ui_chrome", "corner_element")
+	cornerRibbon.Parent = root
+
 	-- =========================================================================
-	-- EXACT SOLID BLACK `#000000` 56px HOTEL VIEW BOTTOM BAR (Habborator 1:1!)
+	-- EXACT 2005 HABBO HOTEL VIEW PURE-BLACK 56PX BOTTOM DOCK (image-1.png!)
 	-- =========================================================================
 	local blackBar = Instance.new("Frame")
 	blackBar.Name = "HotelBlackBar"
-	blackBar.Size = UDim2.new(1, 0, 0, BOTTOM_BAR_H)
-	blackBar.Position = UDim2.new(0, 0, 1, -BOTTOM_BAR_H)
+	blackBar.Size = UDim2.new(1, 0, 0, 56)
+	blackBar.Position = UDim2.new(0, 0, 1, -56)
 	blackBar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 	blackBar.BorderSizePixel = 0
-	blackBar.Active = true
-	blackBar.ZIndex = 700005
+	blackBar.ZIndex = 700006
 	blackBar.Parent = root
 
-	local barTopLine = Instance.new("Frame")
-	barTopLine.Size = UDim2.new(1, 0, 0, 1)
-	barTopLine.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
-	barTopLine.BorderSizePixel = 0
-	barTopLine.ZIndex = 700006
-	barTopLine.Parent = blackBar
+	local topEdge = Instance.new("Frame")
+	topEdge.Name = "BlackBarTopEdge"
+	topEdge.Size = UDim2.new(1, 0, 0, 1)
+	topEdge.Position = UDim2.fromOffset(0, 0)
+	topEdge.BackgroundColor3 = Color3.fromRGB(38, 44, 52)
+	topEdge.BorderSizePixel = 0
+	topEdge.ZIndex = 700007
+	topEdge.Parent = blackBar
 
-	-- 1. Left: Real layered Habbo Avatar Head + Username + Motto + "Update My Habbo ID >>"
-	local headWrap = Instance.new("Frame")
-	headWrap.Name = "MiniHead"
-	headWrap.Size = UDim2.fromOffset(40, 44)
-	headWrap.Position = UDim2.fromOffset(10, 6)
-	headWrap.BackgroundTransparency = 1
-	headWrap.ZIndex = 700006
-	headWrap.Parent = blackBar
-
-	local headParts = {
-		{ k = "std_hd_001_2_0", c = Color3.fromRGB(248, 206, 170), z = 700007 },
-		{ k = "std_fc_001_2_0", c = Color3.fromRGB(248, 206, 170), z = 700008 },
-		{ k = "std_ey_001_2_0", c = Color3.fromRGB(255, 255, 255), z = 700009 },
-		{ k = "std_hr_001_2_0", c = Color3.fromRGB(116, 72, 36), z = 700010 },
-	}
-	for _, p in headParts do
-		local img = Instance.new("ImageLabel")
-		img.BackgroundTransparency = 1
-		img.ZIndex = p.z
-		local r = RealV7SpriteCache.applySprite(img, "avatars", p.k, p.c)
-		if r ~= nil then
-			img.Size = UDim2.fromOffset(r.w, r.h)
-			img.Position = UDim2.fromOffset(20 - r.ax, 48 - r.ay)
-		end
-		img.Parent = headWrap
-	end
+	-- 1. Left: Player Habbo name & motto (click to open Wardrobe)
+	local profileZone = Instance.new("TextButton")
+	profileZone.Name = "HotelProfileZone"
+	profileZone.Size = UDim2.fromOffset(172, 44)
+	profileZone.Position = UDim2.fromOffset(14, 6)
+	profileZone.BackgroundTransparency = 1
+	profileZone.Text = ""
+	profileZone.ZIndex = 700007
+	profileZone.Parent = blackBar
 
 	local nameLabel = ClassicTheme.createLabel(
-		blackBar,
-		"HotelPlayerName",
-		"Habbo",
-		UDim2.fromOffset(145, 14),
-		UDim2.fromOffset(54, 6),
-		11,
+		profileZone,
+		"PlayerName",
+		"Habbo Guest",
+		UDim2.fromOffset(168, 16),
+		UDim2.fromOffset(0, 4),
+		12,
 		true,
 		Color3.fromRGB(255, 255, 255),
 		Enum.TextXAlignment.Left
 	)
-	nameLabel.ZIndex = 700007
+	nameLabel.ZIndex = 700008
 
 	local mottoLabel = ClassicTheme.createLabel(
-		blackBar,
-		"HotelPlayerMotto",
-		"Classic 2005 Habbo!",
-		UDim2.fromOffset(145, 13),
-		UDim2.fromOffset(54, 21),
+		profileZone,
+		"PlayerMotto",
+		"Welcome to Habbo Hotel!",
+		UDim2.fromOffset(168, 14),
+		UDim2.fromOffset(0, 22),
 		10,
 		false,
-		Color3.fromRGB(186, 186, 186),
+		Color3.fromRGB(186, 206, 224),
 		Enum.TextXAlignment.Left
 	)
-	mottoLabel.ZIndex = 700007
+	mottoLabel.ZIndex = 700008
 
-	local updateIdBtn = Instance.new("TextButton")
-	updateIdBtn.Name = "OpenLookBtn"
-	updateIdBtn.Size = UDim2.fromOffset(145, 14)
-	updateIdBtn.Position = UDim2.fromOffset(54, 36)
-	updateIdBtn.BackgroundTransparency = 1
-	updateIdBtn.BorderSizePixel = 0
-	updateIdBtn.Font = ClassicTheme.FontMain
-	updateIdBtn.Text = "Update My Habbo ID >>"
-	updateIdBtn.TextSize = 10
-	updateIdBtn.TextColor3 = Color3.fromRGB(238, 238, 238)
-	updateIdBtn.TextXAlignment = Enum.TextXAlignment.Left
-	updateIdBtn.ZIndex = 700008
-	updateIdBtn.Parent = blackBar
-	updateIdBtn.MouseButton1Click:Connect(function()
-		callbacks.onOpenWardrobe()
+	profileZone.MouseButton1Click:Connect(function()
+		if callbacks.onOpenWardrobe ~= nil then
+			callbacks.onOpenWardrobe()
+		end
 	end)
 
-	-- 2. Console Block: Yellow Console icon + "0 New Message(s) / 0 Friend Request(s)"
+	-- 2. Console Block: Yellow PDA icon + "0 New Message(s) / 0 Friend Request(s)"
 	local consoleZone = Instance.new("TextButton")
 	consoleZone.Name = "HotelConsoleZone"
-	consoleZone.Size = UDim2.fromOffset(150, 44)
-	consoleZone.Position = UDim2.fromOffset(210, 6)
+	consoleZone.Size = UDim2.fromOffset(156, 44)
+	consoleZone.Position = UDim2.fromOffset(196, 6)
 	consoleZone.BackgroundTransparency = 1
 	consoleZone.Text = ""
 	consoleZone.ZIndex = 700007
 	consoleZone.Parent = blackBar
 
 	local conIco = Instance.new("ImageLabel")
-	conIco.Size = UDim2.fromOffset(20, 35)
-	conIco.Position = UDim2.fromOffset(2, 4)
+	conIco.Size = UDim2.fromOffset(22, 33)
+	conIco.Position = UDim2.fromOffset(0, 5)
 	conIco.BackgroundTransparency = 1
 	conIco.ZIndex = 700008
-	RealV7SpriteCache.applySprite(conIco, "ui_chrome", "icon_console_dark")
+	RealV7SpriteCache.applySprite(conIco, "ui_chrome", "icon_console")
 	conIco.Parent = consoleZone
 
 	local msgLabel = ClassicTheme.createLabel(
 		consoleZone,
 		"HotelMsgCount",
 		"0 New Message(s)\n0 Friend Request(s)",
-		UDim2.fromOffset(122, 34),
+		UDim2.fromOffset(124, 34),
 		UDim2.fromOffset(28, 6),
 		10,
 		false,
@@ -231,11 +224,11 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		end
 	end)
 
-	-- 3. Purse Block: Gold Coins icon + "200 Credits / How To get?"
+	-- 3. Purse Block: Leather Purse + Gold Coins + "200 Credits / How To get?"
 	local purseZone = Instance.new("TextButton")
 	purseZone.Name = "HotelPurseZone"
 	purseZone.Size = UDim2.fromOffset(126, 44)
-	purseZone.Position = UDim2.fromOffset(368, 6)
+	purseZone.Position = UDim2.fromOffset(362, 6)
 	purseZone.BackgroundTransparency = 1
 	purseZone.Text = ""
 	purseZone.ZIndex = 700007
@@ -269,11 +262,11 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		end
 	end)
 
-	-- 4. Navigator + Quick Enter Welcome Lounge button
+	-- 4. Navigator icon + Quick Enter Welcome Lounge pill button
 	local navZone = Instance.new("TextButton")
 	navZone.Name = "OpenNavBtn"
 	navZone.Size = UDim2.fromOffset(42, 42)
-	navZone.Position = UDim2.fromOffset(502, 7)
+	navZone.Position = UDim2.fromOffset(496, 7)
 	navZone.BackgroundTransparency = 1
 	navZone.Text = ""
 	navZone.ZIndex = 700007
@@ -295,7 +288,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		"EnterWelcomeBtn",
 		"Enter Welcome Lounge",
 		146,
-		UDim2.fromOffset(552, 16),
+		UDim2.fromOffset(546, 16),
 		700008
 	)
 	enterBtn.MouseButton1Click:Connect(function()
@@ -305,8 +298,8 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	-- 5. Right: Real Habbo Club Crest (`icon_hc`) + status + Help `?` icon
 	local hcZone = Instance.new("TextButton")
 	hcZone.Name = "HotelHCZone"
-	hcZone.Size = UDim2.fromOffset(108, 44)
-	hcZone.Position = UDim2.new(1, -148, 0, 6)
+	hcZone.Size = UDim2.fromOffset(112, 44)
+	hcZone.Position = UDim2.new(1, -150, 0, 6)
 	hcZone.BackgroundTransparency = 1
 	hcZone.Text = ""
 	hcZone.ZIndex = 700007
@@ -323,8 +316,8 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	local statsLabel = ClassicTheme.createLabel(
 		hcZone,
 		"StatsText",
-		"Habbo Club\nClassic VIP",
-		UDim2.fromOffset(72, 34),
+		"Habbo Club\nJoin!",
+		UDim2.fromOffset(74, 34),
 		UDim2.fromOffset(36, 6),
 		10,
 		false,
@@ -375,7 +368,7 @@ function HotelView.update(self: HotelViewState, dt: number)
 		if c.xScale > 1.12 then
 			c.xScale = -0.18
 		end
-		c.frame.Position = UDim2.new(c.xScale, 0, 0, c.yOffset)
+		c.sprite.Position = UDim2.new(c.xScale, 0, 0, c.yOffset)
 	end
 end
 
@@ -389,10 +382,10 @@ function HotelView.setPlayerInfo(self: HotelViewState, name: string, motto: stri
 		self._mottoLabel.Text = if motto ~= "" then motto else "Classic 2005 Habbo!"
 	end
 	if credits ~= nil then
-		self._creditsLabel.Text = string.format("%d Credits\nHow To get?", credits)
+		self._creditsLabel.Text = string.format("%d Credits\nHow To get?", math.max(0, math.floor(credits)))
 	end
 	if unreadPMs ~= nil then
-		self._msgLabel.Text = string.format("%d New Message(s)\n0 Friend Request(s)", unreadPMs)
+		self._msgLabel.Text = string.format("%d New Message(s)\n0 Friend Request(s)", math.max(0, unreadPMs))
 	end
 end
 

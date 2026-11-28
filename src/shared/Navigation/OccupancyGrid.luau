@@ -387,6 +387,14 @@ function OccupancyGrid.canStepBetween(
 		if not adj1 or not adj2 then
 			return false
 		end
+		local s1z = OccupancyGrid.getEffectiveZ(self, fromX + dx, fromY)
+		local s2z = OccupancyGrid.getEffectiveZ(self, fromX, fromY + dy)
+		local cz = fromCell.effectiveZ
+		local s1Reachable = s1z ~= nil and (s1z - cz) <= Constants.MAX_STEP_UP + 1e-4 and (s1z - cz) >= -(Constants.MAX_STEP_DOWN + 1e-4)
+		local s2Reachable = s2z ~= nil and (s2z - cz) <= Constants.MAX_STEP_UP + 1e-4 and (s2z - cz) >= -(Constants.MAX_STEP_DOWN + 1e-4)
+		if not s1Reachable or not s2Reachable then
+			return false
+		end
 	end
 
 	return true

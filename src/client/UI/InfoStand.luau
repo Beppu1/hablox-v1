@@ -228,7 +228,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	local nameBg = Instance.new("ImageLabel")
 	nameBg.Size = UDim2.fromScale(1, 1)
 	nameBg.BackgroundTransparency = 1
-	nameBg.ImageTransparency = 0.18
+	nameBg.ImageTransparency = 0.28
 	nameBg.ZIndex = 111
 	RealV7SpriteCache.applySprite(nameBg, "ui_chrome", "info_name_bg")
 	nameBg.Parent = namePill
@@ -272,7 +272,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	local mottoBg = Instance.new("ImageLabel")
 	mottoBg.Size = UDim2.fromScale(1, 1)
 	mottoBg.BackgroundTransparency = 1
-	mottoBg.ImageTransparency = 0.25
+	mottoBg.ImageTransparency = 0.78
 	mottoBg.ZIndex = 111
 	RealV7SpriteCache.applySprite(mottoBg, "ui_chrome", "info_stand_txt_bg")
 	mottoBg.Parent = mottoWrap
@@ -325,24 +325,24 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	selfRow.ZIndex = 107
 	selfRow.Parent = root
 
-	local waveBtn = makeDetachedActionBtn(selfRow, "Wave", "Wave", UDim2.fromOffset(58, 19), UDim2.fromOffset(0, 0), "act_wave")
-	local sitBtn = makeDetachedActionBtn(selfRow, "Sit", "Sit", UDim2.fromOffset(56, 19), UDim2.fromOffset(61, 0), nil)
-	local danceBtn = makeDetachedActionBtn(selfRow, "Dance", "Dance", UDim2.fromOffset(60, 19), UDim2.fromOffset(120, 0), "act_dance")
+	local waveBtn = makeDetachedActionBtn(selfRow, "Wave", "Wave", UDim2.fromOffset(58, 17), UDim2.fromOffset(0, 0), "act_wave")
+	local sitBtn = makeDetachedActionBtn(selfRow, "Sit", "Sit", UDim2.fromOffset(56, 17), UDim2.fromOffset(61, 0), nil)
+	local danceBtn = makeDetachedActionBtn(selfRow, "Dance", "Dance", UDim2.fromOffset(60, 17), UDim2.fromOffset(120, 0), "act_dance")
 
-	local lookBtn = makeDetachedActionBtn(selfRow, "Look", "Change Look", UDim2.fromOffset(92, 19), UDim2.fromOffset(0, 23), nil, ClassicTheme.Colors.GoldAccent)
-	local badgeBtn = makeDetachedActionBtn(selfRow, "Badges", "Badges", UDim2.fromOffset(85, 19), UDim2.fromOffset(95, 23), nil)
+	local lookBtn = makeDetachedActionBtn(selfRow, "Look", "Change Look", UDim2.fromOffset(92, 17), UDim2.fromOffset(0, 21), nil, ClassicTheme.Colors.GoldAccent)
+	local badgeBtn = makeDetachedActionBtn(selfRow, "Badges", "Badges", UDim2.fromOffset(85, 17), UDim2.fromOffset(95, 21), nil)
 
 	local otherRow = Instance.new("Frame")
 	otherRow.Name = "OtherActions"
-	otherRow.Size = UDim2.fromOffset(180, 24)
+	otherRow.Size = UDim2.fromOffset(180, 20)
 	otherRow.Position = UDim2.fromOffset(6, 166)
 	otherRow.BackgroundTransparency = 1
 	otherRow.Visible = false
 	otherRow.ZIndex = 107
 	otherRow.Parent = root
 
-	local whisperBtn = makeDetachedActionBtn(otherRow, "Whisper", "Whisper", UDim2.fromOffset(88, 20), UDim2.fromOffset(0, 0), nil, ClassicTheme.Colors.GoldAccent)
-	local ignoreBtn = makeDetachedActionBtn(otherRow, "Ignore", "Ignore", UDim2.fromOffset(88, 20), UDim2.fromOffset(92, 0), nil)
+	local whisperBtn = makeDetachedActionBtn(otherRow, "Whisper", "Whisper", UDim2.fromOffset(88, 17), UDim2.fromOffset(0, 0), nil, ClassicTheme.Colors.GoldAccent)
+	local ignoreBtn = makeDetachedActionBtn(otherRow, "Ignore", "Ignore", UDim2.fromOffset(88, 17), UDim2.fromOffset(92, 0), nil)
 
 	local self: InfoStandState = {
 		_root = root,

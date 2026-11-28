@@ -48,6 +48,7 @@ export type StageBounds = {
 
 export type BuiltRoomGeometry = {
 	scale: number,
+	maxZ: number,
 	tiles: { FloorTileDesc },
 	walls: { WallSegmentDesc },
 	bounds: StageBounds,
@@ -79,6 +80,7 @@ function RoomGeometry.build(
 	local maxX = -math.huge
 	local minY = math.huge
 	local maxY = -math.huge
+	local maxFloorZ = 0
 
 	local function includePoint(px: number, py: number)
 		if px < minX then
@@ -100,6 +102,9 @@ function RoomGeometry.build(
 		for x = 0, heightmap.width - 1 do
 			local z = heightmap:getHeight(x, y)
 			if z ~= nil then
+				if z > maxFloorZ then
+					maxFloorZ = z
+				end
 				local isDoor = (x == doorX and y == doorY)
 				local sx, sy = IsoCoord.gridToStageRounded(x, y, z, s)
 
@@ -227,6 +232,7 @@ function RoomGeometry.build(
 
 	return {
 		scale = s,
+		maxZ = maxFloorZ,
 		tiles = tiles,
 		walls = walls,
 		bounds = bounds,

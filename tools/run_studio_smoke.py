@@ -663,13 +663,16 @@ clickBtn("CatalogBtn")
 clickBtn("PurseBtn")
 clickBtn("ConsoleBtn")
 clickBtn("HelpBtn")
-clickBtn("LookBtn")
 clickBtn("BadgeBtn")
 clickBtn("InfoBtn")
 clickBtn("SettingsBtn")
-clickBtn("ZoomBtn")
+local topHdrCtrl = vp:FindFirstChild("TopHeaderBar")
+assert(topHdrCtrl ~= nil, "TopHeaderBar corner utility cluster missing!")
+local zoomBtn = topHdrCtrl:FindFirstChild("HeaderZoomBtn", true)
+assert(zoomBtn ~= nil, "HeaderZoomBtn missing!")
+zoomBtn.MouseButton1Click:_fire()
 for _ = 1, 5 do renderSteppedSig:_fire(1 / 60) end
-clickBtn("ZoomBtn")
+zoomBtn.MouseButton1Click:_fire()
 
 -- Milestone 4 Live Verification: Purse starting 200c -> Daily +50c -> Voucher HABLOX2005 (+100c) -> 350c!
 local pursePip = toolbar:FindFirstChild("CreditsPip", true)
@@ -746,18 +749,20 @@ end
 assert(#bubbles:GetChildren() >= 2, "M5 Frank NPC bot did not reply with a chat balloon!")
 print("OK: Milestone 5 live checks (Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, Frank NPC bot reply) verified!")
 
--- 1:1 Habborator Classic UI Overhaul live checks!
-local topHdr = vp:FindFirstChild("HabboTopHeader")
-assert(topHdr ~= nil, "1:1 HabboTopHeader (#474747 Habbo UK header) missing!")
+-- 1:1 Authentic Habbo Shockwave Overhaul live checks!
+local topHdr = vp:FindFirstChild("TopHeaderBar")
+assert(topHdr ~= nil, "Corner TopHeaderBar utility cluster missing!")
 local hdrSoundBtn = topHdr:FindFirstChild("HeaderSoundBtn", true)
-local hdrHotelBtn = topHdr:FindFirstChild("HeaderHotelLink", true)
-assert(hdrSoundBtn ~= nil and hdrHotelBtn ~= nil, "1:1 HabboTopHeader buttons missing!")
+assert(hdrSoundBtn ~= nil, "HeaderSoundBtn missing!")
 hdrSoundBtn.MouseButton1Click:_fire()
 assert(hdrSoundBtn.Text == "SFX: OFF", "TopHeaderBar SFX mute toggle did not update to SFX: OFF!")
 hdrSoundBtn.MouseButton1Click:_fire()
 assert(hdrSoundBtn.Text == "SFX: ON", "TopHeaderBar SFX unmute toggle did not update to SFX: ON!")
-hdrHotelBtn.MouseButton1Click:_fire()
+local infoLookBtn = infoStand:FindFirstChild("Look", true)
+assert(infoLookBtn ~= nil, "InfoStand Look button missing!")
+infoLookBtn.MouseButton1Click:_fire()
 assert(hv:FindFirstChild("HotelBlackBar") ~= nil, "1:1 HotelView 56px black dock missing!")
+assert(hv:FindFirstChild("HabboCornerRibbon") ~= nil, "1:1 HotelView authentic corner_element yellow ribbon missing!")
 assert(catWin:FindFirstChild("FrontpageArea", true) ~= nil and catWin:FindFirstChild("FunkyStarburst", true) ~= nil,
 	"1:1 Catalogue Frontpage + FunkyStarburst missing!")
 local conWin = vp:FindFirstChild("Win_console", true)
@@ -766,7 +771,9 @@ local badgeWin = vp:FindFirstChild("Win_badges", true)
 assert(badgeWin ~= nil and badgeWin:FindFirstChild("EmblemViewer", true) ~= nil, "1:1 Badge char_part_viewer missing!")
 local wardWin = vp:FindFirstChild("Win_wardrobe", true)
 assert(wardWin ~= nil and wardWin:FindFirstChild("InfoPlate", true) ~= nil, "1:1 Wardrobe real V7 avatar + info_plate missing!")
-print("OK: 1:1 Classic Habbo UI Overhaul live checks (TopHeaderBar, HotelBlackBar, Catalogue Frontpage/Teasers, 9-slice Console PDA, Badges Viewer, Real Avatar Wardrobe) verified!")
+local handWin = vp:FindFirstChild("Win_hand", true)
+assert(handWin ~= nil and handWin:FindFirstChild("GiantHandSprite", true) ~= nil, "1:1 Giant Hand sprite missing!")
+print("OK: 1:1 Authentic Habbo Shockwave Overhaul live checks (CornerRibbon, HotelBlackBar, Spinning Arrow, Top-Right Giant Hand, Catalogue, Console PDA, Badges, Wardrobe) verified!")
 
 -- Milestone 6 live checks: Area 22 (20 consecutive room changes memory/pool stability) + Area 24/25 (4K & Mobile resize + Touch tap-vs-pan)!
 local m6Rooms = { "pub_welcome_lounge", "pub_cafe_ole", "pub_sun_terrace", "pub_club_massiva", "pub_theatredrome" }

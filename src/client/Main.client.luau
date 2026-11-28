@@ -1,13 +1,14 @@
 --!strict
 --[[
 	Main.client.luau
-	Roblox Client bootstrap for Hablox v1 (Milestones 1 & 2).
+	Roblox Client bootstrap for Hablox v1 (Milestones 1, 2 & 3).
 	Creates the full-screen classic 2005-2006 2D Habbo Hotel interface:
 	- Suppresses default Roblox 3D HUD & default TextChatService window/input bar
 	- Manages Hotel View <-> Room transitions
-	- Orchestrates RoomRenderer, CameraController, RoomInputController, WindowManager,
-	  NavigatorWindow, WardrobeWindow, BadgeWindow, InfoStand, RoomInfoWindow,
-	  V7 ChatBubbles, Toolbar, and V7 IgnoreList.
+	- Orchestrates RoomRenderer (unified furni+avatar depth sort + ghost preview),
+	  CameraController, RoomInputController, WindowManager, NavigatorWindow,
+	  WardrobeWindow, BadgeWindow, HandWindow, CatalogWindow (with Spaces),
+	  InfoStand, FurniStand, RoomInfoWindow, V7 ChatBubbles, Toolbar, and V7 IgnoreList.
 ]]
 
 local Players = game:GetService("Players")
@@ -29,7 +30,10 @@ local HotelView = require(script.Parent.UI.HotelView)
 local NavigatorWindow = require(script.Parent.UI.NavigatorWindow)
 local WardrobeWindow = require(script.Parent.UI.WardrobeWindow)
 local BadgeWindow = require(script.Parent.UI.BadgeWindow)
+local HandWindow = require(script.Parent.UI.HandWindow)
+local CatalogWindow = require(script.Parent.UI.CatalogWindow)
 local InfoStand = require(script.Parent.UI.InfoStand)
+local FurniStand = require(script.Parent.UI.FurniStand)
 local RoomInfoWindow = require(script.Parent.UI.RoomInfoWindow)
 local ChatBubbles = require(script.Parent.UI.ChatBubbles)
 local Toolbar = require(script.Parent.UI.Toolbar)
@@ -37,7 +41,6 @@ local Toolbar = require(script.Parent.UI.Toolbar)
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
 
--- Suppress default Roblox CoreGui + built-in TextChat UI so only classic Habbo UI renders
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
 end)
@@ -52,7 +55,6 @@ pcall(function()
 	end
 end)
 
--- Root 2D ScreenGui (ZIndexBehavior.Global for exact isometric + window layering)
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "HabloxClassic2D"
 screenGui.IgnoreGuiInset = true
@@ -67,7 +69,6 @@ viewport.BorderSizePixel = 0
 viewport.Size = UDim2.fromScale(1, 1)
 viewport.Parent = screenGui
 
--- Client session state
 local currentRoomId: string? = nil
 local currentRoomMeta: any = nil
 local cachedRooms: { any } = {}
@@ -78,19 +79,31 @@ local renderer = RoomRenderer.new(viewport, camera)
 local windowManager = WindowManager.new(viewport, 600000)
 local chatBubbles = ChatBubbles.new(viewport)
 
--- Forward declarations for mutual UI callbacks
 local net: ClientNet.ClientNetInstance
 local hotelView: HotelView.HotelViewInstance
 local navigator: NavigatorWindow.NavigatorInstance
 local wardrobe: WardrobeWindow.WardrobeInstance
 local badgeWindow: BadgeWindow.BadgeWindowInstance
+local handWindow: HandWindow.HandWindowInstance
+local catalogWindow: CatalogWindow.CatalogWindowInstance
 local infoStand: InfoStand.InfoStandInstance
+local furniStand: FurniStand.FurniStandInstance
 local roomInfo: RoomInfoWindow.RoomInfoInstance
 local toolbar: Toolbar.ToolbarInstance
 local inputController: RoomInputController.InputControllerInstance
 
 local function getLocalAvatarData(): any?
 	return renderer:getAvatarInspectData(localPlayer.UserId)
+end
+
+local function canModifyCurrentRoom(): boolean
+	if currentRoomMeta == nil or currentRoomMeta.roomType == "public" then
+		return false
+	end
+	if currentRoomMeta.ownerUserId == 0 then
+		return true
+	end
+	return currentRoomMeta.ownerUserId == localPlayer.UserId
 end
 
 local function updateHotelStatsFromRooms(rooms: { any })
@@ -108,6 +121,7 @@ local function enterHotelView(rooms: { any }?)
 	renderer:setVisible(false)
 	inputController:setEnabled(false)
 	infoStand:hide()
+	furniStand:hide()
 	roomInfo.window:hide()
 	chatBubbles:clear()
 	hotelView:setVisible(true)
@@ -132,7 +146,6 @@ local function refreshCurrentRoomInfo()
 	)
 end
 
--- Build Classic Windows & Views
 hotelView = HotelView.new(viewport, {
 	onEnterWelcomeLounge = function()
 		net:sendSwitchRoom("pub_welcome_lounge")
@@ -173,6 +186,51 @@ badgeWindow = BadgeWindow.new(windowManager, {
 	onApplyBadge = function(badgeCode: string, visible: boolean)
 		net:sendSetBadge(badgeCode, visible)
 		toolbar:showNotice(if visible then ("Equipped badge: " .. badgeCode) else "Badge hidden")
+	end,
+})
+
+handWindow = HandWindow.new(windowManager, {
+	onStartPlace = function(itemId: string, defId: string)
+		if currentRoomId == nil then
+			toolbar:showNotice("Enter a Guest Room first to place furniture!")
+			return
+		end
+		if not canModifyCurrentRoom() then
+			toolbar:showNotice("You can only place furniture in your own Guest Room (or Classic Starter rooms)!")
+			return
+		end
+		renderer:setSelectedFurni(nil)
+		renderer:setSelectedUser(nil)
+		infoStand:hide()
+		furniStand:hide()
+		renderer:startPlacementGhost("place", itemId, defId, nil)
+		toolbar:showNotice("Hover a tile to place · [R] Rotate · [Click] Confirm · [Esc/Right-Click] Cancel")
+	end,
+	onOpenCatalog = function()
+		catalogWindow:show()
+	end,
+})
+
+catalogWindow = CatalogWindow.new(windowManager, {
+	onAcquireFurni = function(defId: string)
+		net:sendCatalogAcquire(defId)
+		toolbar:showNotice("Added to your Hand! Open 'Hand' to place it in a Guest Room.")
+	end,
+	onApplyWall = function(wallId: string)
+		if currentRoomId == nil or not canModifyCurrentRoom() then
+			toolbar:showNotice("Enter your Guest Room to change wallpaper!")
+			return
+		end
+		net:sendSetRoomStyle(wallId, nil)
+		toolbar:showNotice("Applied wallpaper #" .. wallId .. "!")
+	end,
+	onApplyFloor = function(floorId: string)
+		if currentRoomId == nil or not canModifyCurrentRoom() then
+			toolbar:showNotice("Enter your Guest Room to change floor pattern!")
+			return
+		end
+		net:sendSetRoomStyle(nil, floorId)
+		toolbar:showNotice("Applied floor #" .. floorId .. "!")
 	end,
 })
 
@@ -218,6 +276,28 @@ infoStand = InfoStand.new(viewport, {
 	end,
 })
 
+furniStand = FurniStand.new(viewport, {
+	onClose = function()
+		renderer:setSelectedFurni(nil)
+	end,
+	onMove = function(itemId: string, defId: string, dir: number)
+		furniStand:hide()
+		renderer:startPlacementGhost("move", itemId, defId, dir)
+		toolbar:showNotice("Move mode · Hover destination · [R] Rotate · [Click] Confirm · [Esc] Cancel")
+	end,
+	onRotate = function(itemId: string, x: number, y: number, nextDir: number)
+		net:sendMoveFurni(itemId, x, y, nextDir)
+	end,
+	onPickup = function(itemId: string)
+		net:sendPickupFurni(itemId)
+		furniStand:hide()
+		renderer:setSelectedFurni(nil)
+	end,
+	onToggle = function(itemId: string)
+		net:sendToggleFurni(itemId)
+	end,
+})
+
 toolbar = Toolbar.new(viewport, {
 	onHotelView = function()
 		if currentRoomId ~= nil then
@@ -228,6 +308,12 @@ toolbar = Toolbar.new(viewport, {
 	end,
 	onToggleNavigator = function()
 		navigator:toggle()
+	end,
+	onToggleHand = function()
+		handWindow:toggle()
+	end,
+	onToggleCatalog = function()
+		catalogWindow:toggle()
 	end,
 	onToggleWardrobe = function()
 		local me = getLocalAvatarData()
@@ -269,6 +355,8 @@ toolbar = Toolbar.new(viewport, {
 
 inputController = RoomInputController.new(renderer, camera, {
 	onAvatarClicked = function(userId: number)
+		renderer:setSelectedFurni(nil)
+		furniStand:hide()
 		renderer:setSelectedUser(userId)
 		local data = renderer:getAvatarInspectData(userId)
 		if data ~= nil then
@@ -278,13 +366,24 @@ inputController = RoomInputController.new(renderer, camera, {
 			end
 		end
 	end,
+	onFurniClicked = function(itemId: string, isDoubleClick: boolean)
+		renderer:setSelectedUser(nil)
+		infoStand:hide()
+		renderer:setSelectedFurni(itemId)
+		local data = renderer:getFurniInspectData(itemId)
+		if data ~= nil then
+			furniStand:showFurni(data, canModifyCurrentRoom())
+			if isDoubleClick and data.def ~= nil and data.def.interactionType ~= "none" then
+				net:sendToggleFurni(itemId)
+			end
+		end
+	end,
 	onTileClicked = function(x: number, y: number)
 		net:sendWalk(x, y)
 	end,
 	onDoorClicked = function(x: number, y: number)
 		local me = getLocalAvatarData()
 		if me ~= nil and me.x == x and me.y == y then
-			-- Classic V9 UX: clicking doorway while on doorway exits to Hotel View
 			net:sendLeaveRoom()
 		else
 			net:sendWalk(x, y)
@@ -293,10 +392,34 @@ inputController = RoomInputController.new(renderer, camera, {
 	end,
 	onEmptyClicked = function()
 		renderer:setSelectedUser(nil)
+		renderer:setSelectedFurni(nil)
 		infoStand:hide()
+		furniStand:hide()
 	end,
 	onZoomToggled = function(nextZoom: number)
 		toolbar:setZoomLabel(nextZoom)
+	end,
+	onGhostConfirm = function(mode: "place" | "move", itemId: string, x: number, y: number, dir: number, valid: boolean)
+		if not valid then
+			toolbar:showNotice("Cannot place furniture on that tile!")
+			return
+		end
+		renderer:clearPlacementGhost()
+		if mode == "place" then
+			net:sendPlaceFurni(itemId, x, y, dir)
+		else
+			net:sendMoveFurni(itemId, x, y, dir)
+		end
+	end,
+	onGhostCancel = function()
+		renderer:clearPlacementGhost()
+		toolbar:showNotice("Cancelled placement.")
+	end,
+	onGhostRotate = function()
+		local nextDir = renderer:rotatePlacementGhost()
+		if nextDir ~= nil then
+			toolbar:showNotice("Rotated furniture (dir " .. tostring(nextDir) .. ")")
+		end
 	end,
 })
 
@@ -309,6 +432,7 @@ net = ClientNet.new({
 		inputController:setEnabled(true)
 		chatBubbles:clear()
 		infoStand:hide()
+		furniStand:hide()
 
 		renderer:loadRoom(snapshot)
 		toolbar:setInRoom(true, snapshot.name)
@@ -354,6 +478,34 @@ net = ClientNet.new({
 			infoStand:refreshIfShowing(data, packet.userId == localPlayer.UserId)
 		end
 	end,
+	onInventorySnapshot = function(packet: any)
+		if type(packet) == "table" and type(packet.items) == "table" then
+			handWindow:setItems(packet.items)
+		end
+	end,
+	onFurniPlaced = function(packet: any)
+		renderer:addFurni(packet)
+	end,
+	onFurniUpdated = function(packet: any)
+		renderer:updateFurni(packet)
+		local data = renderer:getFurniInspectData(packet.itemId)
+		if data ~= nil then
+			furniStand:refreshIfShowing(data, canModifyCurrentRoom())
+		end
+	end,
+	onFurniRemoved = function(packet: any)
+		renderer:removeFurni(packet.itemId)
+		if furniStand:getSelectedItemId() == packet.itemId then
+			furniStand:hide()
+		end
+	end,
+	onRoomStyleUpdated = function(packet: any)
+		if currentRoomMeta ~= nil and packet.roomId == currentRoomId then
+			currentRoomMeta.wallId = packet.wallId
+			currentRoomMeta.floorId = packet.floorId
+			renderer:applyRoomStyle(packet.wallId, packet.floorId)
+		end
+	end,
 	onSystemError = function(packet: any)
 		if type(packet) == "table" and type(packet.message) == "string" then
 			toolbar:showNotice(packet.message)
@@ -363,7 +515,6 @@ net = ClientNet.new({
 		if currentRoomId == nil then
 			return
 		end
-		-- V7 Ignore List: suppress messages from ignored senders
 		if senderUserId ~= localPlayer.UserId and ignoreList:isIgnored(senderUserId) then
 			return
 		end

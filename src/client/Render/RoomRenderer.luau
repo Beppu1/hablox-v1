@@ -1,9 +1,10 @@
 --!strict
 --[[
 	RoomRenderer.luau
-	Client-side 2D Habbo room render orchestrator (Milestones 1 & 2).
-	Owns the integer-aligned Stage Frame, SpritePool, FloorWallView (with diamond hiliter),
-	AvatarViews, DepthSortEngine instance, avatar hit-testing & selection, and zoom/pan layout.
+	Client-side 2D Habbo room render orchestrator (Milestones 1, 2 & 3).
+	Owns the integer-aligned Stage Frame, SpritePool, FloorWallView (dynamic RoomStyles + hiliter),
+	AvatarViews, FurniViews, unified DepthSortEngine (interleaving avatars + multi-tile stacked furni),
+	real-time Placement/Move Ghost preview, avatar & furni hit-testing, and zoom/pan layout.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,10 +15,24 @@ local HeightmapParser = require(Shared.Room.HeightmapParser)
 local RoomGeometry = require(Shared.Room.RoomGeometry)
 local IsoCoord = require(Shared.Isometric.IsoCoord)
 local DepthSortEngine = require(Shared.Isometric.DepthSortEngine)
+local FurniCatalog = require(Shared.Furniture.FurniCatalog)
+local FurniPlacement = require(Shared.Furniture.FurniPlacement)
 
 local SpritePool = require(script.Parent.SpritePool)
 local FloorWallView = require(script.Parent.FloorWallView)
+local FurniView = require(script.Parent.FurniView)
 local AvatarView = require(script.Parent.Parent.Avatar.AvatarView)
+
+export type PlacementGhostState = {
+	mode: "place" | "move",
+	itemId: string,
+	defId: string,
+	dir: number,
+	valid: boolean,
+	hoverX: number?,
+	hoverY: number?,
+	resolvedZ: number,
+}
 
 export type RoomRendererInstance = {
 	loadRoom: (self: RoomRendererInstance, snapshot: any) -> (),
@@ -30,12 +45,23 @@ export type RoomRendererInstance = {
 	handleAvatarStep: (self: RoomRendererInstance, packet: any, nowSec: number) -> (),
 	handleAvatarStop: (self: RoomRendererInstance, packet: any) -> (),
 	handleAvatarUpdated: (self: RoomRendererInstance, packet: any) -> (),
+	addFurni: (self: RoomRendererInstance, furniData: any) -> (),
+	updateFurni: (self: RoomRendererInstance, furniData: any) -> (),
+	removeFurni: (self: RoomRendererInstance, itemId: string) -> (),
+	applyRoomStyle: (self: RoomRendererInstance, wallId: string, floorId: string) -> (),
 	setHoverTile: (self: RoomRendererInstance, x: number?, y: number?) -> (),
 	setSelectedUser: (self: RoomRendererInstance, userId: number?) -> (),
+	setSelectedFurni: (self: RoomRendererInstance, itemId: string?) -> (),
+	startPlacementGhost: (self: RoomRendererInstance, mode: "place" | "move", itemId: string, defId: string, initialDir: number?) -> (),
+	rotatePlacementGhost: (self: RoomRendererInstance) -> number?,
+	clearPlacementGhost: (self: RoomRendererInstance) -> (),
+	getPlacementGhost: (self: RoomRendererInstance) -> PlacementGhostState?,
 	pickAvatarAtScreen: (self: RoomRendererInstance, screenX: number, screenY: number) -> number?,
+	pickFurniAtScreen: (self: RoomRendererInstance, screenX: number, screenY: number) -> string?,
 	pickTileAtScreen: (self: RoomRendererInstance, screenX: number, screenY: number) -> (number?, number?),
 	getDoorTile: (self: RoomRendererInstance) -> (number?, number?),
 	getAvatarInspectData: (self: RoomRendererInstance, userId: number) -> any?,
+	getFurniInspectData: (self: RoomRendererInstance, itemId: string) -> any?,
 	getAvatarScreenHead: (self: RoomRendererInstance, userId: number) -> (number?, number?),
 	getAvatarShirtRgb: (self: RoomRendererInstance, userId: number) -> { number },
 	getAvatarCount: (self: RoomRendererInstance) -> number,
@@ -52,6 +78,10 @@ type RendererState = {
 	_depthSorter: DepthSortEngine.DepthSortEngineInstance,
 	_avatars: { [number]: AvatarView.AvatarViewInstance },
 	_avatarCount: number,
+	_furniViews: { [string]: FurniView.FurniViewInstance },
+	_furniData: { [string]: any },
+	_wallId: string,
+	_floorId: string,
 	_heightmap: HeightmapParser.ParsedHeightmap?,
 	_geometry: RoomGeometry.BuiltRoomGeometry?,
 	_doorX: number?,
@@ -59,6 +89,9 @@ type RendererState = {
 	_hoverX: number?,
 	_hoverY: number?,
 	_selectedUserId: number?,
+	_selectedFurniId: string?,
+	_ghostState: PlacementGhostState?,
+	_ghostView: FurniView.FurniViewInstance?,
 }
 
 local RoomRenderer = {}
@@ -85,6 +118,10 @@ function RoomRenderer.new(viewport: Frame, camera: any): RoomRendererInstance
 		_depthSorter = depthSorter,
 		_avatars = {},
 		_avatarCount = 0,
+		_furniViews = {},
+		_furniData = {},
+		_wallId = "201",
+		_floorId = "203",
 		_heightmap = nil,
 		_geometry = nil,
 		_doorX = nil,
@@ -92,18 +129,37 @@ function RoomRenderer.new(viewport: Frame, camera: any): RoomRendererInstance
 		_hoverX = nil,
 		_hoverY = nil,
 		_selectedUserId = nil,
+		_selectedFurniId = nil,
+		_ghostState = nil,
+		_ghostView = nil,
 	}
 
 	setmetatable(self :: any, RoomRenderer)
 	return (self :: any) :: RoomRendererInstance
 end
 
+function RoomRenderer.clearPlacementGhost(self: RendererState)
+	if self._ghostView ~= nil then
+		self._ghostView:destroy()
+		self._ghostView = nil
+	end
+	self._ghostState = nil
+end
+
 function RoomRenderer.clearRoom(self: RendererState)
+	RoomRenderer.clearPlacementGhost(self)
 	for _, av in self._avatars do
 		av:destroy()
 	end
 	table.clear(self._avatars)
 	self._avatarCount = 0
+
+	for _, fv in self._furniViews do
+		fv:destroy()
+	end
+	table.clear(self._furniViews)
+	table.clear(self._furniData)
+
 	self._depthSorter:clear()
 	self._floorWallView:clear()
 	self._floorWallView:updateHiliter(nil, nil, self._camera.zoom)
@@ -114,6 +170,7 @@ function RoomRenderer.clearRoom(self: RendererState)
 	self._hoverX = nil
 	self._hoverY = nil
 	self._selectedUserId = nil
+	self._selectedFurniId = nil
 end
 
 function RoomRenderer.setVisible(self: RendererState, visible: boolean)
@@ -129,6 +186,8 @@ function RoomRenderer.loadRoom(self: RendererState, snapshot: any)
 	self._geometry = geom
 	self._doorX = snapshot.doorX
 	self._doorY = snapshot.doorY
+	self._wallId = snapshot.wallId or "201"
+	self._floorId = snapshot.floorId or "203"
 
 	local vpSize = self._viewport.AbsoluteSize
 	if vpSize.X <= 0 or vpSize.Y <= 0 then
@@ -136,12 +195,25 @@ function RoomRenderer.loadRoom(self: RendererState, snapshot: any)
 	end
 	self._camera:centerOnBounds(geom.bounds, vpSize)
 	self._camera:applyToStage(self._stage)
-	self._floorWallView:build(geom, self._camera.zoom)
+	self._floorWallView:build(geom, self._camera.zoom, self._wallId, self._floorId)
 
+	if type(snapshot.furni) == "table" then
+		for _, fData in snapshot.furni do
+			RoomRenderer.addFurni(self, fData)
+		end
+	end
 	if type(snapshot.avatars) == "table" then
 		for _, avData in snapshot.avatars do
 			RoomRenderer.addAvatar(self, avData)
 		end
+	end
+end
+
+function RoomRenderer.applyRoomStyle(self: RendererState, wallId: string, floorId: string)
+	self._wallId = wallId
+	self._floorId = floorId
+	if self._geometry ~= nil then
+		self._floorWallView:build(self._geometry, self._camera.zoom, self._wallId, self._floorId)
 	end
 end
 
@@ -154,7 +226,7 @@ function RoomRenderer.toggleZoom(self: RendererState): number
 	self._camera:setZoom(nextZoom, vpSize)
 	self._camera:applyToStage(self._stage)
 	if self._geometry ~= nil then
-		self._floorWallView:build(self._geometry, self._camera.zoom)
+		self._floorWallView:build(self._geometry, self._camera.zoom, self._wallId, self._floorId)
 	end
 	return self._camera.zoom
 end
@@ -174,7 +246,7 @@ function RoomRenderer.addAvatar(self: RendererState, avatarData: any)
 	local existing = self._avatars[avatarData.userId]
 	if existing ~= nil then
 		existing:destroy()
-		self._depthSorter:remove(tostring(avatarData.userId))
+		self._depthSorter:remove("a:" .. tostring(avatarData.userId))
 		self._avatarCount = math.max(0, self._avatarCount - 1)
 	end
 	local view = AvatarView.new(self._stage, avatarData)
@@ -187,7 +259,7 @@ function RoomRenderer.removeAvatar(self: RendererState, userId: number)
 	if existing ~= nil then
 		existing:destroy()
 		self._avatars[userId] = nil
-		self._depthSorter:remove(tostring(userId))
+		self._depthSorter:remove("a:" .. tostring(userId))
 		self._avatarCount = math.max(0, self._avatarCount - 1)
 	end
 	if self._selectedUserId == userId then
@@ -230,6 +302,131 @@ function RoomRenderer.handleAvatarUpdated(self: RendererState, packet: any)
 	av:applyUpdate(packet)
 end
 
+-- =========================================================================
+-- Milestone 3: Furni lifecycle & Ghost Preview
+-- =========================================================================
+
+function RoomRenderer.addFurni(self: RendererState, furniData: any)
+	local existing = self._furniViews[furniData.itemId]
+	if existing ~= nil then
+		existing:destroy()
+		self._depthSorter:remove("f:" .. furniData.itemId)
+	end
+	local view = FurniView.new(self._stage, furniData, false)
+	if view ~= nil then
+		self._furniViews[furniData.itemId] = view
+		self._furniData[furniData.itemId] = {
+			itemId = furniData.itemId,
+			defId = furniData.defId,
+			ownerUserId = furniData.ownerUserId,
+			ownerName = furniData.ownerName,
+			x = furniData.x,
+			y = furniData.y,
+			z = furniData.z,
+			dir = furniData.dir,
+			state = furniData.state or 0,
+		}
+		if self._selectedFurniId == furniData.itemId then
+			view:setSelected(true)
+		end
+	end
+end
+
+function RoomRenderer.updateFurni(self: RendererState, furniData: any)
+	local view = self._furniViews[furniData.itemId]
+	if view == nil then
+		RoomRenderer.addFurni(self, furniData)
+		return
+	end
+	view:updateData(furniData)
+	self._furniData[furniData.itemId] = {
+		itemId = furniData.itemId,
+		defId = furniData.defId,
+		ownerUserId = furniData.ownerUserId,
+		ownerName = furniData.ownerName,
+		x = furniData.x,
+		y = furniData.y,
+		z = furniData.z,
+		dir = furniData.dir,
+		state = furniData.state or 0,
+	}
+end
+
+function RoomRenderer.removeFurni(self: RendererState, itemId: string)
+	local view = self._furniViews[itemId]
+	if view ~= nil then
+		view:destroy()
+		self._furniViews[itemId] = nil
+	end
+	self._furniData[itemId] = nil
+	self._depthSorter:remove("f:" .. itemId)
+	if self._selectedFurniId == itemId then
+		self._selectedFurniId = nil
+	end
+end
+
+function RoomRenderer.startPlacementGhost(
+	self: RendererState,
+	mode: "place" | "move",
+	itemId: string,
+	defId: string,
+	initialDir: number?
+)
+	RoomRenderer.clearPlacementGhost(self)
+	local def = FurniCatalog.get(defId)
+	if def == nil then
+		return
+	end
+	local dir = initialDir or def.allowedDirs[1] or 0
+	if not FurniCatalog.isAllowedDirection(def, dir) then
+		dir = def.allowedDirs[1] or 0
+	end
+	local gv = FurniView.new(self._stage, {
+		itemId = itemId,
+		defId = defId,
+		x = self._hoverX or 1,
+		y = self._hoverY or 1,
+		z = 0,
+		dir = dir,
+		state = 0,
+	}, true)
+	if gv == nil then
+		return
+	end
+	gv:setVisible(false)
+	self._ghostView = gv
+	self._ghostState = {
+		mode = mode,
+		itemId = itemId,
+		defId = defId,
+		dir = dir,
+		valid = false,
+		hoverX = self._hoverX,
+		hoverY = self._hoverY,
+		resolvedZ = 0,
+	}
+end
+
+function RoomRenderer.rotatePlacementGhost(self: RendererState): number?
+	local gs = self._ghostState
+	if gs == nil then
+		return nil
+	end
+	local def = FurniCatalog.get(gs.defId)
+	if def == nil then
+		return nil
+	end
+	gs.dir = FurniCatalog.nextAllowedDirection(def, gs.dir)
+	if self._ghostView ~= nil then
+		self._ghostView:updateData({ dir = gs.dir })
+	end
+	return gs.dir
+end
+
+function RoomRenderer.getPlacementGhost(self: RendererState): PlacementGhostState?
+	return self._ghostState
+end
+
 function RoomRenderer.setHoverTile(self: RendererState, x: number?, y: number?)
 	self._hoverX = x
 	self._hoverY = y
@@ -239,6 +436,13 @@ function RoomRenderer.setSelectedUser(self: RendererState, userId: number?)
 	self._selectedUserId = userId
 	for uid, av in self._avatars do
 		av:setSelected(uid == userId)
+	end
+end
+
+function RoomRenderer.setSelectedFurni(self: RendererState, itemId: string?)
+	self._selectedFurniId = itemId
+	for fid, fv in self._furniViews do
+		fv:setSelected(fid == itemId)
 	end
 end
 
@@ -252,6 +456,22 @@ function RoomRenderer.pickAvatarAtScreen(self: RendererState, screenX: number, s
 			if depth > bestDepth then
 				bestDepth = depth
 				bestId = uid
+			end
+		end
+	end
+	return bestId
+end
+
+function RoomRenderer.pickFurniAtScreen(self: RendererState, screenX: number, screenY: number): string?
+	local stageX, stageY = self._camera:screenToStage(screenX, screenY)
+	local bestId: string? = nil
+	local bestDepth = -math.huge
+	for fid, fv in self._furniViews do
+		if fv:hitTestStage(stageX, stageY) then
+			local depth = fv.x + fv.y + fv.z * 0.25
+			if depth > bestDepth then
+				bestDepth = depth
+				bestId = fid
 			end
 		end
 	end
@@ -291,6 +511,26 @@ function RoomRenderer.getAvatarInspectData(self: RendererState, userId: number):
 		y = av.gridY,
 		action = av.action,
 		danceStyle = av.danceStyle,
+	}
+end
+
+function RoomRenderer.getFurniInspectData(self: RendererState, itemId: string): any?
+	local d = self._furniData[itemId]
+	if d == nil then
+		return nil
+	end
+	local def = FurniCatalog.get(d.defId)
+	return {
+		itemId = d.itemId,
+		defId = d.defId,
+		ownerUserId = d.ownerUserId,
+		ownerName = d.ownerName,
+		x = d.x,
+		y = d.y,
+		z = d.z,
+		dir = d.dir,
+		state = d.state,
+		def = def,
 	}
 end
 
@@ -336,11 +576,29 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 		self._floorWallView:updateHiliter(nil, nil, self._camera.zoom)
 	end
 
-	-- Update & depth-sort all active avatars
+	-- Unified DepthSortEngine pass across ALL furniture + ALL avatars!
+	for itemId, fv in self._furniViews do
+		local def = FurniCatalog.get(fv.defId)
+		local minX, maxX, minY, maxY, minZ, maxZ = fv:getBounds3D()
+		local zShift = if def ~= nil and def.isRug then -1 else 0
+		self._depthSorter:upsert({
+			id = "f:" .. itemId,
+			minX = minX,
+			maxX = maxX,
+			minY = minY,
+			maxY = maxY,
+			minZ = minZ,
+			maxZ = maxZ,
+			zShift = zShift,
+		})
+	end
+
+	local avatarPositions: { [number]: { x: number, y: number } } = {}
 	for userId, av in self._avatars do
 		av:update(nowSec, dt)
+		avatarPositions[userId] = { x = av.gridX, y = av.gridY }
 		self._depthSorter:upsert({
-			id = tostring(userId),
+			id = "a:" .. tostring(userId),
 			minX = av.renderX,
 			maxX = av.renderX + 1,
 			minY = av.renderY,
@@ -352,9 +610,55 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 	end
 
 	local sortResult = self._depthSorter:solve()
+	for itemId, fv in self._furniViews do
+		local zIndex = sortResult.zIndexById["f:" .. itemId] or Constants.Z_BANDS.ENTITY_MIN
+		fv:render(self._camera.zoom, zIndex)
+	end
 	for userId, av in self._avatars do
-		local zIndex = sortResult.zIndexById[tostring(userId)] or Constants.Z_BANDS.ENTITY_MIN
+		local zIndex = sortResult.zIndexById["a:" .. tostring(userId)] or Constants.Z_BANDS.ENTITY_MIN
 		av:render(self._camera.zoom, zIndex)
+	end
+
+	-- Placement / Move Ghost preview rendered cleanly on top of hovered tile
+	local gs = self._ghostState
+	local gv = self._ghostView
+	if gs ~= nil and gv ~= nil then
+		if self._hoverX ~= nil and self._hoverY ~= nil then
+			local def = FurniCatalog.get(gs.defId)
+			if def ~= nil then
+				local ignoreId = if gs.mode == "move" then gs.itemId else nil
+				local ok, resolvedZ = FurniPlacement.validatePlacement(
+					hm,
+					self._furniData,
+					avatarPositions,
+					def,
+					self._hoverX,
+					self._hoverY,
+					gs.dir,
+					self._doorX or -1,
+					self._doorY or -1,
+					ignoreId
+				)
+				gs.hoverX = self._hoverX
+				gs.hoverY = self._hoverY
+				gs.valid = ok
+				gs.resolvedZ = resolvedZ
+				gv:setVisible(true)
+				gv:setGhostValid(ok)
+				gv:updateData({
+					x = self._hoverX,
+					y = self._hoverY,
+					z = if ok then resolvedZ else (hm:getHeight(self._hoverX, self._hoverY) or 0),
+					dir = gs.dir,
+				})
+				gv:render(self._camera.zoom, DepthSortEngine.overlayZIndex(60))
+			end
+		else
+			gs.hoverX = nil
+			gs.hoverY = nil
+			gs.valid = false
+			gv:setVisible(false)
+		end
 	end
 end
 

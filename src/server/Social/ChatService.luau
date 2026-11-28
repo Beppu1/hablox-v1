@@ -1,0 +1,124 @@
+--!strict
+--[[
+	ChatService.luau
+	Server-side policy, flood blocking, whisper routing, and emote/command orchestration
+	backing Roblox's mandatory TextChatService per-room TextChannels.
+	Pure Luau — 100% unit-testable headless.
+]]
+
+export type ChatServiceDeps = {
+	ChatLogic: any,
+}
+
+export type ChatActionBridge = {
+	getPlayerRoomId: (userId: number) -> string?,
+	triggerAvatarSpeak: (userId: number, gesture: string, triggerWave: boolean) -> (),
+	triggerAvatarAction: (userId: number, actionType: string, param: number?) -> (),
+}
+
+type ChatServiceState = {
+	_chatLogic: any,
+	_bridge: ChatActionBridge,
+	_floodBlocker: any,
+	_processedMsgIds: { [string]: boolean },
+}
+
+export type ChatServiceInstance = {
+	evaluateDelivery: (
+		self: ChatServiceInstance,
+		senderUserId: number,
+		recipientUserId: number,
+		roomId: string,
+		messageId: string,
+		rawText: string,
+		metadata: string?,
+		nowSec: number
+	) -> boolean,
+	clearUser: (self: ChatServiceInstance, userId: number) -> (),
+}
+
+local ChatService = {}
+ChatService.__index = ChatService
+
+function ChatService.new(deps: ChatServiceDeps, bridge: ChatActionBridge): ChatServiceInstance
+	local self: ChatServiceState = {
+		_chatLogic = deps.ChatLogic,
+		_bridge = bridge,
+		_floodBlocker = deps.ChatLogic.newFloodBlocker(5, 4.0, 10.0),
+		_processedMsgIds = {},
+	}
+	setmetatable(self :: any, ChatService)
+	return (self :: any) :: ChatServiceInstance
+end
+
+--[[
+	Invoked by TextChannel.ShouldDeliverCallback (once per recipient in the room channel).
+	- Runs flood check & command/emote side-effects ONCE per unique messageId.
+	- Enforces room membership parity.
+	- Enforces WHISPER privacy (only sender and targetUserId receive whispers).
+	- Suppresses delivery of pure slash/colon action commands (e.g. ":sit", ":dance 2").
+]]
+function ChatService.evaluateDelivery(
+	self: ChatServiceState,
+	senderUserId: number,
+	recipientUserId: number,
+	roomId: string,
+	messageId: string,
+	rawText: string,
+	metadata: string?,
+	nowSec: number
+): boolean
+	-- Both sender and recipient must currently occupy this room
+	if self._bridge.getPlayerRoomId(senderUserId) ~= roomId then
+		return false
+	end
+	if self._bridge.getPlayerRoomId(recipientUserId) ~= roomId then
+		return false
+	end
+
+	-- Parse classic colon commands (:sit, :wave, :dance 1..4)
+	local cmd = self._chatLogic.parseCommand(rawText)
+	if cmd.isCommand then
+		if not self._processedMsgIds[messageId] then
+			self._processedMsgIds[messageId] = true
+			if cmd.action ~= nil then
+				self._bridge.triggerAvatarAction(senderUserId, cmd.action, cmd.param)
+			end
+		end
+		-- Action commands do not display as spoken chat bubbles
+		return false
+	end
+
+	-- Enforce V7 Flood Blocker once per unique messageId
+	local cacheKey = "allow_" .. messageId
+	if self._processedMsgIds[cacheKey] == nil then
+		local allowed = self._floodBlocker:checkAndRecord(senderUserId, nowSec)
+		self._processedMsgIds[cacheKey] = allowed
+		if allowed then
+			local gesture, triggerWave = self._chatLogic.detectEmotes(rawText)
+			self._bridge.triggerAvatarSpeak(senderUserId, gesture, triggerWave)
+		end
+	end
+
+	if self._processedMsgIds[cacheKey] ~= true then
+		return false
+	end
+
+	-- Enforce WHISPER privacy routing
+	local parsedMeta = self._chatLogic.decodeMetadata(metadata)
+	if parsedMeta.mode == "WHISPER" then
+		local targetId = parsedMeta.whisperTargetUserId
+		if targetId == nil then
+			return false
+		end
+		return recipientUserId == senderUserId or recipientUserId == targetId
+	end
+
+	return true
+end
+
+function ChatService.clearUser(self: ChatServiceState, userId: number)
+	self._floodBlocker:clearUser(userId)
+end
+
+return ChatService

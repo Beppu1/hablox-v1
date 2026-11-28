@@ -1,0 +1,22 @@
+# Source archives & extracted assets (never commit copyrighted or huge raw binaries)
+source_archive/
+workspace_processed/
+
+# Local installed CLI binaries
+.tools/
+
+# Built Roblox place/model artifacts
+*.rbxl
+*.rbxlx
+*.rbxm
+*.rbxmx
+
+# Python / Node caches
+__pycache__/
+*.pyc
+node_modules/
+.venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db

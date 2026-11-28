@@ -1,0 +1,627 @@
+--!strict
+--[[
+	RoomState.luau
+	Server-authoritative room simulation instance (Milestones 1 & 2).
+	Owns the room's parsed heightmap, occupancy grid, active avatar entities,
+	pathfinding, exact 500ms V7 walk ticks, and M2 avatar social state
+	(look, motto, badges, actions, dances, head-turning, speaking emotes).
+]]
+
+export type PathStep = {
+	x: number,
+	y: number,
+	z: number,
+}
+
+export type ServerAvatar = {
+	userId: number,
+	name: string,
+	figure: string,
+	gender: "M" | "F",
+	motto: string,
+	badgeCode: string,
+	badgeVisible: boolean,
+	ownedBadges: { string },
+	x: number,
+	y: number,
+	z: number,
+	bodyDir: number,
+	headDir: number,
+	action: string, -- "std" | "wlk" | "sit" | "lay" | "dance"
+	danceStyle: number,
+	isMoving: boolean,
+	path: { PathStep },
+	pathIndex: number,
+	nextStepAt: number,
+	pendingGoalX: number?,
+	pendingGoalY: number?,
+}
+
+export type RoomConfig = {
+	roomId: string,
+	name: string,
+	description: string,
+	ownerUserId: number,
+	ownerName: string,
+	roomType: "public" | "private",
+	modelId: string,
+	doorX: number,
+	doorY: number,
+	doorZ: number,
+	doorDir: number,
+	floorId: string,
+	wallId: string,
+	heightmapRaw: string,
+	maxUsers: number,
+}
+
+export type AvatarJoinProfile = {
+	userId: number,
+	name: string,
+	figure: string,
+	gender: "M" | "F",
+	motto: string,
+	badgeCode: string,
+	badgeVisible: boolean,
+	ownedBadges: { string },
+}
+
+export type RoomEventCallbacks = {
+	onAvatarStep: ((roomId: string, packet: any) -> ())?,
+	onAvatarStop: ((roomId: string, packet: any) -> ())?,
+	onAvatarUpdated: ((roomId: string, packet: any) -> ())?,
+}
+
+export type SharedDeps = {
+	Constants: any,
+	IsoCoord: any,
+	HeightmapParser: any,
+	OccupancyGrid: any,
+	Pathfinder: any,
+	AvatarAnimator: any,
+}
+
+type RoomStateInternal = {
+	roomId: string,
+	name: string,
+	description: string,
+	ownerUserId: number,
+	ownerName: string,
+	roomType: "public" | "private",
+	modelId: string,
+	doorX: number,
+	doorY: number,
+	doorZ: number,
+	doorDir: number,
+	floorId: string,
+	wallId: string,
+	heightmapRaw: string,
+	maxUsers: number,
+	heightmap: any,
+	occupancy: any,
+	avatars: { [number]: ServerAvatar },
+	occupantCount: number,
+	_deps: SharedDeps,
+	_callbacks: RoomEventCallbacks,
+}
+
+export type RoomStateInstance = {
+	roomId: string,
+	name: string,
+	description: string,
+	ownerUserId: number,
+	ownerName: string,
+	roomType: "public" | "private",
+	modelId: string,
+	doorX: number,
+	doorY: number,
+	doorZ: number,
+	doorDir: number,
+	floorId: string,
+	wallId: string,
+	heightmapRaw: string,
+	maxUsers: number,
+	heightmap: any,
+	occupancy: any,
+	occupantCount: number,
+	addAvatar: (self: RoomStateInstance, profile: AvatarJoinProfile) -> (boolean, any?),
+	removeAvatar: (self: RoomStateInstance, userId: number) -> boolean,
+	getAvatar: (self: RoomStateInstance, userId: number) -> ServerAvatar?,
+	requestWalk: (self: RoomStateInstance, userId: number, goalX: number, goalY: number, nowSec: number) -> boolean,
+	updateAvatarLook: (self: RoomStateInstance, userId: number, figure: string, gender: "M" | "F") -> boolean,
+	updateAvatarMotto: (self: RoomStateInstance, userId: number, motto: string) -> boolean,
+	setAvatarBadge: (self: RoomStateInstance, userId: number, badgeCode: string, visible: boolean) -> boolean,
+	triggerAvatarAction: (self: RoomStateInstance, userId: number, actionType: string, param: number?) -> boolean,
+	lookAtTile: (self: RoomStateInstance, userId: number, targetX: number, targetY: number) -> boolean,
+	emitAvatarSpeak: (self: RoomStateInstance, userId: number, gesture: string, triggerWave: boolean) -> (),
+	stepSimulation: (self: RoomStateInstance, nowSec: number) -> (),
+	buildAvatarSnapshot: (self: RoomStateInstance, avatar: ServerAvatar) -> any,
+	buildRoomSnapshot: (self: RoomStateInstance, availableRooms: { any }) -> any,
+}
+
+local RoomState = {}
+RoomState.__index = RoomState
+
+function RoomState.new(
+	deps: SharedDeps,
+	config: RoomConfig,
+	callbacks: RoomEventCallbacks?
+): RoomStateInstance
+	local parsed = deps.HeightmapParser.parse(config.heightmapRaw)
+	local occupancy = deps.OccupancyGrid.new(parsed, config.doorX, config.doorY)
+
+	local self: RoomStateInternal = {
+		roomId = config.roomId,
+		name = config.name,
+		description = config.description,
+		ownerUserId = config.ownerUserId,
+		ownerName = config.ownerName,
+		roomType = config.roomType,
+		modelId = config.modelId,
+		doorX = config.doorX,
+		doorY = config.doorY,
+		doorZ = config.doorZ,
+		doorDir = config.doorDir,
+		floorId = config.floorId,
+		wallId = config.wallId,
+		heightmapRaw = config.heightmapRaw,
+		maxUsers = config.maxUsers,
+		heightmap = parsed,
+		occupancy = occupancy,
+		avatars = {},
+		occupantCount = 0,
+		_deps = deps,
+		_callbacks = callbacks or {},
+	}
+
+	setmetatable(self :: any, RoomState)
+	return (self :: any) :: RoomStateInstance
+end
+
+function RoomState.buildAvatarSnapshot(_self: RoomStateInternal, avatar: ServerAvatar): any
+	local targetX: number? = nil
+	local targetY: number? = nil
+	local targetZ: number? = nil
+	if avatar.isMoving and avatar.pathIndex >= 1 and avatar.pathIndex <= #avatar.path then
+		local step = avatar.path[avatar.pathIndex]
+		targetX = step.x
+		targetY = step.y
+		targetZ = step.z
+	end
+	return {
+		userId = avatar.userId,
+		name = avatar.name,
+		figure = avatar.figure,
+		gender = avatar.gender,
+		motto = avatar.motto,
+		badgeCode = avatar.badgeCode,
+		badgeVisible = avatar.badgeVisible,
+		ownedBadges = avatar.ownedBadges,
+		x = avatar.x,
+		y = avatar.y,
+		z = avatar.z,
+		bodyDir = avatar.bodyDir,
+		headDir = avatar.headDir,
+		action = avatar.action,
+		danceStyle = avatar.danceStyle,
+		isMoving = avatar.isMoving,
+		targetX = targetX,
+		targetY = targetY,
+		targetZ = targetZ,
+	}
+end
+
+function RoomState.buildRoomSnapshot(self: RoomStateInternal, availableRooms: { any }): any
+	local avatarList: { any } = {}
+	for _, avatar in self.avatars do
+		table.insert(avatarList, RoomState.buildAvatarSnapshot(self, avatar))
+	end
+	table.sort(avatarList, function(a: any, b: any): boolean
+		return a.userId < b.userId
+	end)
+
+	return {
+		roomId = self.roomId,
+		name = self.name,
+		description = self.description,
+		ownerUserId = self.ownerUserId,
+		ownerName = self.ownerName,
+		roomType = self.roomType,
+		modelId = self.modelId,
+		doorX = self.doorX,
+		doorY = self.doorY,
+		doorZ = self.doorZ,
+		doorDir = self.doorDir,
+		floorId = self.floorId,
+		wallId = self.wallId,
+		heightmap = self.heightmapRaw,
+		avatars = avatarList,
+		availableRooms = availableRooms,
+	}
+end
+
+function RoomState.addAvatar(self: RoomStateInternal, profile: AvatarJoinProfile): (boolean, any?)
+	if self.avatars[profile.userId] ~= nil then
+		return true, RoomState.buildAvatarSnapshot(self, self.avatars[profile.userId])
+	end
+	if self.occupantCount >= self.maxUsers then
+		return false, nil
+	end
+
+	local spawnZ = self.occupancy:getEffectiveZ(self.doorX, self.doorY) or self.doorZ
+	local avatar: ServerAvatar = {
+		userId = profile.userId,
+		name = profile.name,
+		figure = profile.figure,
+		gender = profile.gender,
+		motto = profile.motto,
+		badgeCode = profile.badgeCode,
+		badgeVisible = profile.badgeVisible,
+		ownedBadges = profile.ownedBadges,
+		x = self.doorX,
+		y = self.doorY,
+		z = spawnZ,
+		bodyDir = self.doorDir,
+		headDir = self.doorDir,
+		action = "std",
+		danceStyle = 0,
+		isMoving = false,
+		path = {},
+		pathIndex = 0,
+		nextStepAt = 0,
+		pendingGoalX = nil,
+		pendingGoalY = nil,
+	}
+
+	self.avatars[profile.userId] = avatar
+	self.occupantCount += 1
+	self.occupancy:addOccupant(avatar.x, avatar.y, profile.userId)
+	return true, RoomState.buildAvatarSnapshot(self, avatar)
+end
+
+function RoomState.removeAvatar(self: RoomStateInternal, userId: number): boolean
+	local avatar = self.avatars[userId]
+	if avatar == nil then
+		return false
+	end
+	self.occupancy:removeOccupant(avatar.x, avatar.y, userId)
+	self.avatars[userId] = nil
+	self.occupantCount = math.max(0, self.occupantCount - 1)
+	return true
+end
+
+function RoomState.getAvatar(self: RoomStateInternal, userId: number): ServerAvatar?
+	return self.avatars[userId]
+end
+
+local function emitUpdated(self: RoomStateInternal, payload: any)
+	if self._callbacks.onAvatarUpdated ~= nil then
+		self._callbacks.onAvatarUpdated(self.roomId, payload)
+	end
+end
+
+function RoomState.updateAvatarLook(
+	self: RoomStateInternal,
+	userId: number,
+	figure: string,
+	gender: "M" | "F"
+): boolean
+	local avatar = self.avatars[userId]
+	if avatar == nil then
+		return false
+	end
+	avatar.figure = figure
+	avatar.gender = gender
+	emitUpdated(self, {
+		userId = userId,
+		figure = figure,
+		gender = gender,
+	})
+	return true
+end
+
+function RoomState.updateAvatarMotto(self: RoomStateInternal, userId: number, motto: string): boolean
+	local avatar = self.avatars[userId]
+	if avatar == nil then
+		return false
+	end
+	avatar.motto = motto
+	emitUpdated(self, {
+		userId = userId,
+		motto = motto,
+	})
+	return true
+end
+
+function RoomState.setAvatarBadge(
+	self: RoomStateInternal,
+	userId: number,
+	badgeCode: string,
+	visible: boolean
+): boolean
+	local avatar = self.avatars[userId]
+	if avatar == nil then
+		return false
+	end
+	local ownsBadge = false
+	for _, code in avatar.ownedBadges do
+		if code == badgeCode then
+			ownsBadge = true
+			break
+		end
+	end
+	if not ownsBadge then
+		return false
+	end
+	avatar.badgeCode = badgeCode
+	avatar.badgeVisible = visible
+	emitUpdated(self, {
+		userId = userId,
+		badgeCode = badgeCode,
+		badgeVisible = visible,
+	})
+	return true
+end
+
+function RoomState.triggerAvatarAction(
+	self: RoomStateInternal,
+	userId: number,
+	actionType: string,
+	param: number?
+): boolean
+	local avatar = self.avatars[userId]
+	if avatar == nil then
+		return false
+	end
+
+	if actionType == "wave" then
+		emitUpdated(self, {
+			userId = userId,
+			wave = true,
+		})
+		return true
+	elseif actionType == "sit" then
+		if avatar.isMoving then
+			return false
+		end
+		-- Classic Habbo floor-sit rounds diagonal bodyDir to nearest even cardinal direction (0,2,4,6)
+		local cardinalDir = math.floor(avatar.bodyDir / 2) * 2
+		avatar.bodyDir = cardinalDir
+		avatar.headDir = cardinalDir
+		avatar.action = "sit"
+		avatar.danceStyle = 0
+		emitUpdated(self, {
+			userId = userId,
+			action = "sit",
+			danceStyle = 0,
+			bodyDir = avatar.bodyDir,
+			headDir = avatar.headDir,
+		})
+		return true
+	elseif actionType == "stand" then
+		if avatar.isMoving then
+			return false
+		end
+		avatar.action = "std"
+		avatar.danceStyle = 0
+		emitUpdated(self, {
+			userId = userId,
+			action = "std",
+			danceStyle = 0,
+		})
+		return true
+	elseif actionType == "dance" then
+		if avatar.isMoving then
+			return false
+		end
+		local style = math.clamp(math.floor(param or 1), 1, 4)
+		avatar.action = "dance"
+		avatar.danceStyle = style
+		avatar.headDir = avatar.bodyDir
+		emitUpdated(self, {
+			userId = userId,
+			action = "dance",
+			danceStyle = style,
+			headDir = avatar.headDir,
+		})
+		return true
+	end
+	return false
+end
+
+function RoomState.lookAtTile(self: RoomStateInternal, userId: number, targetX: number, targetY: number): boolean
+	local avatar = self.avatars[userId]
+	if avatar == nil or avatar.isMoving or avatar.action == "dance" then
+		return false
+	end
+	local targetDir = self._deps.IsoCoord.directionBetween(avatar.x, avatar.y, targetX, targetY)
+	if targetDir == nil then
+		return false
+	end
+	local clampedHead = self._deps.AvatarAnimator.clampHeadDirection(avatar.bodyDir, targetDir)
+	avatar.headDir = clampedHead
+	emitUpdated(self, {
+		userId = userId,
+		headDir = avatar.headDir,
+	})
+	return true
+end
+
+function RoomState.emitAvatarSpeak(
+	self: RoomStateInternal,
+	userId: number,
+	gesture: string,
+	triggerWave: boolean
+)
+	if self.avatars[userId] == nil then
+		return
+	end
+	emitUpdated(self, {
+		userId = userId,
+		speak = true,
+		gesture = if gesture ~= "none" then gesture else nil,
+		wave = if triggerWave then true else nil,
+	})
+end
+
+local function emitStop(self: RoomStateInternal, avatar: ServerAvatar)
+	avatar.isMoving = false
+	avatar.action = "std"
+	avatar.danceStyle = 0
+	avatar.path = {}
+	avatar.pathIndex = 0
+	avatar.pendingGoalX = nil
+	avatar.pendingGoalY = nil
+	if self._callbacks.onAvatarStop ~= nil then
+		self._callbacks.onAvatarStop(self.roomId, {
+			userId = avatar.userId,
+			x = avatar.x,
+			y = avatar.y,
+			z = avatar.z,
+			bodyDir = avatar.bodyDir,
+			headDir = avatar.headDir,
+			action = avatar.action,
+		})
+	end
+end
+
+local function advanceOneStep(self: RoomStateInternal, avatar: ServerAvatar, nowSec: number)
+	if avatar.pendingGoalX ~= nil and avatar.pendingGoalY ~= nil then
+		local gx = avatar.pendingGoalX
+		local gy = avatar.pendingGoalY
+		avatar.pendingGoalX = nil
+		avatar.pendingGoalY = nil
+		local newPath = self._deps.Pathfinder.findPath(
+			self.occupancy,
+			avatar.x,
+			avatar.y,
+			gx,
+			gy,
+			{ ignoreUserId = avatar.userId }
+		)
+		if newPath == nil or #newPath == 0 then
+			emitStop(self, avatar)
+			return
+		end
+		avatar.path = newPath
+		avatar.pathIndex = 1
+	end
+
+	if avatar.pathIndex < 1 or avatar.pathIndex > #avatar.path then
+		emitStop(self, avatar)
+		return
+	end
+
+	local nextStep = avatar.path[avatar.pathIndex]
+	local isGoal = (avatar.pathIndex == #avatar.path)
+
+	if not self.occupancy:isWalkable(nextStep.x, nextStep.y, isGoal, avatar.userId) then
+		local finalStep = avatar.path[#avatar.path]
+		local replanned = self._deps.Pathfinder.findPath(
+			self.occupancy,
+			avatar.x,
+			avatar.y,
+			finalStep.x,
+			finalStep.y,
+			{ ignoreUserId = avatar.userId }
+		)
+		if replanned == nil or #replanned == 0 then
+			emitStop(self, avatar)
+			return
+		end
+		avatar.path = replanned
+		avatar.pathIndex = 1
+		nextStep = avatar.path[1]
+	end
+
+	local fromX, fromY, fromZ = avatar.x, avatar.y, avatar.z
+	local toX, toY = nextStep.x, nextStep.y
+	local toZ = self.occupancy:getEffectiveZ(toX, toY) or nextStep.z
+
+	local dir = self._deps.IsoCoord.directionBetween(fromX, fromY, toX, toY)
+	if dir ~= nil then
+		avatar.bodyDir = dir
+		avatar.headDir = dir
+	end
+
+	self.occupancy:moveOccupant(fromX, fromY, toX, toY, avatar.userId)
+	avatar.x = toX
+	avatar.y = toY
+	avatar.z = toZ
+	avatar.isMoving = true
+	avatar.action = "wlk"
+	avatar.danceStyle = 0
+	avatar.pathIndex += 1
+	avatar.nextStepAt = nowSec + self._deps.Constants.WALK_TICK_SEC
+
+	if self._callbacks.onAvatarStep ~= nil then
+		self._callbacks.onAvatarStep(self.roomId, {
+			userId = avatar.userId,
+			fromX = fromX,
+			fromY = fromY,
+			fromZ = fromZ,
+			toX = toX,
+			toY = toY,
+			toZ = toZ,
+			bodyDir = avatar.bodyDir,
+			headDir = avatar.headDir,
+			durationMs = self._deps.Constants.WALK_TICK_MS,
+		})
+	end
+end
+
+function RoomState.requestWalk(
+	self: RoomStateInternal,
+	userId: number,
+	goalX: number,
+	goalY: number,
+	nowSec: number
+): boolean
+	local avatar = self.avatars[userId]
+	if avatar == nil then
+		return false
+	end
+	if goalX == avatar.x and goalY == avatar.y then
+		avatar.pendingGoalX = nil
+		avatar.pendingGoalY = nil
+		return false
+	end
+
+	if avatar.isMoving and nowSec < avatar.nextStepAt then
+		if self.occupancy:isWalkable(goalX, goalY, true, userId) then
+			avatar.pendingGoalX = goalX
+			avatar.pendingGoalY = goalY
+			return true
+		end
+		return false
+	end
+
+	local path = self._deps.Pathfinder.findPath(
+		self.occupancy,
+		avatar.x,
+		avatar.y,
+		goalX,
+		goalY,
+		{ ignoreUserId = userId }
+	)
+	if path == nil or #path == 0 then
+		return false
+	end
+
+	avatar.path = path
+	avatar.pathIndex = 1
+	avatar.pendingGoalX = nil
+	avatar.pendingGoalY = nil
+	advanceOneStep(self, avatar, nowSec)
+	return true
+end
+
+function RoomState.stepSimulation(self: RoomStateInternal, nowSec: number)
+	for _, avatar in self.avatars do
+		if avatar.isMoving and nowSec >= avatar.nextStepAt then
+			advanceOneStep(self, avatar, nowSec)
+		end
+	end
+end
+
+return RoomState

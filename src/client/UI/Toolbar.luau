@@ -1,0 +1,307 @@
+--!strict
+--[[
+	Toolbar.luau
+	Classic 2005-2006 Habbo bottom toolbar & chat bar.
+	- Left: Hotel View, Navigator, Wardrobe, Badges, Room Info, Zoom 1x/2x
+	- Center: Say/Shout toggle + active Whisper target pill + Chat TextBox (TextChatService compliant)
+	- Right: Quick self-actions (Wave, Sit, Dance)
+]]
+
+local ClassicTheme = require(script.Parent.ClassicTheme)
+
+export type ToolbarCallbacks = {
+	onHotelView: () -> (),
+	onToggleNavigator: () -> (),
+	onToggleWardrobe: () -> (),
+	onToggleBadges: () -> (),
+	onToggleRoomInfo: () -> (),
+	onToggleZoom: () -> (),
+	onSendChat: (text: string, mode: "CHAT" | "SHOUT" | "WHISPER", whisperTargetUserId: number?) -> (),
+	onQuickAction: (actionType: string, param: number?) -> (),
+}
+
+export type ToolbarInstance = {
+	setInRoom: (self: ToolbarInstance, inRoom: boolean, roomName: string?) -> (),
+	setZoomLabel: (self: ToolbarInstance, zoom: number) -> (),
+	setWhisperTarget: (self: ToolbarInstance, userId: number?, name: string?) -> (),
+	showNotice: (self: ToolbarInstance, msg: string) -> (),
+	destroy: (self: ToolbarInstance) -> (),
+}
+
+type ToolbarState = {
+	_callbacks: ToolbarCallbacks,
+	_bar: Frame,
+	_chatMode: "CHAT" | "SHOUT",
+	_whisperUserId: number?,
+	_whisperName: string?,
+	_modeBtn: TextButton,
+	_whisperChip: TextButton,
+	_chatInput: TextBox,
+	_zoomBtn: TextButton,
+	_roomInfoBtn: TextButton,
+	_hotelViewBtn: TextButton,
+	_noticeLabel: TextLabel,
+	_inRoom: boolean,
+	_danceCycle: number,
+}
+
+local Toolbar = {}
+Toolbar.__index = Toolbar
+
+local function refreshChatBarLayout(self: ToolbarState)
+	local hasWhisper = (self._whisperUserId ~= nil)
+	self._whisperChip.Visible = hasWhisper
+	if hasWhisper then
+		self._whisperChip.Text = "To: " .. (self._whisperName or "Habbo") .. " [x]"
+		self._chatInput.Position = UDim2.fromOffset(172, 9)
+		self._chatInput.Size = UDim2.new(1, -214, 0, 26)
+		self._chatInput.PlaceholderText = "Type a whisper..."
+	else
+		self._chatInput.Position = UDim2.fromOffset(58, 9)
+		self._chatInput.Size = UDim2.new(1, -100, 0, 26)
+		self._chatInput.PlaceholderText = if self._inRoom
+			then "Click here to chat (:sit, :wave, :dance 1-4)..."
+			else "Enter a room via Navigator to chat..."
+	end
+	self._modeBtn.Text = if self._chatMode == "SHOUT" then "Shout" else "Say"
+	self._modeBtn.BackgroundColor3 = if self._chatMode == "SHOUT"
+		then ClassicTheme.Colors.GoldAccent
+		else ClassicTheme.Colors.ButtonBg
+end
+
+function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInstance
+	local bar = Instance.new("Frame")
+	bar.Name = "ClassicToolbar"
+	bar.Size = UDim2.new(1, 0, 0, 46)
+	bar.Position = UDim2.new(0, 0, 1, -46)
+	bar.BackgroundColor3 = ClassicTheme.Colors.ToolbarBg
+	bar.BorderSizePixel = 0
+	bar.Active = true
+	bar.ZIndex = 700000
+	bar.Parent = parent
+
+	local topLine = Instance.new("Frame")
+	topLine.Name = "TopBorder"
+	topLine.Size = UDim2.new(1, 0, 0, 2)
+	topLine.BackgroundColor3 = ClassicTheme.Colors.ToolbarTopLine
+	topLine.BorderSizePixel = 0
+	topLine.ZIndex = 700001
+	topLine.Parent = bar
+
+	-- Left navigation buttons
+	local function leftBtn(name: string, label: string, x: number, w: number, bg: Color3?): TextButton
+		local b = ClassicTheme.createButton(
+			bar,
+			name,
+			label,
+			UDim2.fromOffset(w, 28),
+			UDim2.fromOffset(x, 9),
+			bg or ClassicTheme.Colors.ButtonBg
+		)
+		b.ZIndex = 700002
+		return b
+	end
+
+	local hotelViewBtn = leftBtn("HotelBtn", "Hotel", 8, 50, ClassicTheme.Colors.GoldAccent)
+	local navBtn = leftBtn("NavBtn", "Navigator", 62, 74, ClassicTheme.Colors.ButtonPrimary)
+	navBtn.TextColor3 = ClassicTheme.Colors.TextLight
+	local lookBtn = leftBtn("LookBtn", "Look", 140, 48, ClassicTheme.Colors.ButtonBg)
+	local badgeBtn = leftBtn("BadgeBtn", "Badges", 192, 56, ClassicTheme.Colors.ButtonBg)
+	local roomInfoBtn = leftBtn("InfoBtn", "Room", 252, 48, ClassicTheme.Colors.ButtonBg)
+	local zoomBtn = leftBtn("ZoomBtn", "1x", 304, 34, ClassicTheme.Colors.ButtonBg)
+
+	-- Center chat container
+	local chatWrap = Instance.new("Frame")
+	chatWrap.Name = "ChatWrap"
+	chatWrap.BackgroundTransparency = 1
+	chatWrap.Size = UDim2.new(1, -512, 1, 0)
+	chatWrap.Position = UDim2.fromOffset(346, 0)
+	chatWrap.ZIndex = 700001
+	chatWrap.Parent = bar
+
+	local modeBtn = ClassicTheme.createButton(
+		chatWrap,
+		"ModeBtn",
+		"Say",
+		UDim2.fromOffset(52, 26),
+		UDim2.fromOffset(2, 9),
+		ClassicTheme.Colors.ButtonBg
+	)
+	modeBtn.ZIndex = 700002
+
+	local whisperChip = ClassicTheme.createButton(
+		chatWrap,
+		"WhisperChip",
+		"To: Habbo [x]",
+		UDim2.fromOffset(110, 26),
+		UDim2.fromOffset(58, 9),
+		Color3.fromRGB(224, 214, 244)
+	)
+	whisperChip.TextSize = 10
+	whisperChip.Visible = false
+	whisperChip.ZIndex = 700002
+
+	local chatInput = ClassicTheme.createTextBox(
+		chatWrap,
+		"ChatInput",
+		"Click here to chat...",
+		UDim2.new(1, -100, 0, 26),
+		UDim2.fromOffset(58, 9)
+	)
+	chatInput.ZIndex = 700002
+
+	local sendBtn = ClassicTheme.createButton(
+		chatWrap,
+		"SendBtn",
+		">",
+		UDim2.fromOffset(34, 26),
+		UDim2.new(1, -38, 0, 9),
+		ClassicTheme.Colors.GoldAccent
+	)
+	sendBtn.ZIndex = 700002
+
+	-- Right quick-actions
+	local waveBtn = ClassicTheme.createButton(bar, "QuickWave", "Wave", UDim2.fromOffset(48, 28), UDim2.new(1, -158, 0, 9))
+	waveBtn.ZIndex = 700002
+	local sitBtn = ClassicTheme.createButton(bar, "QuickSit", "Sit", UDim2.fromOffset(44, 28), UDim2.new(1, -106, 0, 9))
+	sitBtn.ZIndex = 700002
+	local danceBtn = ClassicTheme.createButton(bar, "QuickDance", "Dance", UDim2.fromOffset(52, 28), UDim2.new(1, -58, 0, 9))
+	danceBtn.ZIndex = 700002
+
+	-- Transient notice pill above toolbar
+	local noticeLabel = ClassicTheme.createLabel(
+		bar,
+		"Notice",
+		"",
+		UDim2.fromOffset(360, 18),
+		UDim2.new(0.5, -180, 0, -22),
+		11,
+		true,
+		ClassicTheme.Colors.GoldAccent,
+		Enum.TextXAlignment.Center
+	)
+	noticeLabel.TextStrokeColor3 = ClassicTheme.Colors.BorderDark
+	noticeLabel.TextStrokeTransparency = 0
+	noticeLabel.ZIndex = 700003
+
+	local self: ToolbarState = {
+		_callbacks = callbacks,
+		_bar = bar,
+		_chatMode = "CHAT",
+		_whisperUserId = nil,
+		_whisperName = nil,
+		_modeBtn = modeBtn,
+		_whisperChip = whisperChip,
+		_chatInput = chatInput,
+		_zoomBtn = zoomBtn,
+		_roomInfoBtn = roomInfoBtn,
+		_hotelViewBtn = hotelViewBtn,
+		_noticeLabel = noticeLabel,
+		_inRoom = false,
+		_danceCycle = 0,
+	}
+
+	hotelViewBtn.MouseButton1Click:Connect(function()
+		callbacks.onHotelView()
+	end)
+	navBtn.MouseButton1Click:Connect(function()
+		callbacks.onToggleNavigator()
+	end)
+	lookBtn.MouseButton1Click:Connect(function()
+		callbacks.onToggleWardrobe()
+	end)
+	badgeBtn.MouseButton1Click:Connect(function()
+		callbacks.onToggleBadges()
+	end)
+	roomInfoBtn.MouseButton1Click:Connect(function()
+		callbacks.onToggleRoomInfo()
+	end)
+	zoomBtn.MouseButton1Click:Connect(function()
+		callbacks.onToggleZoom()
+	end)
+
+	modeBtn.MouseButton1Click:Connect(function()
+		self._chatMode = if self._chatMode == "CHAT" then "SHOUT" else "CHAT"
+		refreshChatBarLayout(self)
+	end)
+
+	whisperChip.MouseButton1Click:Connect(function()
+		self._whisperUserId = nil
+		self._whisperName = nil
+		refreshChatBarLayout(self)
+	end)
+
+	local function dispatchChat()
+		if not self._inRoom then
+			return
+		end
+		local text = string.match(chatInput.Text, "^%s*(.-)%s*$") or ""
+		if text == "" then
+			return
+		end
+		chatInput.Text = ""
+		local mode: "CHAT" | "SHOUT" | "WHISPER" = if self._whisperUserId ~= nil then "WHISPER" else self._chatMode
+		callbacks.onSendChat(text, mode, self._whisperUserId)
+	end
+
+	sendBtn.MouseButton1Click:Connect(dispatchChat)
+	chatInput.FocusLost:Connect(function(enterPressed: boolean)
+		if enterPressed then
+			dispatchChat()
+		end
+	end)
+
+	waveBtn.MouseButton1Click:Connect(function()
+		callbacks.onQuickAction("wave", nil)
+	end)
+	sitBtn.MouseButton1Click:Connect(function()
+		callbacks.onQuickAction("sit", nil)
+	end)
+	danceBtn.MouseButton1Click:Connect(function()
+		self._danceCycle = (self._danceCycle % 4) + 1
+		callbacks.onQuickAction("dance", self._danceCycle)
+	end)
+
+	refreshChatBarLayout(self)
+	setmetatable(self :: any, Toolbar)
+	return (self :: any) :: ToolbarInstance
+end
+
+function Toolbar.setInRoom(self: ToolbarState, inRoom: boolean, _roomName: string?)
+	self._inRoom = inRoom
+	self._roomInfoBtn.Visible = inRoom
+	self._hotelViewBtn.Text = if inRoom then "Hotel" else "Lounge"
+	if not inRoom then
+		self._whisperUserId = nil
+		self._whisperName = nil
+	end
+	refreshChatBarLayout(self)
+end
+
+function Toolbar.setZoomLabel(self: ToolbarState, zoom: number)
+	self._zoomBtn.Text = tostring(zoom) .. "x"
+end
+
+function Toolbar.setWhisperTarget(self: ToolbarState, userId: number?, name: string?)
+	self._whisperUserId = userId
+	self._whisperName = name
+	refreshChatBarLayout(self)
+	if userId ~= nil then
+		self._chatInput:CaptureFocus()
+	end
+end
+
+function Toolbar.showNotice(self: ToolbarState, msg: string)
+	self._noticeLabel.Text = msg
+	task.delay(3.5, function()
+		if self._noticeLabel.Text == msg then
+			self._noticeLabel.Text = ""
+		end
+	end)
+end
+
+function Toolbar.destroy(self: ToolbarState)
+	self._bar:Destroy()
+end
+
+return Toolbar

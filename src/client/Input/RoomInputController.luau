@@ -1,0 +1,152 @@
+--!strict
+--[[
+	RoomInputController.luau
+	Client-side input handler for the 2D isometric room viewport (Milestones 1 & 2):
+	- Left-click avatar -> selects avatar (Info Stand + turns local head toward them)
+	- Left-click tile -> sends tile coordinate to server via onTileClicked(x, y)
+	- Left-click doorway tile -> invokes onDoorClicked(x, y) (classic V9 click-door-to-leave!)
+	- Right-click drag or middle-click drag -> pans the room camera
+	- Keyboard Z -> toggles integer 1x / 2x zoom
+]]
+
+local UserInputService = game:GetService("UserInputService")
+
+export type InputCallbacks = {
+	onAvatarClicked: (userId: number) -> (),
+	onTileClicked: (x: number, y: number) -> (),
+	onDoorClicked: (x: number, y: number) -> (),
+	onEmptyClicked: () -> (),
+	onZoomToggled: (newZoom: number) -> (),
+}
+
+export type InputControllerInstance = {
+	setEnabled: (self: InputControllerInstance, enabled: boolean) -> (),
+	destroy: (self: InputControllerInstance) -> (),
+}
+
+type ControllerState = {
+	_renderer: any,
+	_camera: any,
+	_callbacks: InputCallbacks,
+	_enabled: boolean,
+	_isDragging: boolean,
+	_lastDragPos: Vector2?,
+	_connections: { RBXScriptConnection },
+}
+
+local RoomInputController = {}
+RoomInputController.__index = RoomInputController
+
+function RoomInputController.new(
+	renderer: any,
+	camera: any,
+	callbacks: InputCallbacks
+): InputControllerInstance
+	local self: ControllerState = {
+		_renderer = renderer,
+		_camera = camera,
+		_callbacks = callbacks,
+		_enabled = true,
+		_isDragging = false,
+		_lastDragPos = nil,
+		_connections = {},
+	}
+
+	table.insert(
+		self._connections,
+		UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+			if gameProcessed or not self._enabled then
+				return
+			end
+
+			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				local pos = input.Position
+				-- Priority 1: Avatar click selection
+				local hitUserId = self._renderer:pickAvatarAtScreen(pos.X, pos.Y)
+				if hitUserId ~= nil then
+					self._callbacks.onAvatarClicked(hitUserId)
+					return
+				end
+
+				-- Priority 2: Tile / doorway click
+				local tx, ty = self._renderer:pickTileAtScreen(pos.X, pos.Y)
+				if tx ~= nil and ty ~= nil then
+					local doorX, doorY = self._renderer:getDoorTile()
+					if doorX == tx and doorY == ty then
+						self._callbacks.onDoorClicked(tx, ty)
+					else
+						self._callbacks.onTileClicked(tx, ty)
+					end
+				else
+					self._callbacks.onEmptyClicked()
+				end
+			elseif
+				input.UserInputType == Enum.UserInputType.MouseButton2
+				or input.UserInputType == Enum.UserInputType.MouseButton3
+			then
+				self._isDragging = true
+				self._lastDragPos = Vector2.new(input.Position.X, input.Position.Y)
+			elseif input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode == Enum.KeyCode.Z then
+				local nextZoom = self._renderer:toggleZoom()
+				self._callbacks.onZoomToggled(nextZoom)
+			end
+		end)
+	)
+
+	table.insert(
+		self._connections,
+		UserInputService.InputChanged:Connect(function(input: InputObject, gameProcessed: boolean)
+			if not self._enabled then
+				return
+			end
+			if input.UserInputType == Enum.UserInputType.MouseMovement then
+				local pos = input.Position
+				if self._isDragging and self._lastDragPos ~= nil then
+					local dx = pos.X - self._lastDragPos.X
+					local dy = pos.Y - self._lastDragPos.Y
+					self._camera:panBy(dx, dy)
+					self._lastDragPos = Vector2.new(pos.X, pos.Y)
+				elseif not gameProcessed then
+					local tx, ty = self._renderer:pickTileAtScreen(pos.X, pos.Y)
+					self._renderer:setHoverTile(tx, ty)
+				else
+					self._renderer:setHoverTile(nil, nil)
+				end
+			end
+		end)
+	)
+
+	table.insert(
+		self._connections,
+		UserInputService.InputEnded:Connect(function(input: InputObject)
+			if
+				input.UserInputType == Enum.UserInputType.MouseButton2
+				or input.UserInputType == Enum.UserInputType.MouseButton3
+			then
+				self._isDragging = false
+				self._lastDragPos = nil
+			end
+		end)
+	)
+
+	setmetatable(self :: any, RoomInputController)
+	return (self :: any) :: InputControllerInstance
+end
+
+function RoomInputController.setEnabled(self: ControllerState, enabled: boolean)
+	self._enabled = enabled
+	if not enabled then
+		self._isDragging = false
+		self._lastDragPos = nil
+		self._renderer:setHoverTile(nil, nil)
+	end
+end
+
+function RoomInputController.destroy(self: ControllerState)
+	for _, conn in self._connections do
+		conn:Disconnect()
+	end
+	table.clear(self._connections)
+end
+
+return RoomInputController

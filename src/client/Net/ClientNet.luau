@@ -1,0 +1,193 @@
+--!strict
+--[[
+	ClientNet.luau
+	Client network transport wrapper for all Milestone 1 & 2 RemoteEvents
+	AND Roblox TextChatService per-room TextChannel messaging.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TextChatService = game:GetService("TextChatService")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+
+local Constants = require(Shared.Config.Constants)
+local PacketSchemas = require(Shared.Net.PacketSchemas)
+local ChatLogic = require(Shared.Social.ChatLogic)
+
+export type ClientNetHandlers = {
+	onRoomSnapshot: ((packet: any) -> ())?,
+	onLeftRoom: ((packet: any) -> ())?,
+	onNavigatorList: ((packet: any) -> ())?,
+	onAvatarJoined: ((packet: any) -> ())?,
+	onAvatarLeft: ((packet: any) -> ())?,
+	onAvatarStep: ((packet: any) -> ())?,
+	onAvatarStop: ((packet: any) -> ())?,
+	onAvatarUpdated: ((packet: any) -> ())?,
+	onSystemError: ((packet: any) -> ())?,
+	onChatMessage: ((senderUserId: number, senderName: string, text: string, mode: "CHAT" | "SHOUT" | "WHISPER") -> ())?,
+}
+
+export type ClientNetInstance = {
+	sendWalk: (self: ClientNetInstance, x: number, y: number) -> (),
+	sendSwitchRoom: (self: ClientNetInstance, roomId: string) -> (),
+	sendLeaveRoom: (self: ClientNetInstance) -> (),
+	requestRoomSnapshot: (self: ClientNetInstance) -> (),
+	requestNavigatorList: (self: ClientNetInstance) -> (),
+	sendCreateRoom: (self: ClientNetInstance, name: string, description: string, modelId: string, maxUsers: number) -> (),
+	sendUpdateLook: (self: ClientNetInstance, figure: string, gender: "M" | "F") -> (),
+	sendUpdateMotto: (self: ClientNetInstance, motto: string) -> (),
+	sendSetBadge: (self: ClientNetInstance, badgeCode: string, visible: boolean) -> (),
+	sendAvatarAction: (self: ClientNetInstance, actionType: string, param: number?) -> (),
+	sendLookAt: (self: ClientNetInstance, x: number, y: number) -> (),
+	sendRoomChat: (
+		self: ClientNetInstance,
+		roomId: string,
+		text: string,
+		mode: "CHAT" | "SHOUT" | "WHISPER",
+		whisperTargetUserId: number?
+	) -> boolean,
+	destroy: (self: ClientNetInstance) -> (),
+}
+
+type ClientNetState = {
+	_remotes: { [string]: RemoteEvent },
+	_connections: { RBXScriptConnection },
+}
+
+local ClientNet = {}
+ClientNet.__index = ClientNet
+
+function ClientNet.new(handlers: ClientNetHandlers): ClientNetInstance
+	local folder = ReplicatedStorage:WaitForChild(Constants.REMOTE_FOLDER_NAME)
+	local remotes: { [string]: RemoteEvent } = {}
+	for _, remoteName in PacketSchemas.RemoteNames do
+		remotes[remoteName] = folder:WaitForChild(remoteName) :: RemoteEvent
+	end
+
+	local connections: { RBXScriptConnection } = {}
+	local names = PacketSchemas.RemoteNames
+
+	local function bind(remoteName: string, cb: ((packet: any) -> ())?)
+		if cb ~= nil then
+			table.insert(connections, remotes[remoteName].OnClientEvent:Connect(cb))
+		end
+	end
+
+	bind(names.RoomSnapshot, handlers.onRoomSnapshot)
+	bind(names.LeftRoom, handlers.onLeftRoom)
+	bind(names.NavigatorList, handlers.onNavigatorList)
+	bind(names.AvatarJoined, handlers.onAvatarJoined)
+	bind(names.AvatarLeft, handlers.onAvatarLeft)
+	bind(names.AvatarStep, handlers.onAvatarStep)
+	bind(names.AvatarStop, handlers.onAvatarStop)
+	bind(names.AvatarUpdated, handlers.onAvatarUpdated)
+	bind(names.SystemError, handlers.onSystemError)
+
+	-- Subscribe to Roblox TextChatService filtered room messages
+	if handlers.onChatMessage ~= nil then
+		local onChat = handlers.onChatMessage
+		table.insert(
+			connections,
+			TextChatService.MessageReceived:Connect(function(message: TextChatMessage)
+				if message.Status ~= Enum.TextChatMessageStatus.Success then
+					return
+				end
+				local source = message.TextSource
+				if source == nil then
+					return
+				end
+				local meta = ChatLogic.decodeMetadata(message.Metadata)
+				onChat(source.UserId, source.Name, message.Text, meta.mode)
+			end)
+		)
+	end
+
+	local self: ClientNetState = {
+		_remotes = remotes,
+		_connections = connections,
+	}
+	setmetatable(self :: any, ClientNet)
+	return (self :: any) :: ClientNetInstance
+end
+
+function ClientNet.sendWalk(self: ClientNetState, x: number, y: number)
+	self._remotes[PacketSchemas.RemoteNames.RequestWalk]:FireServer(x, y)
+end
+
+function ClientNet.sendSwitchRoom(self: ClientNetState, roomId: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestSwitchRoom]:FireServer(roomId)
+end
+
+function ClientNet.sendLeaveRoom(self: ClientNetState)
+	self._remotes[PacketSchemas.RemoteNames.RequestLeaveRoom]:FireServer()
+end
+
+function ClientNet.requestRoomSnapshot(self: ClientNetState)
+	self._remotes[PacketSchemas.RemoteNames.RequestRoomSnapshot]:FireServer()
+end
+
+function ClientNet.requestNavigatorList(self: ClientNetState)
+	self._remotes[PacketSchemas.RemoteNames.RequestNavigatorList]:FireServer()
+end
+
+function ClientNet.sendCreateRoom(
+	self: ClientNetState,
+	name: string,
+	description: string,
+	modelId: string,
+	maxUsers: number
+)
+	self._remotes[PacketSchemas.RemoteNames.RequestCreateRoom]:FireServer(name, description, modelId, maxUsers)
+end
+
+function ClientNet.sendUpdateLook(self: ClientNetState, figure: string, gender: "M" | "F")
+	self._remotes[PacketSchemas.RemoteNames.RequestUpdateLook]:FireServer(figure, gender)
+end
+
+function ClientNet.sendUpdateMotto(self: ClientNetState, motto: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestUpdateMotto]:FireServer(motto)
+end
+
+function ClientNet.sendSetBadge(self: ClientNetState, badgeCode: string, visible: boolean)
+	self._remotes[PacketSchemas.RemoteNames.RequestSetBadge]:FireServer(badgeCode, visible)
+end
+
+function ClientNet.sendAvatarAction(self: ClientNetState, actionType: string, param: number?)
+	self._remotes[PacketSchemas.RemoteNames.RequestAvatarAction]:FireServer(actionType, param)
+end
+
+function ClientNet.sendLookAt(self: ClientNetState, x: number, y: number)
+	self._remotes[PacketSchemas.RemoteNames.RequestLookAt]:FireServer(x, y)
+end
+
+function ClientNet.sendRoomChat(
+	_self: ClientNetState,
+	roomId: string,
+	text: string,
+	mode: "CHAT" | "SHOUT" | "WHISPER",
+	whisperTargetUserId: number?
+): boolean
+	local folder = TextChatService:FindFirstChild("HabloxRoomChannels")
+	if folder == nil then
+		return false
+	end
+	local channel = folder:FindFirstChild("Room_" .. roomId)
+	if channel == nil or not channel:IsA("TextChannel") then
+		return false
+	end
+	local meta = ChatLogic.encodeMetadata(mode, whisperTargetUserId)
+	task.spawn(function()
+		pcall(function()
+			channel:SendAsync(text, meta)
+		end)
+	end)
+	return true
+end
+
+function ClientNet.destroy(self: ClientNetState)
+	for _, conn in self._connections do
+		conn:Disconnect()
+	end
+	table.clear(self._connections)
+end
+
+return ClientNet

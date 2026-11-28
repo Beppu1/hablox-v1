@@ -363,6 +363,7 @@ const castPatchUk = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, '
 const castCatGfx = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_cat_gfx_all.cst'))));
 const castDrken = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_furni_drken.cst'))));
 const castArmas = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_furni_armas.cst'))));
+const castSpecial = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_furni_special.cst'))));
 const castP1 = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_people_1.cst'))));
 const castP2 = loadCast(new Uint8Array(fs.readFileSync(path.join(CST_DIR, 'hh_people_2.cst'))));
 
@@ -704,8 +705,14 @@ console.log('Building Atlas 3: ui_chrome (exact 1:1 palettes across all 8 UI cas
     [castPatchUk, 'cat_hdr_mode', 'catalog_mode_headline1', 'flood', palCatHdr],
     [castPatchUk, 'cat_hdr_area', 'catalog_area_headline1', 'flood', palCatHdr],
     [castPatchUk, 'cat_hdr_iced', 'catalog_iced_headline1', 'flood', palCatHdr],
+    [castPatchUk, 'cat_hdr_lodge', 'catalog_lodge_headline1', 'flood', palCatHdr],
+    [castPatchUk, 'cat_hdr_candy', 'catalog_candy_headline1', 'flood', palCatHdr],
+    [castPatchUk, 'cat_hdr_rares', 'catalog_rares_headline1', 'flood', palCatHdr],
     [castPatchUk, 'cat_hdr_extra', 'catalog_extra_headline1', 'flood', palCatHdr],
     [castPatchUk, 'cat_hdr_spaces', 'catalog_spaces_headline1', 'flood', palCatHdr],
+
+    // Real V7 Guide pixel-art badge (badge_HC1 & badge_HC2 already extracted above in hh_club block!)
+    [castIface, 'badge_SHA', 'badge sha', 'flood', palIface],
 
     // Real V7 Giant Hand + Chat Balloons (hh_room.cst)
     [castRoom, 'room_hand', 'room_hand_2', 'flood', undefined],
@@ -743,42 +750,67 @@ console.log('Building Atlas 3: ui_chrome (exact 1:1 palettes across all 8 UI cas
 }
 
 // =============================================================================
-// ATLAS 4: ALL 20 REAL CLASSIC HABBO FURNITURE ITEMS (ALL ROTATIONS + STATES!)
+// ATLAS 4: ALL 38 REAL CLASSIC HABBO FURNITURE ITEMS (ALL ROTATIONS + STATES!)
 // =============================================================================
-console.log('Building Atlas 4: furni (20 classic Habbo items across all dirs & states)...');
+console.log('Building Atlas 4: furni (38 classic 2005-2006 Habbo items across 8 lines)...');
 {
   const atlas = new ShelfAtlas(1024, 1024, 2);
 
   // Exact classic 2005 Habbo part colors matching layer indices a,b,c,d!
   const FURNI_SPECS = [
     // defId, cast, shockwaveClass, partColors, allowedDirs, states
-    ['plasto_chair_red',   castDrken, 'chair_plasto',       '#FFFFFF,#D63E3A,#FFFFFF,#D63E3A', [0, 2, 4, 6], [0]],
-    ['plasto_chair_blue',  castDrken, 'chair_plasto',       '#FFFFFF,#4A92D6,#FFFFFF,#4A92D6', [0, 2, 4, 6], [0]],
-    ['plasto_pod_green',   castDrken, 'chair_plasty',       '#FFFFFF,#62B848,#FFFFFF,#62B848', [0, 2, 4, 6], [0]],
-    ['plasto_round_table', castDrken, 'table_plasto_round', '#FFFFFF,#EEC234',                 [0],          [0]],
+    ['plasto_chair_red',   castDrken,   'chair_plasto',           '#FFFFFF,#D63E3A,#FFFFFF,#D63E3A', [0, 2, 4, 6], [0]],
+    ['plasto_chair_blue',  castDrken,   'chair_plasto',           '#FFFFFF,#4A92D6,#FFFFFF,#4A92D6', [0, 2, 4, 6], [0]],
+    ['plasto_pod_green',   castDrken,   'chair_plasty',           '#FFFFFF,#62B848,#FFFFFF,#62B848', [0, 2, 4, 6], [0]],
+    ['plasto_round_table', castDrken,   'table_plasto_round',     '#FFFFFF,#EEC234',                 [0],          [0]],
 
-    ['mode_sofa',          castDrken, 'sofa_polyfon',       '#5C7890,#5C7890,#5C7890,#5C7890', [0, 2, 4, 6], [0]],
-    ['mode_armchair',      castDrken, 'sofachair_polyfon',  '#5C7890,#5C7890',                 [0, 2, 4, 6], [0]],
-    ['mode_coffee_table',  castDrken, 'table_polyfon_med',  '#7A8894',                         [0, 2],       [0]],
-    ['mode_bar_desk',      castDrken, 'bardesk_polyfon',    '#7A8894,#7A8894',                 [0, 2, 4, 6], [0]],
-    ['mode_hatch',         castDrken, 'divider_poly3',      '#7A8894,#7A8894,#7A8894',         [0, 2],       [0, 1]],
-    ['mode_bed',           castDrken, 'bed_polyfon_one',    '#5C7890,#5C7890,#5C7890',         [0, 2],       [0]],
+    ['mode_sofa',          castDrken,   'sofa_polyfon',           '#5C7890,#5C7890,#5C7890,#5C7890', [0, 2, 4, 6], [0]],
+    ['mode_armchair',      castDrken,   'sofachair_polyfon',      '#5C7890,#5C7890',                 [0, 2, 4, 6], [0]],
+    ['mode_coffee_table',  castDrken,   'table_polyfon_med',      '#7A8894',                         [0, 2],       [0]],
+    ['mode_bar_desk',      castDrken,   'bardesk_polyfon',        '#7A8894,#7A8894',                 [0, 2, 4, 6], [0]],
+    ['mode_hatch',         castDrken,   'divider_poly3',          '#7A8894,#7A8894,#7A8894',         [0, 2],       [0, 1]],
+    ['mode_bed',           castDrken,   'bed_polyfon_one',        '#5C7890,#5C7890,#5C7890',         [0, 2],       [0]],
 
-    ['area_sofa',          castDrken, 'sofa_silo',          '#90B490,#90B490,#90B490,#90B490', [0, 2, 4, 6], [0]],
-    ['area_table',         castDrken, 'table_silo_small',   '#8B5A2B',                         [0],          [0]],
-    ['area_bookcase',      castDrken, 'shelves_silo',       '#8B5A2B,#8B5A2B',                 [0, 2, 4, 6], [0]],
+    ['area_sofa',          castDrken,   'sofa_silo',              '#90B490,#90B490,#90B490,#90B490', [0, 2, 4, 6], [0]],
+    ['area_table',         castDrken,   'table_silo_small',       '#8B5A2B',                         [0],          [0]],
+    ['area_bookcase',      castDrken,   'shelves_silo',           '#8B5A2B,#8B5A2B',                 [0, 2, 4, 6], [0]],
 
-    ['iced_sofa',          castDrken, 'soft_sofa_norja',    '#E4EEF4,#E4EEF4,#E4EEF4,#E4EEF4', [0, 2, 4, 6], [0]],
-    ['iced_coffee_table',  castDrken, 'table_norja_med',    '#D4E6F0',                         [0],          [0]],
+    ['iced_sofa',          castDrken,   'soft_sofa_norja',        '#E4EEF4,#E4EEF4,#E4EEF4,#E4EEF4', [0, 2, 4, 6], [0]],
+    ['iced_coffee_table',  castDrken,   'table_norja_med',        '#D4E6F0',                         [0],          [0]],
 
-    ['classic_lamp',       castArmas, 'lamp_basic',         '#FFFFFF',                         [0],          [0, 1]],
-    ['holodice',           castDrken, 'edice',              '',                                [0],          [0, 1, 2, 3, 4, 5, 6]],
-    ['red_tv',             castDrken, 'red_tv',             '',                                [2, 4],       [0, 1]],
-    ['yucca_plant',        castArmas, 'plant_yukka',        '',                                [0],          [0]],
-    ['classic_rug_red',    castDrken, 'doormat_plain',      '#C62828',                         [0],          [0]],
+    // Milestone 5: Classic LODGE line (hh_furni_armas.cst)
+    ['lodge_chair',        castArmas,   'small_chair_armas',      '',                                [0, 2, 4, 6], [0]],
+    ['lodge_bench',        castArmas,   'bench_armas',            '',                                [0, 2],       [0]],
+    ['lodge_table',        castArmas,   'table_armas',            '',                                [0],          [0]],
+    ['lodge_fireplace',    castArmas,   'fireplace_armas',        '',                                [0, 2],       [0, 1]],
+    ['lodge_candle',       castArmas,   'lamp_armas',             '',                                [0],          [0, 1]],
+
+    // Milestone 5: Classic CANDY line (hh_furni_drken.cst)
+    ['candy_sofa',         castDrken,   'sofa_polyfon_girl',      '#F288B4,#F288B4,#F288B4,#F288B4', [0, 2],       [0]],
+    ['candy_armchair',     castDrken,   'sofachair_polyfon_girl', '#F288B4,#F288B4',                 [0, 2],       [0]],
+    ['candy_bed',          castDrken,   'bed_polyfon_girl_one',   '#F288B4,#F288B4,#F288B4',         [0, 2],       [0]],
+    ['love_doormat',       castDrken,   'doormat_love',           '',                                [0],          [0]],
+
+    // Milestone 5: Classic RARES & HABBO CLUB line (hh_furni_special.cst + hh_furni_drken.cst + hh_furni_armas.cst)
+    ['throne',             castSpecial, 'throne',                 '',                                [2, 4],       [0]],
+    ['club_sofa',          castSpecial, 'club_sofa',              '',                                [0, 2],       [0]],
+    ['majestic_chair',     castSpecial, 'hc_chr',                 '',                                [0, 2],       [0]],
+    ['dragon_lamp',        castDrken,   'rare_dragonlamp',        '#FFFFFF,#C82420,#C82420,#FFFFFF,#FFFFFF', [2, 4], [0, 1]],
+    ['holo_boy',           castSpecial, 'hologram',               '',                                [0],          [0, 1]],
+    ['cola_machine',       castSpecial, 'md_limukaappi',          '',                                [2, 4],       [0]],
+    ['samovar',            castSpecial, 'samovar',                '',                                [0],          [0]],
+    ['ice_cream_maker',    castDrken,   'rare_icecream',          '',                                [2, 4],       [0]],
+    ['gold_trophy',        castArmas,   'prizetrophy',            '#F2C84B,#F2C84B,#F2C84B',         [0],          [0]],
+
+    // Deco & Classic Extras
+    ['classic_lamp',       castArmas,   'lamp_basic',             '#FFFFFF',                         [0],          [0, 1]],
+    ['holodice',           castDrken,   'edice',                  '',                                [0],          [0, 1, 2, 3, 4, 5, 6]],
+    ['red_tv',             castDrken,   'red_tv',                 '',                                [2, 4],       [0, 1]],
+    ['yucca_plant',        castArmas,   'plant_yukka',            '',                                [0],          [0]],
+    ['classic_rug_red',    castDrken,   'doormat_plain',          '#C62828',                         [0],          [0]],
   ];
 
-  // Helper to composite stateful furni accurately (including lamp_basic ON glow, red_tv ON screen, divider_poly3 OPEN, edice 1..6)
+  // Helper to composite stateful furni accurately (including lamp_basic, lodge_fireplace, lamp_armas, rare_dragonlamp, hologram, red_tv, divider_poly3, edice)
   function renderFurniExact(cast, cls, colors, dir, state) {
     const setup = floorSetup(cast, cls, { direction: dir, state: 0, colors });
     if (!setup) return null;
@@ -791,6 +823,53 @@ console.log('Building Atlas 4: furni (20 classic Habbo items across all dirs & s
         const e = cast.names.get(memName);
         const d = e && decode(cast, e.slot);
         if (d) layers.push({ name: memName, decoded: d, flip: false, ink, blend, bgColor: undefined, z: 10, order: 10, shiftX: 0, shiftY: 0, xFactor: 64 });
+      }
+    } else if (cls === 'lamp_armas' && state === 1) {
+      for (const [ltr, ink, blend] of [['b', 8, 100], ['c', 33, 85]]) {
+        const memName = `lamp_armas_${ltr}_0_1_1_0_1`;
+        const e = cast.names.get(memName);
+        const d = e && decode(cast, e.slot);
+        if (d) layers.push({ name: memName, decoded: d, flip: false, ink, blend, bgColor: undefined, z: 10, order: 10, shiftX: 0, shiftY: 0, xFactor: 64 });
+      }
+    } else if (cls === 'club_sofa') {
+      // Composite authentic HC Club Sofa directly from club_sofa_{a,b,c,d} (avoiding md_sofa props alias!)
+      layers = [];
+      const sdE = cast.names.get(`club_sofa_sd_${dir}`) || cast.names.get('club_sofa_sd_2');
+      if (sdE) {
+        const sdD = decode(cast, sdE.slot);
+        if (sdD) layers.push({ name: sdE.name, decoded: sdD, flip: false, ink: 8, blend: 20, bgColor: undefined, z: -200, order: 0, shiftX: 0, shiftY: 0, xFactor: 64 });
+      }
+      for (const [ltr, z] of [['a', 10], ['b', 20], ['c', 30], ['d', 40]]) {
+        const memName = `club_sofa_${ltr}_0_2_1_${dir}_0`;
+        const e = cast.names.get(memName);
+        const d = e && decode(cast, e.slot);
+        if (d) layers.push({ name: memName, decoded: d, flip: false, ink: 8, blend: 100, bgColor: undefined, z, order: z, shiftX: 0, shiftY: 0, xFactor: 64 });
+      }
+    } else if (cls === 'fireplace_armas' && state === 1) {
+      const memName = `fireplace_armas_c_0_2_1_${dir}_2`;
+      const e = cast.names.get(memName);
+      const d = e && decode(cast, e.slot);
+      if (d) {
+        layers.push({ name: memName, decoded: d, flip: false, ink: 33, blend: 100, bgColor: undefined, z: 600, order: 600, shiftX: 0, shiftY: 0, xFactor: 64 });
+      }
+    } else if (cls === 'rare_dragonlamp') {
+      // Classic 2005 Fire Dragon Lamp: crimson red dragon body (ink 41) + blazing flame on state 1!
+      layers = layers.map(l => (l.ink === 41 ? { ...l, bgColor: 0xC82420 } : l));
+      if (state === 1) {
+        const fDir = (dir === 2) ? 2 : 4;
+        for (const [ltr, fr, z] of [['f', 2, 20], ['g', 1, 21]]) {
+          const memName = `rare_dragonlamp_${ltr}_0_1_1_${fDir}_${fr}`;
+          const e = cast.names.get(memName) || cast.names.get(`rare_dragonlamp_${ltr}_0_1_1_4_${fr}`);
+          const d = e && decode(cast, e.slot);
+          if (d) layers.push({ name: memName, decoded: d, flip: false, ink: 33, blend: 100, bgColor: undefined, z, order: z, shiftX: 0, shiftY: 0, xFactor: 64 });
+        }
+      }
+    } else if (cls === 'hologram' && state === 1) {
+      for (const [ltr, ink, blend] of [['b', 33, 80], ['c', 33, 80]]) {
+        const memName = `hologram_${ltr}_0_1_1_0_1`;
+        const e = cast.names.get(memName);
+        const d = e && decode(cast, e.slot);
+        if (d) layers.push({ name: memName, decoded: d, flip: false, ink, blend, bgColor: undefined, z: 12, order: 12, shiftX: 0, shiftY: 0, xFactor: 64 });
       }
     } else if (cls === 'red_tv') {
       // State 0 = screen OFF (keep only layer a + shadow); State 1 = screen ON (layer b frame 1)
@@ -948,6 +1027,9 @@ console.log('Building Atlas 5: avatars (real hh_people_1 + hh_people_2 grayscale
     addPersonPart('sml', 'fc', '001', d, 0);
     addPersonPart('sad', 'fc', '001', d, 0);
     addPersonPart('agr', 'fc', '001', d, 0);
+    // Carried & sipping drink cup (hh_people_2.cst h_crr_ri_006_* & h_drk_ri_006_*)
+    addPersonPart('crr', 'ri', '006', d, 0);
+    addPersonPart('drk', 'ri', '006', d, 0);
   }
   // Sit (body/arms)
   for (const d of SIT_DIRS) {

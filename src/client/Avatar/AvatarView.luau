@@ -34,6 +34,7 @@ export type AvatarStateData = {
 	headDir: number,
 	action: string,
 	danceStyle: number?,
+	carryItem: string?,
 	isMoving: boolean,
 }
 
@@ -76,9 +77,11 @@ type AvatarViewState = {
 	headDir: number,
 	action: string,
 	danceStyle: number,
+	carryItem: string,
 	selected: boolean,
 	_animator: AvatarAnimator.AvatarAnimatorInstance,
 	_animTick: number,
+	_drinkTimer: number,
 	_step: StepAnim?,
 	_root: Frame,
 	_layers: { [string]: ImageLabel },
@@ -156,7 +159,7 @@ export type AvatarViewInstance = {
 local AvatarView = {}
 AvatarView.__index = AvatarView
 
-local PART_KEYS = { "sd", "lh", "ls", "bd", "sh", "lg", "ch", "hd", "fc", "ey", "hr", "rh", "rs" }
+local PART_KEYS = { "sd", "lh", "ls", "bd", "sh", "lg", "ch", "hd", "fc", "ey", "hr", "rh", "rs", "ri" }
 local HAIR_M = { "001", "002", "003", "004" }
 local HAIR_F = { "501", "502", "503", "504" }
 local SHIRT_M = { "001", "002", "003" }
@@ -171,8 +174,16 @@ local REAL_BADGE_SPRITES: { [string]: string } = {
 	GLD = "badge_HBA",
 	NWB = "badge_NWB",
 	NEW = "badge_NWB",
-	HC1 = "logo_hc",
-	HC2 = "logo_hc",
+	SHA = "badge_SHA",
+	HC1 = "badge_HC1",
+	HC2 = "badge_HC2",
+}
+
+local DRINK_TINTS: { [string]: Color3 } = {
+	cola = Color3.fromRGB(134, 212, 62),
+	coffee = Color3.fromRGB(152, 92, 52),
+	tea = Color3.fromRGB(232, 178, 56),
+	icecream = Color3.fromRGB(246, 152, 188),
 }
 
 local function colorFromRgb(rgb: { number }): Color3
@@ -365,9 +376,11 @@ function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 		headDir = data.headDir,
 		action = data.action,
 		danceStyle = data.danceStyle or 0,
+		carryItem = data.carryItem or "",
 		selected = false,
 		_animator = animator,
 		_animTick = 0,
+		_drinkTimer = 0,
 		_step = nil,
 		_root = root,
 		_layers = layers,
@@ -501,6 +514,12 @@ function AvatarView.applyUpdate(self: AvatarViewState, packet: any)
 	if packet.wave == true then
 		self._animator:triggerWave(2.2)
 	end
+	if type(packet.carryItem) == "string" then
+		self.carryItem = packet.carryItem
+	end
+	if packet.drink == true then
+		self._drinkTimer = 2.0
+	end
 	if type(packet.speakDurationMs) == "number" and packet.speakDurationMs > 0 then
 		self._animator:triggerSpeak(packet.speakDurationMs / 1000)
 	end
@@ -516,6 +535,9 @@ end
 
 function AvatarView.update(self: AvatarViewState, nowSec: number, dt: number)
 	self._animTick += dt * Constants.ANIM_FPS
+	if self._drinkTimer > 0 then
+		self._drinkTimer = math.max(0, self._drinkTimer - dt)
+	end
 	local step = self._step
 	if step ~= nil then
 		local t = math.clamp((nowSec - step.startSec) / step.durationSec, 0, 1)
@@ -545,6 +567,8 @@ local function partTint(self: AvatarViewState, part: string): Color3?
 		return self._palette.pants
 	elseif part == "sh" then
 		return self._palette.shoes
+	elseif part == "ri" then
+		return DRINK_TINTS[self.carryItem] or Color3.fromRGB(238, 224, 188)
 	end
 	return nil
 end
@@ -579,6 +603,18 @@ local function resolveAvatarSpriteKey(
 		local sdAct = if frame.posture == "sit" then "sit" else "std"
 		local sdDir = if sdAct == "sit" and (bodyDir == 2 or bodyDir == 6) then 2 else 0
 		return string.format("%s_sd_001_%d_0", sdAct, sdDir)
+	end
+
+	if part == "ri" then
+		if self.carryItem == "" or frame.posture == "lay" then
+			return nil
+		end
+		local riAct = if self._drinkTimer > 0 then "drk" else "crr"
+		local riKey = string.format("%s_ri_006_%d_0", riAct, bodyDir)
+		if RealV7SpriteCache.getRect("avatars", riKey) ~= nil then
+			return riKey
+		end
+		return nil
 	end
 
 	local isHead = (part == "hd" or part == "fc" or part == "ey" or part == "hr")
@@ -670,7 +706,7 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 	-- Authentic V7 Shockwave part z-ordering from AvatarAnimator.getV7LayerOrder
 	local upperAction: AvatarAnimator.UpperAction = if frame.isWaving then "wav" else "none"
 	local order = AvatarAnimator.getV7LayerOrder(frame.bodyDir, frame.posture, upperAction)
-	local zRank: { [string]: number } = { sd = 0 }
+	local zRank: { [string]: number } = { sd = 0, ri = 14 }
 	for idx, key in order do
 		zRank[key] = idx
 	end

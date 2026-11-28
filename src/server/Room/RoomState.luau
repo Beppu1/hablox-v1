@@ -31,12 +31,27 @@ export type ServerAvatar = {
 	headDir: number,
 	action: string, -- "std" | "wlk" | "sit" | "lay" | "dance"
 	danceStyle: number,
+	carryItem: string,
+	isBot: boolean,
 	isMoving: boolean,
 	path: { PathStep },
 	pathIndex: number,
 	nextStepAt: number,
 	pendingGoalX: number?,
 	pendingGoalY: number?,
+}
+
+export type NpcBotSpec = {
+	userId: number,
+	name: string,
+	figure: string,
+	gender: "M" | "F",
+	motto: string,
+	badgeCode: string,
+	x: number,
+	y: number,
+	dir: number,
+	carryItem: string?,
 }
 
 export type PlacedFurni = {
@@ -183,6 +198,8 @@ export type RoomStateInstance = {
 	pickupFurni: (self: RoomStateInstance, actorUserId: number, itemId: string) -> (boolean, PlacedFurni?, string?),
 	toggleFurniState: (self: RoomStateInstance, actorUserId: number, itemId: string) -> (boolean, PlacedFurni?, string?),
 	setRoomStyle: (self: RoomStateInstance, actorUserId: number, wallId: string?, floorId: string?) -> (boolean, string?),
+	spawnNpcBot: (self: RoomStateInstance, bot: NpcBotSpec) -> boolean,
+	setAvatarCarryItem: (self: RoomStateInstance, userId: number, carryItem: string) -> boolean,
 	getFurni: (self: RoomStateInstance, itemId: string) -> PlacedFurni?,
 	getAllFurniMap: (self: RoomStateInstance) -> { [string]: PlacedFurni },
 	loadSavedLayout: (self: RoomStateInstance, wallId: string, floorId: string, furniList: { any }) -> (),
@@ -279,6 +296,8 @@ function RoomState.buildAvatarSnapshot(_self: RoomStateInternal, avatar: ServerA
 		headDir = avatar.headDir,
 		action = avatar.action,
 		danceStyle = avatar.danceStyle,
+		carryItem = avatar.carryItem,
+		isBot = avatar.isBot,
 		isMoving = avatar.isMoving,
 		targetX = targetX,
 		targetY = targetY,
@@ -351,6 +370,8 @@ function RoomState.addAvatar(self: RoomStateInternal, profile: AvatarJoinProfile
 		headDir = self.doorDir,
 		action = "std",
 		danceStyle = 0,
+		carryItem = "",
+		isBot = false,
 		isMoving = false,
 		path = {},
 		pathIndex = 0,
@@ -363,6 +384,44 @@ function RoomState.addAvatar(self: RoomStateInternal, profile: AvatarJoinProfile
 	self.occupantCount += 1
 	self.occupancy:addOccupant(avatar.x, avatar.y, profile.userId)
 	return true, RoomState.buildAvatarSnapshot(self, avatar)
+end
+
+function RoomState.spawnNpcBot(self: RoomStateInternal, bot: NpcBotSpec): boolean
+	if self.avatars[bot.userId] ~= nil then
+		return true
+	end
+	local tileZ = self.occupancy:getEffectiveZ(bot.x, bot.y)
+	if tileZ == nil then
+		return false
+	end
+	local avatar: ServerAvatar = {
+		userId = bot.userId,
+		name = bot.name,
+		figure = bot.figure,
+		gender = bot.gender,
+		motto = bot.motto,
+		badgeCode = bot.badgeCode,
+		badgeVisible = (bot.badgeCode ~= ""),
+		ownedBadges = { bot.badgeCode },
+		x = bot.x,
+		y = bot.y,
+		z = tileZ,
+		bodyDir = bot.dir,
+		headDir = bot.dir,
+		action = "std",
+		danceStyle = 0,
+		carryItem = bot.carryItem or "",
+		isBot = true,
+		isMoving = false,
+		path = {},
+		pathIndex = 0,
+		nextStepAt = 0,
+		pendingGoalX = nil,
+		pendingGoalY = nil,
+	}
+	self.avatars[bot.userId] = avatar
+	self.occupancy:addOccupant(avatar.x, avatar.y, bot.userId)
+	return true
 end
 
 function RoomState.removeAvatar(self: RoomStateInternal, userId: number): boolean
@@ -510,8 +569,39 @@ function RoomState.triggerAvatarAction(
 			headDir = avatar.headDir,
 		})
 		return true
+	elseif actionType == "drink" then
+		if avatar.carryItem == "" then
+			avatar.carryItem = "coffee"
+		end
+		emitUpdated(self, {
+			userId = userId,
+			carryItem = avatar.carryItem,
+			drink = true,
+		})
+		return true
+	elseif actionType == "drop" then
+		avatar.carryItem = ""
+		emitUpdated(self, {
+			userId = userId,
+			carryItem = "",
+		})
+		return true
 	end
 	return false
+end
+
+function RoomState.setAvatarCarryItem(self: RoomStateInternal, userId: number, carryItem: string): boolean
+	local avatar = self.avatars[userId]
+	if avatar == nil then
+		return false
+	end
+	avatar.carryItem = carryItem
+	emitUpdated(self, {
+		userId = userId,
+		carryItem = carryItem,
+		drink = if carryItem ~= "" then true else nil,
+	})
+	return true
 end
 
 function RoomState.lookAtTile(self: RoomStateInternal, userId: number, targetX: number, targetY: number): boolean
@@ -744,7 +834,21 @@ function RoomState.toggleFurniState(
 		return false, nil, "FURNI_NOT_FOUND"
 	end
 	local def = self._deps.FurniCatalog.get(existing.defId)
-	if def == nil or def.interactionType == "none" or def.stateCount <= 1 then
+	if def == nil or def.interactionType == "none" then
+		return false, nil, "NOT_INTERACTIVE"
+	end
+
+	-- Milestone 5: Drink / Treat Dispensers (Cola Machine, Samovar, Ice Cream Machine)
+	if def.interactionType == "dispenser" then
+		local itemKey = def.dispenseItem or "cola"
+		RoomState.setAvatarCarryItem(self, actorUserId, itemKey)
+		if self._callbacks.onFurniUpdated ~= nil then
+			self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(existing))
+		end
+		return true, existing, nil
+	end
+
+	if def.stateCount <= 1 then
 		return false, nil, "NOT_INTERACTIVE"
 	end
 

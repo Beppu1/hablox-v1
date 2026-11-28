@@ -67,6 +67,7 @@ type InfoStandState = {
 	_nameLabel: TextLabel,
 	_avatarLayers: { AvatarPreviewLayer },
 	_badgeBox: Frame,
+	_badgeImg: ImageLabel,
 	_badgeText: TextLabel,
 	_mottoLabel: TextLabel,
 	_mottoBox: TextBox,
@@ -153,14 +154,18 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	avatarStage.Parent = root
 
 	local layerSpecs = {
-		{ part = "lg", key = "std_lg_2_0", z = 103 },
-		{ part = "sh", key = "std_sh_2_0", z = 104 },
-		{ part = "bd", key = "std_bd_2_0", z = 105 },
-		{ part = "ch", key = "std_ch_2_0", z = 106 },
-		{ part = "hd", key = "std_hd_2_0", z = 107 },
-		{ part = "fc", key = "std_fc_2_0", z = 108 },
-		{ part = "ey", key = "std_ey_2_0", z = 109 },
-		{ part = "hr", key = "std_hr_2_0", z = 110 },
+		{ part = "lh", key = "std_lh_001_2_0", z = 102 },
+		{ part = "ls", key = "std_ls_001_2_0", z = 103 },
+		{ part = "bd", key = "std_bd_001_2_0", z = 104 },
+		{ part = "sh", key = "std_sh_001_2_0", z = 105 },
+		{ part = "lg", key = "std_lg_001_2_0", z = 106 },
+		{ part = "ch", key = "std_ch_001_2_0", z = 107 },
+		{ part = "hd", key = "std_hd_001_2_0", z = 108 },
+		{ part = "fc", key = "std_fc_001_2_0", z = 109 },
+		{ part = "ey", key = "std_ey_001_2_0", z = 110 },
+		{ part = "hr", key = "std_hr_001_2_0", z = 111 },
+		{ part = "rh", key = "std_rh_001_2_0", z = 112 },
+		{ part = "rs", key = "std_rs_001_2_0", z = 113 },
 	}
 	local avatarLayers: { AvatarPreviewLayer } = {}
 	for _, spec in layerSpecs do
@@ -168,7 +173,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		img.Name = "Part_" .. spec.part
 		img.BackgroundTransparency = 1
 		img.ZIndex = spec.z
-		local rect = RealV7SpriteCache.applySprite(img, "avatar", spec.key)
+		local rect = RealV7SpriteCache.applySprite(img, "avatars", spec.key)
 		if rect ~= nil then
 			img.Size = UDim2.fromOffset(rect.w, rect.h)
 			img.Position = UDim2.fromOffset(45 - rect.ax, 92 - rect.ay)
@@ -177,17 +182,27 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		table.insert(avatarLayers, { part = spec.part, key = spec.key, img = img })
 	end
 
-	-- Equipped classic badge floating top-right of the avatar tile
+	-- Equipped classic badge floating top-right of the avatar tile (real V7 pixel-art badge!)
 	local badgeBox = Instance.new("Frame")
 	badgeBox.Name = "BadgeBox"
-	badgeBox.Size = UDim2.fromOffset(38, 38)
-	badgeBox.Position = UDim2.fromOffset(146, 36)
+	badgeBox.Size = UDim2.fromOffset(38, 42)
+	badgeBox.Position = UDim2.fromOffset(146, 32)
 	badgeBox.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
+	badgeBox.BackgroundTransparency = 1
 	badgeBox.BorderColor3 = Color3.fromRGB(0, 0, 0)
-	badgeBox.BorderSizePixel = 1
+	badgeBox.BorderSizePixel = 0
 	badgeBox.ZIndex = 105
 	badgeBox.Visible = false
 	badgeBox.Parent = root
+
+	local badgeImg = Instance.new("ImageLabel")
+	badgeImg.Name = "RealBadgeSprite"
+	badgeImg.Size = UDim2.fromOffset(33, 39)
+	badgeImg.Position = UDim2.fromOffset(2, 1)
+	badgeImg.BackgroundTransparency = 1
+	badgeImg.ZIndex = 106
+	badgeImg.Visible = false
+	badgeImg.Parent = badgeBox
 
 	local badgeText = ClassicTheme.createLabel(
 		badgeBox,
@@ -343,6 +358,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		_nameLabel = nameLabel,
 		_avatarLayers = avatarLayers,
 		_badgeBox = badgeBox,
+		_badgeImg = badgeImg,
 		_badgeText = badgeText,
 		_mottoLabel = mottoLabel,
 		_mottoBox = mottoBox,
@@ -438,13 +454,13 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 		for _, layer in self._avatarLayers do
 			if layer.part == "hr" then
 				layer.img.ImageColor3 = hairColor
-			elseif layer.part == "ch" then
+			elseif layer.part == "ch" or layer.part == "ls" or layer.part == "rs" then
 				layer.img.ImageColor3 = shirtColor
 			elseif layer.part == "lg" then
 				layer.img.ImageColor3 = legColor
 			elseif layer.part == "sh" then
 				layer.img.ImageColor3 = shoeColor
-			elseif layer.part == "hd" or layer.part == "bd" then
+			elseif layer.part == "hd" or layer.part == "bd" or layer.part == "fc" or layer.part == "lh" or layer.part == "rh" then
 				layer.img.ImageColor3 = skinColor
 			else
 				layer.img.ImageColor3 = Color3.fromRGB(255, 255, 255)
@@ -455,15 +471,31 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 	local showBadge = data.badgeVisible and data.badgeCode ~= ""
 	self._badgeBox.Visible = showBadge
 	if showBadge then
-		local def = BadgeCatalog.get(data.badgeCode)
-		if def ~= nil then
-			self._badgeBox.BackgroundColor3 = rgbColor(def.bgRGB)
-			self._badgeBox.BorderColor3 = rgbColor(def.borderRGB)
-			self._badgeText.Text = def.glyph
-			self._badgeText.TextColor3 = rgbColor(def.fgRGB)
+		local spriteKey = BadgeCatalog.getSpriteKey(data.badgeCode)
+		local rect = if spriteKey ~= nil
+			then RealV7SpriteCache.applySprite(self._badgeImg, "ui_chrome", spriteKey)
+			else nil
+		if rect ~= nil then
+			self._badgeImg.Size = UDim2.fromOffset(math.min(36, rect.w), math.min(40, rect.h))
+			self._badgeImg.Visible = true
+			self._badgeText.Visible = false
+			self._badgeBox.BackgroundTransparency = 1
+			self._badgeBox.BorderSizePixel = 0
 		else
-			self._badgeBox.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
-			self._badgeText.Text = data.badgeCode
+			self._badgeImg.Visible = false
+			self._badgeText.Visible = true
+			self._badgeBox.BackgroundTransparency = 0
+			self._badgeBox.BorderSizePixel = 1
+			local def = BadgeCatalog.get(data.badgeCode)
+			if def ~= nil then
+				self._badgeBox.BackgroundColor3 = rgbColor(def.bgRGB)
+				self._badgeBox.BorderColor3 = rgbColor(def.borderRGB)
+				self._badgeText.Text = def.glyph
+				self._badgeText.TextColor3 = rgbColor(def.fgRGB)
+			else
+				self._badgeBox.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
+				self._badgeText.Text = data.badgeCode
+			end
 		end
 	end
 

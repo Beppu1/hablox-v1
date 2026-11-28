@@ -59,13 +59,16 @@ type CatalogState = {
 local CatalogWindow = {}
 CatalogWindow.__index = CatalogWindow
 
-local TABS = { "Plasto", "Mode", "Area", "Iced", "Deco", "Spaces" }
+local TABS = { "Plasto", "Mode", "Area", "Iced", "Lodge", "Candy", "Rares", "Deco", "Spaces" }
 
 local TAB_HEADLINES: { [string]: string } = {
 	Plasto = "cat_hdr_plasto",
 	Mode = "cat_hdr_mode",
 	Area = "cat_hdr_area",
 	Iced = "cat_hdr_iced",
+	Lodge = "cat_hdr_lodge",
+	Candy = "cat_hdr_candy",
+	Rares = "cat_hdr_rares",
 	Deco = "cat_hdr_extra",
 	Spaces = "cat_hdr_spaces",
 }

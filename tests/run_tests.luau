@@ -10,6 +10,7 @@ local TestHarness = require("./TestHarness")
 local Constants = require("../src/shared/Config/Constants")
 local RoomModels = require("../src/shared/Config/RoomModels")
 local RoomStyles = require("../src/shared/Config/RoomStyles")
+local AchievementsAndGroups = require("../src/shared/Config/AchievementsAndGroups")
 local IsoCoord = require("../src/shared/Isometric/IsoCoord")
 local DepthSortEngine = require("../src/shared/Isometric/DepthSortEngine")
 local HeightmapParser = require("../src/shared/Room/HeightmapParser")
@@ -127,8 +128,8 @@ t:suite("HeightmapParser & RoomModels", function()
 		t:assertEqual(parsed:getHeight(2, 2), 2, "C height 2")
 	end)
 
-	t:test("ALL 7 models (guest + public) have valid doorways and walkable interior entry", function()
-		t:assertEqual(#RoomModels.OrderedIds, 7, "4 guest + 3 public models")
+	t:test("ALL 9 models (4 guest + 5 public) have valid doorways and walkable interior entry", function()
+		t:assertEqual(#RoomModels.OrderedIds, 9, "4 guest + 5 public models")
 		for _, modelId in RoomModels.OrderedIds do
 			local model = RoomModels.get(modelId)
 			assert(model ~= nil, "model " .. modelId)
@@ -641,15 +642,15 @@ end)
 -- 12. Milestone 3: Furniture Catalog & Classic Room Styles
 -- =========================================================================
 t:suite("FurniCatalog & RoomStyles (M3)", function()
-	t:test("catalog defines 20 classic items across 5 lines and valid rotation helpers", function()
-		t:assertEqual(#FurniCatalog.Categories, 5, "5 classic furniture lines")
+	t:test("catalog defines 38 classic items across 8 lines and valid rotation helpers", function()
+		t:assertEqual(#FurniCatalog.Categories, 8, "8 classic 2005-2006 furniture lines")
 		local total = 0
 		for _, cat in FurniCatalog.Categories do
 			local list = FurniCatalog.getByCategory(cat)
 			t:assertTrue(#list >= 2, "each line has items: " .. cat)
 			total += #list
 		end
-		t:assertEqual(total, 20, "20 classic furni items defined")
+		t:assertEqual(total, 38, "38 classic 2005-2006 furni items defined")
 		t:assertEqual(#FurniCatalog.StarterHandItems, 10, "10 starter Hand items")
 
 		for _, defId in FurniCatalog.StarterHandItems do
@@ -1001,7 +1002,7 @@ t:suite("16. Real 1:1 Habbo Shockwave Asset Packs & SpriteCodec", function()
 				or (RealV7AtlasMeta.getRect("furni", defId .. "_0_0") ~= nil)
 			t:assertTrue(hasSprite, "furni atlas has real 1:1 sprite for " .. defId)
 		end
-		t:assertEqual(furniCount, 20, "verified all 20 furniture definitions")
+		t:assertEqual(furniCount, 38, "verified all 38 furniture definitions")
 		-- Stateful interactive frames
 		t:assertTrue(RealV7AtlasMeta.getRect("furni", "classic_lamp_0_1") ~= nil, "lamp ON state present")
 		t:assertTrue(RealV7AtlasMeta.getRect("furni", "red_tv_2_1") ~= nil, "red_tv ON state present")
@@ -1492,6 +1493,125 @@ t:suite("21. Cross-Server Infra & Security Validator Fuzz (M4)", function()
 		t:assertTrue(not Validator.validatePrivateMessage("   "), "rejects blank PM")
 		t:assertTrue(not Validator.validatePrivateMessage(string.rep("x", 300)), "rejects oversized PM")
 		t:assertTrue(Validator.validatePrivateMessage("Meet in Welcome Lounge!"), "accepts clean PM")
+	end)
+end)
+
+-- =========================================================================
+-- 22. Milestone 5: Historical Fidelity, 8-Line Catalogue, 5 Public Spaces,
+--     Drink Dispensers, NPC Bots, Real Pixel Badges & Extensible Hooks
+-- =========================================================================
+t:suite("22. Milestone 5 Historical Fidelity & Content", function()
+	t:test("All 38 classic 2005-2006 furni items & 8 pixel badges have real V7 atlas sprites", function()
+		local AtlasMeta = require("../src/shared/Assets/RealV7AtlasMeta")
+		local furniRects = AtlasMeta.Atlases.furni
+		local uiRects = AtlasMeta.Atlases.ui_chrome
+		local avatarRects = AtlasMeta.Atlases.avatars
+
+		for _, defId in FurniCatalog.OrderedIds do
+			local def = FurniCatalog.get(defId)
+			assert(def ~= nil, "missing def " .. defId)
+			local d0 = def.allowedDirs[1] or 0
+			local hasSprite = (furniRects[string.format("%s_%d_0", defId, d0)] ~= nil)
+				or (furniRects[defId .. "_2_0"] ~= nil)
+				or (furniRects[defId .. "_0_0"] ~= nil)
+			t:assertTrue(hasSprite, "real V7 furni sprite exists for " .. defId)
+		end
+
+		for _, hdrKey in { "cat_hdr_plasto", "cat_hdr_mode", "cat_hdr_area", "cat_hdr_iced", "cat_hdr_lodge", "cat_hdr_candy", "cat_hdr_rares", "cat_hdr_extra", "cat_hdr_spaces" } do
+			t:assertTrue(uiRects[hdrKey] ~= nil, "real Sulake headline banner exists: " .. hdrKey)
+		end
+
+		for code, badge in BadgeCatalog.Badges do
+			t:assertTrue(uiRects[badge.spriteKey] ~= nil, "real pixel badge sprite exists for " .. code .. " -> " .. badge.spriteKey)
+		end
+
+		t:assertTrue(avatarRects["crr_ri_006_2_0"] ~= nil, "real carried drink sprite exists")
+		t:assertTrue(avatarRects["drk_ri_006_2_0"] ~= nil, "real sipping drink sprite exists")
+	end)
+
+	t:test("All 5 iconic 2005 Public Spaces are seeded with classic furniture, NPC bots & working drink dispensers", function()
+		local botReplies: { any } = {}
+		local mgr = RoomManager.new({
+			Constants = Constants, RoomModels = RoomModels, RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord, HeightmapParser = HeightmapParser, OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder, FigureCodec = FigureCodec, AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog, FurniCatalog = FurniCatalog, FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function() end,
+			broadcastToUsers = function(_uids, ev, p)
+				if ev == PacketSchemas.RemoteNames.SystemError and type(p) == "table" and p.code == "BOT_CHAT" then
+					table.insert(botReplies, p)
+				end
+			end,
+		})
+
+		local expectedPublicIds = { "pub_welcome_lounge", "pub_cafe_ole", "pub_sun_terrace", "pub_club_massiva", "pub_theatredrome" }
+		for _, rid in expectedPublicIds do
+			local room = mgr:getRoom(rid)
+			assert(room ~= nil, "public space exists: " .. rid)
+			local snap = room:buildRoomSnapshot({})
+			t:assertTrue(#snap.furni >= 6, rid .. " seeded with >= 6 classic furni items")
+			local foundBot = false
+			for _, av in snap.avatars do
+				if av.isBot then
+					foundBot = true
+				end
+			end
+			t:assertTrue(foundBot, rid .. " has its classic NPC bot spawned")
+		end
+
+		-- Test player entering Cafe Ole, using Samovar dispenser -> tea, and ordering coffee from Barista Chloe!
+		mgr:onPlayerAdded(501, "VintageHabbo")
+		t:assertTrue(mgr:joinRoom(501, "pub_cafe_ole"), "501 joins Cafe Ole")
+		local cafe = mgr:getRoom("pub_cafe_ole")
+		assert(cafe ~= nil, "cafe exists")
+
+		local samovarId: string? = nil
+		for itemId, f in cafe:getAllFurniMap() do
+			if f.defId == "samovar" then
+				samovarId = itemId
+				break
+			end
+		end
+		assert(samovarId ~= nil, "Cafe Ole has a Russian Samovar dispenser")
+		t:assertTrue(mgr:handleToggleFurniRequest(501, samovarId, 10), "visitor uses Samovar dispenser")
+		local av = cafe:getAvatar(501)
+		assert(av ~= nil, "avatar exists")
+		t:assertEqual(av.carryItem, "tea", "Samovar dispenses hot tea into avatar hand")
+
+		-- Ask Barista Chloe for coffee in chat!
+		t:assertTrue(mgr:handlePublicBotChat(501, "pub_cafe_ole", "Could I get a coffee please?"), "Barista Chloe responds to coffee order")
+		t:assertEqual(av.carryItem, "coffee", "Barista Chloe serves fresh coffee")
+		t:assertTrue(#botReplies >= 1, "Barista Chloe broadcasts classic bot reply bubble")
+
+		-- Drop carried drink via :drop action
+		t:assertTrue(mgr:handleAvatarActionRequest(501, "drop", nil, 15), ":drop action accepted")
+		t:assertEqual(av.carryItem, "", "carryItem cleared after :drop")
+
+		-- Verify :drink / :drop colon command parsing
+		local cDrink = ChatLogic.parseCommand(":drink")
+		local cDrop = ChatLogic.parseCommand(":drop")
+		t:assertTrue(cDrink.isCommand and cDrink.action == "drink", ":drink colon command parsed")
+		t:assertTrue(cDrop.isCommand and cDrop.action == "drop", ":drop colon command parsed")
+	end)
+
+	t:test("Extensible Achievements, Collectibles & Groups hooks evaluate cleanly", function()
+		local unlocked = AchievementsAndGroups.evaluateUnlocked({
+			roomsCreated = 1,
+			tradesCompleted = 1,
+			raresOwned = 3,
+			publicSpacesVisited = 5,
+		})
+		t:assertEqual(#unlocked, 4, "all 4 milestone achievements evaluate unlocked")
+
+		local throneMeta = AchievementsAndGroups.getCollectible("throne")
+		assert(throneMeta ~= nil, "throne collectible metadata exists")
+		t:assertEqual(throneMeta.rarityTier, "SuperRare", "Throne is SuperRare")
+
+		local grp = AchievementsAndGroups.createGroupRecord("grp_2005", "Classic Habbo Builders", "Retro 2005 builders guild", "HC2", 501, "room_1")
+		t:assertEqual(grp.ownerUserId, 501, "group owner recorded")
+		t:assertEqual(#grp.memberUserIds, 1, "group starts with owner member")
 	end)
 end)
 

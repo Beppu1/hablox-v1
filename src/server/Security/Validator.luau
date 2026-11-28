@@ -95,7 +95,7 @@ function Validator.validateBadgeSelection(badgeCode: any, visible: any): (boolea
 end
 
 function Validator.validateAvatarAction(actionType: any, param: any): (boolean, string?, number?)
-	if actionType == "wave" or actionType == "sit" or actionType == "stand" then
+	if actionType == "wave" or actionType == "sit" or actionType == "stand" or actionType == "drink" or actionType == "drop" then
 		return true, actionType :: string, nil
 	elseif actionType == "dance" then
 		local style = if param == nil then 1 else param

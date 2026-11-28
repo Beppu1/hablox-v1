@@ -19,8 +19,9 @@ local REAL_BADGE_SPRITES: { [string]: string } = {
 	GLD = "badge_HBA",
 	NWB = "badge_NWB",
 	NEW = "badge_NWB",
-	HC1 = "logo_hc",
-	HC2 = "logo_hc",
+	SHA = "badge_SHA",
+	HC1 = "badge_HC1",
+	HC2 = "badge_HC2",
 }
 
 export type BadgeCallbacks = {

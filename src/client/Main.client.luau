@@ -40,8 +40,10 @@ local RoomSettingsWindow = require(script.Parent.UI.RoomSettingsWindow)
 local InfoStand = require(script.Parent.UI.InfoStand)
 local FurniStand = require(script.Parent.UI.FurniStand)
 local RoomInfoWindow = require(script.Parent.UI.RoomInfoWindow)
+local RoomTransition = require(script.Parent.UI.RoomTransition)
 local ChatBubbles = require(script.Parent.UI.ChatBubbles)
 local Toolbar = require(script.Parent.UI.Toolbar)
+local SoundController = require(script.Parent.Audio.SoundController)
 
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui")
@@ -92,6 +94,9 @@ local renderer = RoomRenderer.new(viewport, camera)
 renderer:setVisible(false)
 local windowManager = WindowManager.new(viewport, 600000)
 local chatBubbles = ChatBubbles.new(viewport)
+local roomTransition = RoomTransition.new(viewport)
+local sfx = SoundController.new()
+local lastCreditsCount: number? = nil
 
 local net: ClientNet.ClientNetInstance
 local hotelView: HotelView.HotelViewInstance
@@ -559,11 +564,14 @@ net = ClientNet.new({
 		chatBubbles:clear()
 		infoStand:hide()
 		furniStand:hide()
+		roomTransition:showLoading(tostring(snapshot.name or "Room"))
+		sfx:play("room_enter")
 
 		renderer:loadRoom(snapshot)
 		toolbar:setInRoom(true, snapshot.name, snapshot.ownerName)
 		refreshCurrentRoomInfo()
 		refreshRoomSettings()
+		roomTransition:complete()
 
 		if type(snapshot.availableRooms) == "table" then
 			cachedRooms = snapshot.availableRooms
@@ -615,16 +623,25 @@ net = ClientNet.new({
 	end,
 	onFurniPlaced = function(packet: any)
 		renderer:addFurni(packet)
+		sfx:play("furni_place")
 	end,
 	onFurniUpdated = function(packet: any)
 		renderer:updateFurni(packet)
 		local data = renderer:getFurniInspectData(packet.itemId)
 		if data ~= nil then
 			furniStand:refreshIfShowing(data, canModifyCurrentRoom())
+			if data.def ~= nil and data.def.interactionType == "dice" then
+				sfx:play("dice_roll")
+			elseif data.def ~= nil and data.def.interactionType == "dispenser" then
+				sfx:play("drink_sip")
+			else
+				sfx:play("ui_click")
+			end
 		end
 	end,
 	onFurniRemoved = function(packet: any)
 		renderer:removeFurni(packet.itemId)
+		sfx:play("furni_pickup")
 		if furniStand:getSelectedItemId() == packet.itemId then
 			furniStand:hide()
 		end
@@ -634,11 +651,16 @@ net = ClientNet.new({
 			currentRoomMeta.wallId = packet.wallId
 			currentRoomMeta.floorId = packet.floorId
 			renderer:applyRoomStyle(packet.wallId, packet.floorId)
+			sfx:play("ui_click")
 		end
 	end,
 	onPurseUpdated = function(packet: any)
 		if type(packet) == "table" then
 			local credits = tonumber(packet.credits) or 0
+			if lastCreditsCount ~= nil and credits ~= lastCreditsCount then
+				sfx:play("cash_register")
+			end
+			lastCreditsCount = credits
 			toolbar:setCredits(credits)
 			catalogWindow:setCredits(credits)
 			purseWindow:updatePurse(packet)
@@ -648,6 +670,7 @@ net = ClientNet.new({
 		tradeWindow:updateTradeState(packet)
 		if type(packet) == "table" then
 			if packet.state == "completed" then
+				sfx:play("trade_complete")
 				toolbar:showNotice("Safe Trade completed! Items swapped cleanly.")
 			elseif packet.state == "cancelled" and packet.cancelReason ~= nil then
 				toolbar:showNotice("Trade cancelled (" .. tostring(packet.cancelReason) .. ").")
@@ -662,11 +685,13 @@ net = ClientNet.new({
 		consoleWindow:receivePM(packet)
 		toolbar:setConsoleUnread(consoleWindow:getUnreadCount())
 		if type(packet) == "table" and packet.fromUserId ~= localPlayer.UserId then
+			sfx:play("console_msg")
 			toolbar:showNotice("Console PM from " .. tostring(packet.fromName or "Habbo") .. "!")
 		end
 	end,
 	onDoorbellRinging = function(packet: any)
 		if type(packet) == "table" then
+			sfx:play("doorbell")
 			roomSettingsWindow:showDoorbell(
 				tostring(packet.roomId or ""),
 				tonumber(packet.visitorUserId) or 0,
@@ -684,6 +709,21 @@ net = ClientNet.new({
 	onSystemError = function(packet: any)
 		if type(packet) == "table" then
 			local code = tostring(packet.code or "")
+			if code == "BOT_CHAT" and type(packet.message) == "string" then
+				local botUserId = tonumber(packet.botUserId) or 0
+				local botName = tostring(packet.botName or "Habbo Staff")
+				local rawMsg = packet.message :: string
+				local prefix = botName .. ": "
+				local cleanMsg = if string.sub(rawMsg, 1, #prefix) == prefix
+					then string.sub(rawMsg, #prefix + 1)
+					else rawMsg
+				local shirtRgb = renderer:getAvatarShirtRgb(botUserId)
+				local headX = renderer:getAvatarScreenHead(botUserId)
+				local anchorX = headX or (viewport.AbsoluteSize.X * 0.5)
+				chatBubbles:pushMessage(botName, cleanMsg, "CHAT", shirtRgb, anchorX, os.clock())
+				sfx:play("drink_sip")
+				return
+			end
 			if string.sub(code, 1, 18) == "PASSWORD_REQUIRED:" then
 				local targetRoomId = string.sub(code, 19)
 				roomSettingsWindow:showPasswordPrompt(targetRoomId)
@@ -716,6 +756,8 @@ RunService.RenderStepped:Connect(function(dt: number)
 	if currentRoomId ~= nil then
 		renderer:updateAndRender(now, dt)
 	end
+	hotelView:update(dt)
+	roomTransition:update(dt)
 	chatBubbles:update(now, dt)
 	tradeWindow:step(now)
 end)

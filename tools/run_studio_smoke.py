@@ -307,6 +307,9 @@ local function newInst(cls, name)
 		props.MouseLeave = makeSignal()
 		props.CaptureFocus = function() end
 		props.ReleaseFocus = function() end
+	elseif cls == "Sound" then
+		props.Play = function() end
+		props.Stop = function() end
 	elseif cls == "TextChannel" then
 		props.AddUserAsync = function(_, _uid)
 			return { CanSend = true, Destroy = function() end }
@@ -658,6 +661,25 @@ assert(bubbles ~= nil and #bubbles:GetChildren() >= 1, "Chat balloon did not spa
 local firstBalloon = bubbles:GetChildren()[1]
 assert(firstBalloon:FindFirstChild("BalloonLeft") ~= nil and firstBalloon:FindFirstChild("BalloonRight") ~= nil,
 	"Chat balloon missing authentic left/right caps!")
+
+-- Milestone 5 live checks: Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, and Frank NPC bot reply!
+assert(vp:FindFirstChild("RoomTransitionOverlay") ~= nil, "M5 RoomTransition overlay missing!")
+assert(hv:FindFirstChild("SkyCloud_1") ~= nil, "M5 HotelView drifting cloud missing!")
+local catWin = vp:FindFirstChild("Win_catalog", true)
+assert(catWin ~= nil, "Catalog window missing!")
+for _, tabName in { "Tab_Lodge", "Tab_Candy", "Tab_Rares" } do
+	local tabBtn = catWin:FindFirstChild(tabName, true)
+	assert(tabBtn ~= nil, "M5 Catalog tab missing: " .. tabName)
+	tabBtn.MouseButton1Click:_fire()
+end
+chatInput.Text = "hello frank"
+chatInput.FocusLost:_fire(true)
+for _ = 1, 6 do
+	heartbeatSig:_fire(1 / 60)
+	renderSteppedSig:_fire(1 / 60)
+end
+assert(#bubbles:GetChildren() >= 2, "M5 Frank NPC bot did not reply with a chat balloon!")
+print("OK: Milestone 5 live checks (Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, Frank NPC bot reply) verified!")
 print("OK: Chat balloon (with rounded left+right caps), floating InfoStand wave/sit/dance, zoom, Giant Hand, Spiral Catalogue, Wardrobe, Badges, Navigator & Hotel View all verified!")
 print("\n============================================================")
 print("ROBLOX STUDIO END-TO-END RUNTIME SMOKE TEST: 100% PASSED!")

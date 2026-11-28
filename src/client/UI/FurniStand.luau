@@ -313,7 +313,16 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 	end
 
 	local isInteractive = (def.interactionType ~= "none" and def.stateCount > 1)
-	if def.interactionType == "gate" then
+	if def.interactionType == "dispenser" then
+		local itemName = if def.dispenseItem == "cola"
+			then "Habbo Cola"
+			elseif def.dispenseItem == "tea" then "Hot Tea"
+			elseif def.dispenseItem == "icecream" then "Ice Cream"
+			else "Drink"
+		self._stateLabel.Text = "Dispenser · Click to grab!"
+		self._useBtn.Text = "Get " .. itemName
+		self._useBtn.Visible = true
+	elseif def.interactionType == "gate" then
 		self._stateLabel.Text = if data.state == 1 then "State: OPEN" else "State: CLOSED"
 		self._useBtn.Text = if data.state == 1 then "Close Gate" else "Open Gate"
 		self._useBtn.Visible = canModify

@@ -145,6 +145,7 @@ export type RoomManagerInstance = {
 	) -> boolean,
 	handlePickupFurniRequest: (self: RoomManagerInstance, userId: number, itemId: any, nowSec: number) -> boolean,
 	handleToggleFurniRequest: (self: RoomManagerInstance, userId: number, itemId: any, nowSec: number) -> boolean,
+	handlePublicBotChat: (self: RoomManagerInstance, userId: number, roomId: string, rawText: string) -> boolean,
 	handleSetRoomStyleRequest: (
 		self: RoomManagerInstance,
 		userId: number,
@@ -270,29 +271,185 @@ local function notifyRoomPermissions(self: RoomManagerState, room: RoomState.Roo
 	end
 end
 
+local PUBLIC_BOT_MAP: { [string]: { userId: number, name: string, greeting: string, servesDrinks: boolean } } = {
+	pub_welcome_lounge = {
+		userId = -1001,
+		name = "Frank",
+		greeting = "Welcome to Hablox Hotel! Grab a Habbo Cola or check the Navigator!",
+		servesDrinks = true,
+	},
+	pub_cafe_ole = {
+		userId = -1002,
+		name = "Barista Chloe",
+		greeting = "Welcome to Cafe Ole! Ask me for coffee, tea, cola, or ice cream!",
+		servesDrinks = true,
+	},
+	pub_sun_terrace = {
+		userId = -1003,
+		name = "Lido Guide",
+		greeting = "Welcome to Habbo Lido! Try the Ice Cream Machine on the terrace!",
+		servesDrinks = true,
+	},
+	pub_club_massiva = {
+		userId = -1004,
+		name = "DJ Max",
+		greeting = "Welcome to Club Massiva! Type :dance 1-4 to groove on the floor!",
+		servesDrinks = true,
+	},
+	pub_theatredrome = {
+		userId = -1005,
+		name = "Stage Host",
+		greeting = "Welcome to the Theatredrome! Take a seat or visit the Throne on stage!",
+		servesDrinks = false,
+	},
+}
+
 local function seedPublicSpaceDecor(self: RoomManagerState)
 	local lounge = self._rooms["pub_welcome_lounge"]
 	if lounge ~= nil then
 		lounge:setRoomStyle(0, "202", "101")
-		-- Classic Welcome Lounge reception seating, rugs, lamps & plants
+		-- Classic Welcome Lounge reception seating, HC Club Sofa, Lodge Fireplace, Cola Machine & Frank!
 		lounge:placeFurni(nextItemId(self, "pub"), "classic_rug_red", 0, "Hotel Staff", 4, 3, 0, true)
-		lounge:placeFurni(nextItemId(self, "pub"), "mode_sofa", 0, "Hotel Staff", 4, 2, 4, true)
+		lounge:placeFurni(nextItemId(self, "pub"), "club_sofa", 0, "Hotel Staff", 4, 2, 2, true)
 		lounge:placeFurni(nextItemId(self, "pub"), "mode_coffee_table", 0, "Hotel Staff", 4, 4, 0, true)
 		lounge:placeFurni(nextItemId(self, "pub"), "area_table", 0, "Hotel Staff", 2, 2, 0, true)
 		lounge:placeFurni(nextItemId(self, "pub"), "classic_lamp", 0, "Hotel Staff", 2, 2, 0, true)
-		lounge:placeFurni(nextItemId(self, "pub"), "yucca_plant", 0, "Hotel Staff", 7, 1, 0, true)
+		local fpId = nextItemId(self, "pub")
+		lounge:placeFurni(fpId, "lodge_fireplace", 0, "Hotel Staff", 7, 1, 2, true)
+		lounge:toggleFurniState(0, fpId)
+		lounge:placeFurni(nextItemId(self, "pub"), "cola_machine", 0, "Hotel Staff", 9, 1, 4, true)
+		lounge:placeFurni(nextItemId(self, "pub"), "yucca_plant", 0, "Hotel Staff", 10, 1, 0, true)
 		lounge:placeFurni(nextItemId(self, "pub"), "plasto_chair_red", 0, "Hotel Staff", 6, 3, 6, true)
 		lounge:placeFurni(nextItemId(self, "pub"), "plasto_chair_blue", 0, "Hotel Staff", 6, 4, 6, true)
+		lounge:spawnNpcBot({
+			userId = -1001,
+			name = "Frank",
+			figure = "1000118001270012900121001",
+			gender = "M",
+			motto = "Bellhop & Welcome Host since 2005!",
+			badgeCode = "ADM",
+			x = 3,
+			y = 2,
+			dir = 4,
+			carryItem = "",
+		})
 	end
 
 	local cafe = self._rooms["pub_cafe_ole"]
 	if cafe ~= nil then
 		cafe:setRoomStyle(0, "206", "104")
-		cafe:placeFurni(nextItemId(self, "pub"), "plasto_round_table", 0, "Hotel Staff", 3, 2, 0, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "plasto_chair_red", 0, "Hotel Staff", 2, 2, 2, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "plasto_chair_blue", 0, "Hotel Staff", 4, 2, 6, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "area_sofa", 0, "Hotel Staff", 5, 4, 4, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "samovar", 0, "Hotel Staff", 2, 1, 0, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "cola_machine", 0, "Hotel Staff", 4, 1, 4, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "ice_cream_maker", 0, "Hotel Staff", 6, 1, 4, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "plasto_round_table", 0, "Hotel Staff", 3, 4, 0, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "plasto_chair_red", 0, "Hotel Staff", 2, 4, 2, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "plasto_chair_blue", 0, "Hotel Staff", 4, 4, 6, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "lodge_table", 0, "Hotel Staff", 7, 3, 0, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "lodge_chair", 0, "Hotel Staff", 6, 3, 2, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "lodge_chair", 0, "Hotel Staff", 9, 3, 6, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "area_sofa", 0, "Hotel Staff", 5, 7, 0, true)
 		cafe:placeFurni(nextItemId(self, "pub"), "yucca_plant", 0, "Hotel Staff", 1, 1, 0, true)
+		cafe:spawnNpcBot({
+			userId = -1002,
+			name = "Barista Chloe",
+			figure = "5000118001270022900221001",
+			gender = "F",
+			motto = "Say 'coffee', 'tea', 'cola' or 'ice cream'!",
+			badgeCode = "SHA",
+			x = 3,
+			y = 1,
+			dir = 4,
+			carryItem = "coffee",
+		})
+	end
+
+	local lido = self._rooms["pub_sun_terrace"]
+	if lido ~= nil then
+		lido:setRoomStyle(0, "204", "112")
+		lido:placeFurni(nextItemId(self, "pub"), "ice_cream_maker", 0, "Hotel Staff", 2, 2, 4, true)
+		lido:placeFurni(nextItemId(self, "pub"), "iced_sofa", 0, "Hotel Staff", 8, 2, 2, true)
+		lido:placeFurni(nextItemId(self, "pub"), "iced_coffee_table", 0, "Hotel Staff", 8, 4, 0, true)
+		lido:placeFurni(nextItemId(self, "pub"), "lodge_bench", 0, "Hotel Staff", 10, 5, 0, true)
+		lido:placeFurni(nextItemId(self, "pub"), "plasto_pod_green", 0, "Hotel Staff", 9, 6, 6, true)
+		lido:placeFurni(nextItemId(self, "pub"), "cola_machine", 0, "Hotel Staff", 11, 1, 4, true)
+		lido:placeFurni(nextItemId(self, "pub"), "yucca_plant", 0, "Hotel Staff", 12, 1, 0, true)
+		lido:spawnNpcBot({
+			userId = -1003,
+			name = "Lido Guide",
+			figure = "1000218001270032900121001",
+			gender = "M",
+			motto = "Poolside chill at Habbo Lido!",
+			badgeCode = "HBA",
+			x = 3,
+			y = 2,
+			dir = 4,
+			carryItem = "icecream",
+		})
+	end
+
+	local club = self._rooms["pub_club_massiva"]
+	if club ~= nil then
+		club:setRoomStyle(0, "308", "115")
+		local dr1 = nextItemId(self, "pub")
+		local dr2 = nextItemId(self, "pub")
+		local holoId = nextItemId(self, "pub")
+		local tvId = nextItemId(self, "pub")
+		club:placeFurni(dr1, "dragon_lamp", 0, "Hotel Staff", 1, 1, 4, true)
+		club:toggleFurniState(0, dr1)
+		club:placeFurni(dr2, "dragon_lamp", 0, "Hotel Staff", 4, 1, 4, true)
+		club:toggleFurniState(0, dr2)
+		club:placeFurni(holoId, "holo_boy", 0, "Hotel Staff", 2, 1, 0, true)
+		club:toggleFurniState(0, holoId)
+		club:placeFurni(nextItemId(self, "pub"), "holodice", 0, "Hotel Staff", 6, 2, 0, true)
+		club:placeFurni(nextItemId(self, "pub"), "candy_sofa", 0, "Hotel Staff", 9, 2, 2, true)
+		club:placeFurni(nextItemId(self, "pub"), "club_sofa", 0, "Hotel Staff", 9, 6, 0, true)
+		club:placeFurni(nextItemId(self, "pub"), "cola_machine", 0, "Hotel Staff", 11, 1, 4, true)
+		club:placeFurni(tvId, "red_tv", 0, "Hotel Staff", 11, 4, 4, true)
+		club:toggleFurniState(0, tvId)
+		club:spawnNpcBot({
+			userId = -1004,
+			name = "DJ Max",
+			figure = "1000318001270042900321001",
+			gender = "M",
+			motto = "Spinning 2005 beats at Club Massiva!",
+			badgeCode = "HC2",
+			x = 3,
+			y = 2,
+			dir = 4,
+			carryItem = "",
+		})
+	end
+
+	local theatre = self._rooms["pub_theatredrome"]
+	if theatre ~= nil then
+		theatre:setRoomStyle(0, "208", "107")
+		theatre:placeFurni(nextItemId(self, "pub"), "throne", 0, "Hotel Staff", 6, 2, 4, true)
+		theatre:placeFurni(nextItemId(self, "pub"), "gold_trophy", 0, "Hotel Staff", 4, 2, 0, true)
+		theatre:placeFurni(nextItemId(self, "pub"), "gold_trophy", 0, "Hotel Staff", 8, 2, 0, true)
+		local lc1 = nextItemId(self, "pub")
+		local lc2 = nextItemId(self, "pub")
+		theatre:placeFurni(lc1, "lodge_candle", 0, "Hotel Staff", 2, 2, 0, true)
+		theatre:toggleFurniState(0, lc1)
+		theatre:placeFurni(lc2, "lodge_candle", 0, "Hotel Staff", 10, 2, 0, true)
+		theatre:toggleFurniState(0, lc2)
+		theatre:placeFurni(nextItemId(self, "pub"), "majestic_chair", 0, "Hotel Staff", 3, 5, 0, true)
+		theatre:placeFurni(nextItemId(self, "pub"), "majestic_chair", 0, "Hotel Staff", 5, 5, 0, true)
+		theatre:placeFurni(nextItemId(self, "pub"), "majestic_chair", 0, "Hotel Staff", 7, 5, 0, true)
+		theatre:placeFurni(nextItemId(self, "pub"), "majestic_chair", 0, "Hotel Staff", 9, 5, 0, true)
+		theatre:placeFurni(nextItemId(self, "pub"), "mode_sofa", 0, "Hotel Staff", 4, 7, 0, true)
+		theatre:placeFurni(nextItemId(self, "pub"), "mode_sofa", 0, "Hotel Staff", 8, 7, 0, true)
+		theatre:spawnNpcBot({
+			userId = -1005,
+			name = "Stage Host",
+			figure = "5000218001270012900421001",
+			gender = "F",
+			motto = "Lights, camera, Theatredrome!",
+			badgeCode = "HBA",
+			x = 5,
+			y = 2,
+			dir = 4,
+			carryItem = "",
+		})
 	end
 end
 
@@ -480,12 +637,32 @@ function RoomManager.new(
 	RoomManager.createRoomFromModel(
 		self,
 		"pub_sun_terrace",
-		"Sun Terrace",
-		"Multi-tier rooftop hangout overlooking the hotel skyline.",
+		"Habbo Lido",
+		"Classic multi-tier poolside deck with Ice Cream Machine & chill seating.",
 		0,
 		"Hotel Staff",
 		"public_terrace",
 		35
+	)
+	RoomManager.createRoomFromModel(
+		self,
+		"pub_club_massiva",
+		"Club Massiva",
+		"Iconic 2005 nightclub with DJ booth, Fire Dragon Lamps, Holo-Boy & dancefloor.",
+		0,
+		"Hotel Staff",
+		"public_club_massiva",
+		40
+	)
+	RoomManager.createRoomFromModel(
+		self,
+		"pub_theatredrome",
+		"Theatredrome",
+		"Grand classic stage hall featuring The Throne, Gold Trophies & auditorium seating.",
+		0,
+		"Hotel Staff",
+		"public_theatredrome",
+		45
 	)
 
 	-- Classic Starter Guest Rooms (open sandbox rooms for building + M1 compatibility)
@@ -2031,6 +2208,69 @@ function RoomManager.triggerAvatarSpeak(
 	if room ~= nil then
 		room:emitAvatarSpeak(userId, gesture, triggerWave)
 	end
+end
+
+function RoomManager.handlePublicBotChat(
+	self: RoomManagerState,
+	userId: number,
+	roomId: string,
+	rawText: string
+): boolean
+	local bot = PUBLIC_BOT_MAP[roomId]
+	if bot == nil then
+		return false
+	end
+	local room = self._rooms[roomId]
+	local session = self._players[userId]
+	if room == nil or session == nil or session.roomId ~= roomId then
+		return false
+	end
+
+	local lower = string.lower(tostring(rawText or ""))
+	local servedDrink: string? = nil
+	local replyText: string? = nil
+
+	if bot.servesDrinks then
+		if string.find(lower, "coffee", 1, true) ~= nil or string.find(lower, "espresso", 1, true) ~= nil then
+			servedDrink = "coffee"
+			replyText = string.format("%s: Fresh hot coffee for %s! Enjoy!", bot.name, session.name)
+		elseif string.find(lower, "tea", 1, true) ~= nil then
+			servedDrink = "tea"
+			replyText = string.format("%s: One steaming cup of tea from the Samovar for %s!", bot.name, session.name)
+		elseif string.find(lower, "cola", 1, true) ~= nil or string.find(lower, "soda", 1, true) ~= nil then
+			servedDrink = "cola"
+			replyText = string.format("%s: Ice-cold Habbo Cola coming right up for %s!", bot.name, session.name)
+		elseif string.find(lower, "ice cream", 1, true) ~= nil or string.find(lower, "icecream", 1, true) ~= nil then
+			servedDrink = "icecream"
+			replyText = string.format("%s: One swirl ice cream for %s!", bot.name, session.name)
+		end
+	end
+
+	if replyText == nil then
+		if string.find(lower, "hello", 1, true) ~= nil
+			or string.find(lower, "hi ", 1, true) ~= nil
+			or lower == "hi"
+			or string.find(lower, string.lower(bot.name), 1, true) ~= nil
+		then
+			replyText = string.format("%s: %s", bot.name, bot.greeting)
+		end
+	end
+
+	if replyText == nil then
+		return false
+	end
+
+	room:emitAvatarSpeak(bot.userId, "sml", true)
+	if servedDrink ~= nil then
+		room:setAvatarCarryItem(userId, servedDrink)
+	end
+	self._transport.broadcastToUsers(getRoomUserIds(self, roomId, nil), self._deps.PacketSchemas.RemoteNames.SystemError, {
+		code = "BOT_CHAT",
+		botUserId = bot.userId,
+		botName = bot.name,
+		message = replyText,
+	})
+	return true
 end
 
 function RoomManager.tick(self: RoomManagerState, nowSec: number)

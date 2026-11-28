@@ -353,7 +353,19 @@ consoleWindow = ConsoleWindow.new(windowManager, {
 	onSendPM = function(targetUserId: number, text: string)
 		net:sendConsolePM(targetUserId, text)
 	end,
+	onSearchUsers = function(query: string)
+		net:sendConsoleSearch(query)
+	end,
+	onAddFriend = function(targetUserId: number, targetName: string)
+		net:sendFriendAdd(targetUserId)
+		toolbar:showNotice("Sent friend request to " .. targetName .. "!")
+	end,
+	onUpdateMotto = function(newMotto: string)
+		net:sendUpdateMotto(newMotto)
+		toolbar:showNotice("Motto updated!")
+	end,
 })
+consoleWindow:setSelfProfile(localPlayer.Name, nil, nil, nil)
 
 tradeWindow = TradeWindow.new(windowManager, {
 	onAddItem = function(itemId: string)
@@ -610,6 +622,11 @@ net = ClientNet.new({
 		sfx:play("room_enter")
 
 		renderer:loadRoom(snapshot)
+		local selfData = getLocalAvatarData()
+		if selfData ~= nil then
+			consoleWindow:setSelfProfile(selfData.name, selfData.figure, selfData.gender, selfData.motto)
+			hotelView:setPlayerInfo(selfData.name, selfData.motto, nil, consoleWindow:getUnreadCount())
+		end
 		topHeader:setInRoom(true)
 		toolbar:setInRoom(true, snapshot.name, snapshot.ownerName)
 		refreshCurrentRoomInfo()
@@ -656,6 +673,10 @@ net = ClientNet.new({
 		local data = renderer:getAvatarInspectData(packet.userId)
 		if data ~= nil then
 			infoStand:refreshIfShowing(data, packet.userId == localPlayer.UserId)
+			if packet.userId == localPlayer.UserId then
+				consoleWindow:setSelfProfile(data.name, data.figure, data.gender, data.motto)
+				hotelView:setPlayerInfo(data.name, data.motto, nil, consoleWindow:getUnreadCount())
+			end
 		end
 	end,
 	onInventorySnapshot = function(packet: any)
@@ -723,11 +744,18 @@ net = ClientNet.new({
 	end,
 	onConsoleSnapshot = function(packet: any)
 		consoleWindow:updateSnapshot(packet)
-		toolbar:setConsoleUnread(consoleWindow:getUnreadCount())
+		local unread = consoleWindow:getUnreadCount()
+		toolbar:setConsoleUnread(unread)
+		hotelView:setPlayerInfo(localPlayer.Name, nil, nil, unread)
+	end,
+	onConsoleSearchResult = function(packet: any)
+		consoleWindow:updateSearchResults(packet)
 	end,
 	onConsolePMReceived = function(packet: any)
 		consoleWindow:receivePM(packet)
-		toolbar:setConsoleUnread(consoleWindow:getUnreadCount())
+		local unread = consoleWindow:getUnreadCount()
+		toolbar:setConsoleUnread(unread)
+		hotelView:setPlayerInfo(localPlayer.Name, nil, nil, unread)
 		if type(packet) == "table" and packet.fromUserId ~= localPlayer.UserId then
 			sfx:play("console_msg")
 			toolbar:showNotice("Console PM from " .. tostring(packet.fromName or "Habbo") .. "!")

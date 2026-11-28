@@ -208,6 +208,22 @@ export type ConsolePMReceivedPacket = {
 	sentAt: number,
 }
 
+export type ConsoleSearchMatchPacket = {
+	userId: number,
+	name: string,
+	motto: string,
+	figure: string,
+	gender: "M" | "F",
+	online: boolean,
+	roomName: string?,
+	isFriend: boolean,
+}
+
+export type ConsoleSearchResultPacket = {
+	query: string,
+	results: { ConsoleSearchMatchPacket },
+}
+
 export type DoorbellRingingPacket = {
 	roomId: string,
 	visitorUserId: number,
@@ -266,6 +282,7 @@ PacketSchemas.RemoteNames = table.freeze({
 	RequestFriendRemove = "RequestFriendRemove",
 	RequestFriendFollow = "RequestFriendFollow",
 	RequestConsolePM = "RequestConsolePM",
+	RequestConsoleSearch = "RequestConsoleSearch",
 	RequestRoomAccessUpdate = "RequestRoomAccessUpdate",
 	RequestRoomRightsUpdate = "RequestRoomRightsUpdate",
 	RequestRoomKick = "RequestRoomKick",
@@ -296,6 +313,7 @@ PacketSchemas.RemoteNames = table.freeze({
 	TradeStateUpdated = "TradeStateUpdated",
 	ConsoleSnapshot = "ConsoleSnapshot",
 	ConsolePMReceived = "ConsolePMReceived",
+	ConsoleSearchResult = "ConsoleSearchResult",
 	DoorbellRinging = "DoorbellRinging",
 	RoomPermissionsUpdated = "RoomPermissionsUpdated",
 })

@@ -17,7 +17,12 @@
 ]]
 
 local GuiService = game:GetService("GuiService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local FurniPlacement = require(Shared.Furniture.FurniPlacement)
+local IsoCoord = require(Shared.Isometric.IsoCoord)
 
 -- Converts UserInputService input.Position (GuiInset-relative) into ScreenGui IgnoreGuiInset=true coordinates
 local function toViewportScreenPos(pos: Vector3): (number, number)
@@ -91,13 +96,33 @@ local function handlePrimaryTap(self: ControllerState, sx: number, sy: number)
 		self._lastFurniClickId = hitFurniId
 		self._lastFurniClickAt = now
 		self._callbacks.onFurniClicked(hitFurniId, isDouble)
-		-- If it's a seat, bed, or rug, also walk onto it so sitting/laying feels instant like classic Habbo!
+		-- If it's a seat, bed, or rug, walk directly to the closest tile in its rotated footprint
+		-- (prevents clicking a chair backrest from walking to the tile behind the chair!)
 		local inspect = self._renderer:getFurniInspectData(hitFurniId)
 		if inspect ~= nil and inspect.def ~= nil and (inspect.def.canSit or inspect.def.canLay or inspect.def.isRug) then
-			local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
-			if tx ~= nil and ty ~= nil then
-				self._callbacks.onTileClicked(tx, ty)
+			local stageX, stageY = self._camera:screenToStage(sx, sy)
+			local footprint = FurniPlacement.getFootprint(
+				inspect.x,
+				inspect.y,
+				inspect.def.width,
+				inspect.def.length,
+				inspect.dir
+			)
+			local bestTx = inspect.x
+			local bestTy = inspect.y
+			local bestDistSq = math.huge
+			for _, cell in ipairs(footprint) do
+				local cx, cy = IsoCoord.gridToStage(cell.x, cell.y, inspect.z or 0)
+				local dx = stageX - cx
+				local dy = stageY - cy
+				local dSq = dx * dx + dy * dy
+				if dSq < bestDistSq then
+					bestDistSq = dSq
+					bestTx = cell.x
+					bestTy = cell.y
+				end
 			end
+			self._callbacks.onTileClicked(bestTx, bestTy)
 		end
 		return
 	end

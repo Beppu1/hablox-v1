@@ -240,10 +240,12 @@ function FurniView.render(self: FurniViewState, zoom: number, baseZIndex: number
 		-- Shockwave furni tile origin is top-left of the 64x32 tile bounding box = (-32, -16) from IsoCoord diamond center
 		local relX = -32 - rect.ax
 		local relY = -16 - rect.ay
-		self._hitLeft = sx + relX + 4
-		self._hitTop = sy + relY + 4
-		self._hitRight = sx + relX + rect.w - 4
-		self._hitBottom = sy + relY + rect.h - 4
+		local padX = math.min(6, math.floor(rect.w * 0.12))
+		local padY = math.min(6, math.floor(rect.h * 0.12))
+		self._hitLeft = sx + relX + padX
+		self._hitTop = sy + relY + padY
+		self._hitRight = sx + relX + rect.w - padX
+		self._hitBottom = sy + relY + rect.h - padY
 
 		if self._lastZoom ~= zoom or self._lastBaseZ ~= baseZIndex then
 			self._lastZoom = zoom

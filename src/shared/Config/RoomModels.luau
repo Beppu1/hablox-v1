@@ -140,8 +140,8 @@ RoomModels["public_welcome_lounge"] = table.freeze({
 	doorY = 6,
 	doorZ = 0,
 	doorDir = 2,
-	defaultFloorId = "203",
-	defaultWallId = "201",
+	defaultFloorId = "101",
+	defaultWallId = "202",
 	heightmap = table.concat({
 		"xxxxxxxxxxxxxxx",
 		"x11111111111111",
@@ -168,8 +168,8 @@ RoomModels["public_cafe"] = table.freeze({
 	doorY = 4,
 	doorZ = 0,
 	doorDir = 2,
-	defaultFloorId = "203",
-	defaultWallId = "201",
+	defaultFloorId = "104",
+	defaultWallId = "206",
 	heightmap = table.concat({
 		"xxxxxxxxxxxxx",
 		"x000000111111",
@@ -247,7 +247,7 @@ RoomModels["public_theatredrome"] = table.freeze({
 	doorZ = 0,
 	doorDir = 2,
 	defaultFloorId = "107",
-	defaultWallId = "208",
+	defaultWallId = "304",
 	heightmap = table.concat({
 		"xxxxxxxxxxxxxx",
 		"x1111111111111",

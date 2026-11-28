@@ -294,34 +294,44 @@ function ClassicTheme.createPillButton(
 	local z0 = zBase or 106
 	local btn = Instance.new("TextButton")
 	btn.Name = name
-	btn.Size = UDim2.fromOffset(width, 18)
+	btn.Size = UDim2.fromOffset(width, 17)
 	btn.Position = position
-	btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	btn.BorderSizePixel = 1
-	btn.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	btn.BackgroundTransparency = 1
+	btn.BorderSizePixel = 0
 	btn.Font = ClassicTheme.FontBold
 	btn.Text = ""
 	btn.AutoButtonColor = false
 	btn.ZIndex = z0
 	btn.Parent = parent
 
-	local hi = Instance.new("Frame")
-	hi.Name = "PillHi"
-	hi.Size = UDim2.new(1, 0, 0, 1)
-	hi.Position = UDim2.fromOffset(0, 0)
-	hi.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	hi.BorderSizePixel = 0
-	hi.ZIndex = z0 + 1
-	hi.Parent = btn
+	-- Real 3-slice Shockwave `button.e.*` rounded white pill chrome (6px left + stretch middle + 6px mirrored right!)
+	local capL = Instance.new("ImageLabel")
+	capL.Name = "PillL"
+	capL.Size = UDim2.fromOffset(6, 17)
+	capL.Position = UDim2.fromOffset(0, 0)
+	capL.BackgroundTransparency = 1
+	capL.ZIndex = z0
+	RealV7SpriteCache.applySprite(capL, "ui_chrome", "btn_e_l")
+	capL.Parent = btn
 
-	local sh = Instance.new("Frame")
-	sh.Name = "PillSh"
-	sh.Size = UDim2.new(1, 0, 0, 2)
-	sh.Position = UDim2.new(0, 0, 1, -2)
-	sh.BackgroundColor3 = Color3.fromRGB(196, 196, 196)
-	sh.BorderSizePixel = 0
-	sh.ZIndex = z0 + 1
-	sh.Parent = btn
+	local capM = Instance.new("ImageLabel")
+	capM.Name = "PillM"
+	capM.Size = UDim2.new(1, -12, 0, 17)
+	capM.Position = UDim2.fromOffset(6, 0)
+	capM.BackgroundTransparency = 1
+	capM.ScaleType = Enum.ScaleType.Stretch
+	capM.ZIndex = z0
+	RealV7SpriteCache.applySprite(capM, "ui_chrome", "btn_e_m")
+	capM.Parent = btn
+
+	local capR = Instance.new("ImageLabel")
+	capR.Name = "PillR"
+	capR.Size = UDim2.fromOffset(6, 17)
+	capR.Position = UDim2.new(1, -6, 0, 0)
+	capR.BackgroundTransparency = 1
+	capR.ZIndex = z0
+	RealV7SpriteCache.applySprite(capR, "ui_chrome", "btn_e_r")
+	capR.Parent = btn
 
 	local textLeft = 5
 	if iconKey ~= nil and iconKey ~= "" then
@@ -332,8 +342,8 @@ function ClassicTheme.createPillButton(
 		local rect = RealV7SpriteCache.applySprite(ico, "ui_chrome", iconKey)
 		if rect ~= nil then
 			ico.Size = UDim2.fromOffset(rect.w, rect.h)
-			ico.Position = UDim2.fromOffset(4, math.floor((16 - rect.h) * 0.5))
-			textLeft = 6 + rect.w
+			ico.Position = UDim2.fromOffset(5, math.floor((17 - rect.h) * 0.5))
+			textLeft = 7 + rect.w
 		end
 		ico.Parent = btn
 	end
@@ -341,7 +351,7 @@ function ClassicTheme.createPillButton(
 	local lbl = Instance.new("TextLabel")
 	lbl.Name = "Label"
 	lbl.BackgroundTransparency = 1
-	lbl.Size = UDim2.new(1, -(textLeft + 3), 1, -2)
+	lbl.Size = UDim2.new(1, -(textLeft + 4), 1, -1)
 	lbl.Position = UDim2.fromOffset(textLeft, 0)
 	lbl.Font = ClassicTheme.FontBold
 	lbl.Text = text
@@ -352,11 +362,19 @@ function ClassicTheme.createPillButton(
 	lbl.ZIndex = z0 + 2
 	lbl.Parent = btn
 
+	local pressTint = Color3.fromRGB(220, 224, 232)
+	local normalTint = Color3.fromRGB(255, 255, 255)
 	btn.MouseButton1Down:Connect(function()
-		btn.BackgroundColor3 = Color3.fromRGB(224, 224, 224)
+		capL.ImageColor3 = pressTint
+		capM.ImageColor3 = pressTint
+		capR.ImageColor3 = pressTint
+		lbl.Position = UDim2.fromOffset(textLeft, 1)
 	end)
 	local function up()
-		btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		capL.ImageColor3 = normalTint
+		capM.ImageColor3 = normalTint
+		capR.ImageColor3 = normalTint
+		lbl.Position = UDim2.fromOffset(textLeft, 0)
 	end
 	btn.MouseButton1Up:Connect(up)
 	btn.MouseLeave:Connect(up)

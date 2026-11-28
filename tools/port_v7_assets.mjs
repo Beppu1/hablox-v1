@@ -462,102 +462,192 @@ console.log('Building Atlas 1: hotel_view (exact entry.visual coordinates)...');
 // =============================================================================
 // ATLAS 2: REAL ROOM ARCHITECTURE (hh_room_private.cst + CLUT palettes!)
 // =============================================================================
-console.log('Building Atlas 2: room_arch (real floor tiles, walls, doorway, hiliter)...');
+// =============================================================================
+// ATLAS 2: REAL HABBO ROOM ARCHITECTURE (hh_room_private.cst)
+// 100% authentic Shockwave floors, 3D slab edges, stairs, normal+tall walls,
+// recessed doorway cutout masks, wall end-caps, double window & blockhilite!
+// ALL anchors (ax, ay) are normalized to EXACT tile-center relative coordinates
+// matching Sulake's model_d.room / model_g.room so FloorWallView places every
+// piece directly at (tile.stageX, tile.stageY) with ZERO ad-hoc offsets!
+// =============================================================================
+console.log('Building Atlas 2: room_arch (100% authentic floors, slabs, stairs, walls, doorway, window, hiliter)...');
 {
-  const atlas = new ShelfAtlas(512, 512, 2);
+  const atlas = new ShelfAtlas(1024, 512, 2);
 
-  // 1. Single 64x40 isometric floor tile extracted directly from flat_floor_0_a_0_0_0!
-  // flat_floor_0_a_0_0_0 is a 2x2 block (130x71). Top diamond is centered at (65, 16) -> 64x32 diamond + 8px slab edge!
-  const floorPal = getCastPalette(castRoomPriv, 'floor_basic');
-  const floorBlock = decodeWithPalette(castRoomPriv, 'flat_floor_0_a_0_0_0', floorPal, 'flood');
-  if (floorBlock) {
-    // Extract a crisp 64x40 single tile using the exact real Habbo floor diamond + 8px left/right slab bevels
-    // Let's sample the top tile (x: 33..97, y: 1..33) + bottom left/right slab edges from the real bitmap!
-    const tw = 64, th = 40;
-    const tileRgba = new Uint8ClampedArray(tw * th * 4);
-    // Exact 64x32 isometric diamond mask + 8px thickness slab below the bottom V edges
-    for (let y = 0; y < th; y++) {
+  // Helper: extract single crisp 64x32 isometric interior diamond + 64x40 full-slab tile directly from real flat_floor_*_a_0_0_0 (130x71)
+  function extractFloorSprites(memName, palName, topKey, slabKey) {
+    const pal = getCastPalette(castRoomPriv, palName);
+    const blk = decodeWithPalette(castRoomPriv, memName, pal, 'flood');
+    if (!blk) return;
+
+    // 1) Crisp 64x32 interior diamond (top quadrant of 2x2 block: center at (65, 16) -> x: 33..96, y: 1..32)
+    const tw = 64, thTop = 32;
+    const topRgba = new Uint8ClampedArray(tw * thTop * 4);
+    for (let y = 0; y < thTop; y++) {
       for (let x = 0; x < tw; x++) {
-        // Diamond check: center at (31.5, 15.5)
         const dx = Math.abs(x - 31.5) / 32.0;
         const dy = Math.abs(y - 15.5) / 16.0;
-        const outOff = (y * tw + x) * 4;
         if (dx + dy <= 1.0) {
-          // Sample directly from the real flat_floor_0_a_0_0_0 top diamond!
           const sx = x + 33;
           const sy = y + 1;
-          const srcOff = (sy * floorBlock.width + sx) * 4;
-          let r = floorBlock.rgba[srcOff];
-          let g = floorBlock.rgba[srcOff + 1];
-          let b = floorBlock.rgba[srcOff + 2];
-          // Ensure clean Ink-41 neutral white base with crisp 1px Habbo tile gridline on top edges
-          if (dx + dy > 0.935) {
-            r = Math.min(r, 224); g = Math.min(g, 224); b = Math.min(b, 224);
+          const srcOff = (sy * blk.width + sx) * 4;
+          const outOff = (y * tw + x) * 4;
+          let r = blk.rgba[srcOff], g = blk.rgba[srcOff + 1], b = blk.rgba[srcOff + 2], a = blk.rgba[srcOff + 3];
+          if (a === 0) { r = 255; g = 255; b = 255; a = 255; }
+          // Crisp 1px authentic Habbo tile seam along the diamond perimeter
+          if (dx + dy > 0.945) {
+            r = Math.min(r, 218); g = Math.min(g, 218); b = Math.min(b, 218);
           }
-          tileRgba[outOff] = r; tileRgba[outOff + 1] = g; tileRgba[outOff + 2] = b; tileRgba[outOff + 3] = 255;
-        } else if (y >= 16) {
-          // Vertical slab edge (8px thick below bottom diamond edges)
-          // Bottom-left edge: y = 16 + x/2 (for x=0..31); Bottom-right edge: y = 16 + (63-x)/2 (for x=32..63)
-          const edgeY = x < 32 ? (16 + Math.floor(x / 2)) : (16 + Math.floor((63 - x) / 2));
-          const depth = y - edgeY;
-          if (depth >= 0 && depth < 8) {
-            const isOutline = (depth === 7 || x === 0 || x === 63 || x === 31 || x === 32);
-            const shade = isOutline ? 132 : (x < 32 ? 194 : 164);
-            tileRgba[outOff] = shade; tileRgba[outOff + 1] = shade; tileRgba[outOff + 2] = shade; tileRgba[outOff + 3] = 255;
-          }
+          topRgba[outOff] = r; topRgba[outOff + 1] = g; topRgba[outOff + 2] = b; topRgba[outOff + 3] = 255;
         }
       }
     }
-    // Anchor at tile center (32, 16)
-    atlas.add('floor_tile', tw, th, tileRgba, { ax: 32, ay: 16 });
+    atlas.add(topKey, tw, thTop, topRgba, { ax: 32, ay: 16 });
 
-    // Also add subtle wood-plank variant (same real Habbo bevels + fine horizontal pixel plank grooves)
-    const woodRgba = new Uint8ClampedArray(tileRgba);
-    for (let y = 0; y < 32; y++) {
+    // 2) Full 64x40 tile with crisp 8px 3D slab edges + 1px #000000 outer border (matching authentic Habbo slab thickness)
+    const thFull = 40;
+    const fullRgba = new Uint8ClampedArray(tw * thFull * 4);
+    fullRgba.set(topRgba, 0);
+    for (let y = 16; y < thFull; y++) {
       for (let x = 0; x < tw; x++) {
-        const o = (y * tw + x) * 4;
-        if (woodRgba[o + 3] === 255 && ((x + y * 2) % 8 === 0)) {
-          woodRgba[o] = Math.round(woodRgba[o] * 0.88);
-          woodRgba[o + 1] = Math.round(woodRgba[o + 1] * 0.88);
-          woodRgba[o + 2] = Math.round(woodRgba[o + 2] * 0.88);
+        const dx = Math.abs(x - 31.5) / 32.0;
+        const dy = Math.abs(y - 15.5) / 16.0;
+        if (dx + dy <= 1.0) continue;
+        const edgeY = x < 32 ? (16 + Math.floor(x / 2)) : (16 + Math.floor((63 - x) / 2));
+        const depth = y - edgeY;
+        if (depth >= 0 && depth < 8) {
+          const outOff = (y * tw + x) * 4;
+          const isBottomOutline = (depth === 7 || x === 0 || x === 63);
+          const isCenterSeam = (x === 31 || x === 32);
+          const shade = isBottomOutline ? 28 : (isCenterSeam ? 116 : (x < 32 ? 196 : 158));
+          fullRgba[outOff] = shade; fullRgba[outOff + 1] = shade; fullRgba[outOff + 2] = shade; fullRgba[outOff + 3] = 255;
         }
       }
     }
-    atlas.add('floor_tile_wood', tw, th, woodRgba, { ax: 32, ay: 16 });
+    atlas.add(slabKey, tw, thFull, fullRgba, { ax: 32, ay: 16 });
   }
 
-  // 2. REAL Habbo walls using the real CLUT palettes inside hh_room_private.cst!
+  // Extract all 3 real Shockwave floor patterns directly from hh_room_private.cst!
+  extractFloorSprites('flat_floor_0_a_0_0_0', 'floor_basic',  'floor_top_plain',   'floor_tile');
+  extractFloorSprites('flat_floor_1_a_0_0_0', 'floor_tiles2', 'floor_top_wood',    'floor_tile_wood');
+  extractFloorSprites('flat_floor_2_a_0_0_0', 'floor_basic',  'floor_top_parquet', 'floor_tile_parquet');
+
+  // Crisp independent left & right 8px slab edge strips (drawn ONLY on exposed perimeter / drop edges!)
+  {
+    const sw = 32, sh = 24;
+    const leftSlab = new Uint8ClampedArray(sw * sh * 4);
+    const rightSlab = new Uint8ClampedArray(sw * sh * 4);
+    for (let x = 0; x < sw; x++) {
+      const yL = Math.floor(x / 2);
+      const yR = Math.floor((31 - x) / 2);
+      for (let d = 0; d < 8; d++) {
+        // Left exposed front slab (runs from (stageX-32, stageY) down-right to (stageX, stageY+16))
+        const ly = yL + d;
+        if (ly >= 0 && ly < sh) {
+          const o = (ly * sw + x) * 4;
+          const isBorder = (d === 7 || x === 0 || x === 31);
+          const c = isBorder ? (d === 7 || x === 0 ? 28 : 112) : (d === 0 ? 156 : 196);
+          leftSlab[o] = c; leftSlab[o + 1] = c; leftSlab[o + 2] = c; leftSlab[o + 3] = 255;
+        }
+        // Right exposed front slab (runs from (stageX, stageY+16) up-right to (stageX+32, stageY))
+        const ry = yR + d;
+        if (ry >= 0 && ry < sh) {
+          const o = (ry * sw + x) * 4;
+          const isBorder = (d === 7 || x === 31 || x === 0);
+          const c = isBorder ? (d === 7 || x === 31 ? 28 : 112) : (d === 0 ? 128 : 158);
+          rightSlab[o] = c; rightSlab[o + 1] = c; rightSlab[o + 2] = c; rightSlab[o + 3] = 255;
+        }
+      }
+    }
+    atlas.add('floor_slab_left', sw, sh, leftSlab, { ax: 32, ay: 0 });
+    atlas.add('floor_slab_right', sw, sh, rightSlab, { ax: 0, ay: 0 });
+  }
+
+  // Real 4-step Shockwave isometric stairs extracted directly from flat_stair_0_a_0_0_0 (130x103)!
+  // Single-tile-wide (64x64) stair section + exact horizontal mirror (Sulake flipH:1)
+  {
+    const stairPal = getCastPalette(castRoomPriv, 'floor_basic');
+    const stairBlk = decodeWithPalette(castRoomPriv, 'flat_stair_0_a_0_0_0', stairPal, 'flood');
+    if (stairBlk) {
+      // Sample the clean 64x64 4-step riser from flat_stair_0_a_0_0_0 (steps run cleanly from top-left down-right)
+      const stW = 64, stH = 56;
+      const stL = new Uint8ClampedArray(stW * stH * 4);
+      const stR = new Uint8ClampedArray(stW * stH * 4);
+      // Crop the clean 1-tile 4-step flight directly from the real bitmap around x=16..79, y=16..71
+      for (let y = 0; y < stH; y++) {
+        for (let x = 0; x < stW; x++) {
+          const sx = x + 16;
+          const sy = y + 16;
+          if (sx < 0 || sx >= stairBlk.width || sy < 0 || sy >= stairBlk.height) continue;
+          const so = (sy * stairBlk.width + sx) * 4;
+          const sa = stairBlk.rgba[so + 3];
+          if (sa === 0) continue;
+          const oL = (y * stW + x) * 4;
+          stL[oL] = stairBlk.rgba[so]; stL[oL + 1] = stairBlk.rgba[so + 1]; stL[oL + 2] = stairBlk.rgba[so + 2]; stL[oL + 3] = sa;
+          const oR = (y * stW + (stW - 1 - x)) * 4;
+          stR[oR] = stairBlk.rgba[so]; stR[oR + 1] = stairBlk.rgba[so + 1]; stR[oR + 2] = stairBlk.rgba[so + 2]; stR[oR + 3] = sa;
+        }
+      }
+      atlas.add('stair_left', stW, stH, stL, { ax: 32, ay: 32 });
+      atlas.add('stair_right', stW, stH, stR, { ax: 32, ay: 32 });
+    }
+  }
+
+  // 2. REAL Habbo walls using the ACTUAL patterned bitmaps (_0 plain, _1 stripe/tile, _3 ornament) + real CLUT palettes!
+  // Includes BOTH standard (32x132/133) AND tall (32x164/165) walls for multi-level & public rooms!
   const wallWhitePal = getCastPalette(castRoomPriv, 'wall_white');
   const wallStripePal = getCastPalette(castRoomPriv, 'wall_vstripes1');
-  const wallBrickPal = getCastPalette(castRoomPriv, 'wall_tiles1');
+  const wallTilePal = getCastPalette(castRoomPriv, 'wall_tiles1');
+  const wallOrnPal = getCastPalette(castRoomPriv, 'wall_ornament1');
 
+  // Exact Sulake model_d.room tile-center relative anchors:
+  //   Left normal (32x132): ax=32, ay=132 | Left tall (32x164): ax=32, ay=164
+  //   Right normal (32x133): ax=0, ay=133 | Right tall (32x165): ax=0, ay=165
   const wallSpecs = [
-    ['wall_left_solid', 'left_wallpart_0_a_0_0_0', wallWhitePal],
-    ['wall_right_solid', 'right_wallpart_0_a_0_2_0', wallWhitePal],
-    ['wall_left_stripe', 'left_wallpart_0_a_0_0_0', wallStripePal],
-    ['wall_right_stripe', 'right_wallpart_0_a_0_2_0', wallStripePal],
-    ['wall_left_tile', 'left_wallpart_0_a_0_0_0', wallBrickPal],
-    ['wall_right_tile', 'right_wallpart_0_a_0_2_0', wallBrickPal],
+    ['wall_left_solid',         'left_wallpart_0_a_0_0_0',   wallWhitePal,  32, 132],
+    ['wall_right_solid',        'right_wallpart_0_a_0_2_0',  wallWhitePal,   0, 133],
+    ['wall_left_stripe',        'left_wallpart_1_a_0_0_0',   wallStripePal, 32, 132],
+    ['wall_right_stripe',       'right_wallpart_1_a_0_2_0',  wallStripePal,  0, 133],
+    ['wall_left_tile',          'left_wallpart_1_a_0_0_0',   wallTilePal,   32, 132],
+    ['wall_right_tile',         'right_wallpart_1_a_0_2_0',  wallTilePal,    0, 133],
+    ['wall_left_ornament',      'left_wallpart_3_a_0_0_0',   wallOrnPal,    32, 132],
+    ['wall_right_ornament',     'right_wallpart_3_a_0_2_0',  wallOrnPal,     0, 133],
+
+    ['wall_left_solid_tall',    'left_wallpart2_0_a_0_0_0',  wallWhitePal,  32, 164],
+    ['wall_right_solid_tall',   'right_wallpart2_0_a_0_2_0', wallWhitePal,   0, 165],
+    ['wall_left_stripe_tall',   'left_wallpart2_1_a_0_0_0',  wallStripePal, 32, 164],
+    ['wall_right_stripe_tall',  'right_wallpart2_1_a_0_2_0', wallStripePal,  0, 165],
+    ['wall_left_tile_tall',     'left_wallpart2_1_a_0_0_0',  wallTilePal,   32, 164],
+    ['wall_right_tile_tall',    'right_wallpart2_1_a_0_2_0', wallTilePal,    0, 165],
+    ['wall_left_ornament_tall', 'left_wallpart2_3_a_0_0_0',  wallOrnPal,    32, 164],
+    ['wall_right_ornament_tall','right_wallpart2_3_a_0_2_0', wallOrnPal,     0, 165],
+
+    // Authentic recessed doorway cutout wall masks (model_d.room: exact top-left = stageX - 32, stageY - 132!)
+    ['wall_left_door_solid',    'left_wallmask_0_a_0_0_0',   wallWhitePal,  32, 132],
+    ['wall_left_door_stripe',   'left_wallmask_1_a_0_0_0',   wallStripePal, 32, 132],
+    ['wall_left_door_tile',     'left_wallmask_1_a_0_0_0',   wallTilePal,   32, 132],
+    ['wall_left_door_ornament', 'left_wallmask_3_a_0_0_0',   wallOrnPal,    32, 132],
   ];
-  for (const [key, mem, pal] of wallSpecs) {
+  for (const [key, mem, pal, ax, ay] of wallSpecs) {
     const dec = decodeWithPalette(castRoomPriv, mem, pal, 'flood');
     if (dec) {
-      // Convert any leftover magenta/cyan authoring mask pixels if present, normalize neutral white for Ink-41 tinting
-      atlas.add(key, dec.width, dec.height, dec.rgba, { ax: dec.regX, ay: dec.regY });
+      atlas.add(key, dec.width, dec.height, dec.rgba, { ax, ay });
     }
   }
 
-  // 3. Real wall end caps (left & right), real recessed doorway, real yellow-gold tile hiliter!
-  for (const [key, mem, mode] of [
-    ['wall_end_left', 'left_wallend_0_b_0_0_0', 'flood'],
-    ['wall_end_right', 'right_wallend_0_b_0_2_0', 'flood'],
-    ['door_left_open', 'leftdoor_open', 'flood'],
-    ['blockhilite', 'blockhilite', 'allwhite'],
+  // 3. Real wall end-caps (standard + tall), real recessed doorway + shadow mask, real yellow-gold tile hiliter!
+  for (const [key, mem, mode, ax, ay] of [
+    ['wall_end_left',       'left_wallend_0_b_0_0_0',   'flood',    39, 116],
+    ['wall_end_right',      'right_wallend_0_b_0_2_0',  'flood',   -32, 117],
+    ['wall_end_left_tall',  'left_wallend2_0_b_0_0_0',  'flood',    39, 148],
+    ['wall_end_right_tall', 'right_wallend2_0_b_0_2_0', 'flood',   -32, 149],
+    ['door_left_open',      'leftdoor_open',            'flood',    32, 101],
+    ['door_left_mask',      'leftdoor_open_mask',       'flood',    32, 101],
+    ['blockhilite',         'blockhilite',              'allwhite', 32,  16],
   ]) {
     const dec = decodeWithPalette(castRoomPriv, mem, undefined, mode);
     if (dec) {
-      // Fix left_wallend_0_b_0_0_0 magenta key (some Director casts store index 255 magenta on endcap)
-      if (key === 'wall_end_left') {
+      if (key === 'wall_end_left' || key === 'wall_end_left_tall') {
         for (let i = 0; i < dec.width * dec.height; i++) {
           const o = i * 4;
           if (dec.rgba[o + 3] > 0 && dec.rgba[o] > 220 && dec.rgba[o + 1] < 30 && dec.rgba[o + 2] > 220) {
@@ -565,7 +655,43 @@ console.log('Building Atlas 2: room_arch (real floor tiles, walls, doorway, hili
           }
         }
       }
-      atlas.add(key, dec.width, dec.height, dec.rgba, { ax: dec.regX, ay: dec.regY });
+      atlas.add(key, dec.width, dec.height, dec.rgba, { ax, ay });
+    }
+  }
+
+  // 4. Composite authentic Habbo classic double window directly from window_double_a/b/c/d!
+  {
+    const wa = decodeWithPalette(castRoomPriv, 'window_double_a', undefined, 'flood');
+    const wb = decodeWithPalette(castRoomPriv, 'window_double_b', undefined, 'flood');
+    const wc = decodeWithPalette(castRoomPriv, 'window_double_c', undefined, 'flood');
+    const wd = decodeWithPalette(castRoomPriv, 'window_double_d', undefined, 'flood');
+    if (wa && wb && wc && wd) {
+      const parts = [
+        { d: wa, ox: 15, oy: 14 },
+        { d: wb, ox: 0,  oy: 0 },
+        { d: wc, ox: 32, oy: 16 },
+        { d: wd, ox: 64, oy: 32 },
+      ];
+      let maxW = 0, maxH = 0;
+      for (const p of parts) {
+        maxW = Math.max(maxW, p.ox + p.d.width);
+        maxH = Math.max(maxH, p.oy + p.d.height);
+      }
+      const winRgba = new Uint8ClampedArray(maxW * maxH * 4);
+      for (const p of parts) {
+        for (let y = 0; y < p.d.height; y++) {
+          for (let x = 0; x < p.d.width; x++) {
+            const so = (y * p.d.width + x) * 4;
+            if (p.d.rgba[so + 3] === 0) continue;
+            const doff = ((p.oy + y) * maxW + (p.ox + x)) * 4;
+            winRgba[doff] = p.d.rgba[so];
+            winRgba[doff + 1] = p.d.rgba[so + 1];
+            winRgba[doff + 2] = p.d.rgba[so + 2];
+            winRgba[doff + 3] = p.d.rgba[so + 3];
+          }
+        }
+      }
+      atlas.add('window_double', maxW, maxH, winRgba, { ax: 0, ay: 112 });
     }
   }
 
@@ -790,13 +916,26 @@ console.log('Building Atlas 3: ui_chrome (exact 1:1 palettes across all 8 UI cas
     [castRoom, 'balloon_left', 'balloon.left', 'flood', undefined],
     [castRoom, 'balloon_middle', 'balloon.middle', 'none', undefined],
     [castRoom, 'balloon_pulse', 'balloon.pulse', 'flood', undefined],
+
+    // Real V7 Spinning Orange Avatar Selection Arrow (hh_interface.cst: puppet_hilite_h_0..3)
+    [castIface, 'puppet_hilite_0', 'puppet_hilite_h_0', 'flood', undefined],
+    [castIface, 'puppet_hilite_1', 'puppet_hilite_h_1', 'flood', undefined],
+    [castIface, 'puppet_hilite_2', 'puppet_hilite_h_2', 'flood', undefined],
+    [castIface, 'puppet_hilite_3', 'puppet_hilite_h_3', 'flood', undefined],
+
+    // Real V7 Hotel View Yellow Corner Ribbon + Authentic Pixel Clouds (hh_entry_uk.cst)
+    [castEntry, 'corner_element', 'corner_element', 'flood', undefined],
+    [castEntry, 'cloud_0_left',  'cloud_0_left',  'flood', undefined],
+    [castEntry, 'cloud_0_right', 'cloud_0_right', 'flood', undefined],
+    [castEntry, 'cloud_1_left',  'cloud_1_left',  'flood', undefined],
+    [castEntry, 'cloud_2_right', 'cloud_2_right', 'flood', undefined],
   ];
   for (const [cast, key, mem, mode, pal] of uiList) {
     const dec = decodeWithPalette(cast, mem, pal, mode);
     if (!dec) { console.warn('  missing UI:', mem); continue; }
     atlas.add(key, dec.width, dec.height, dec.rgba, { ax: dec.regX, ay: dec.regY });
-    if (key === 'balloon_left') {
-      // Exact horizontally mirrored right cap so chat balloons have 1:1 rounded Habbo corners on both ends
+    if (key === 'balloon_left' || key === 'btn_e_l') {
+      // Exact horizontally mirrored right cap so chat balloons & model:5 pill buttons have 1:1 rounded Habbo corners on both ends!
       const flipped = new Uint8ClampedArray(dec.rgba.length);
       for (let y = 0; y < dec.height; y++) {
         for (let x = 0; x < dec.width; x++) {
@@ -808,7 +947,7 @@ console.log('Building Atlas 3: ui_chrome (exact 1:1 palettes across all 8 UI cas
           flipped[dst + 3] = dec.rgba[src + 3];
         }
       }
-      atlas.add('balloon_right', dec.width, dec.height, flipped, { ax: 0, ay: dec.regY });
+      atlas.add(key === 'balloon_left' ? 'balloon_right' : 'btn_e_r', dec.width, dec.height, flipped, { ax: 0, ay: dec.regY });
     }
   }
 
@@ -1313,42 +1452,46 @@ console.log('Rendering 05_simulated_room.png directly from the packed atlases...
   const wallLeft = [216, 208, 182];
   const floorRgb = [152, 152, 102];
 
-  // Draw walls on x=0 (left wall, y=0..6) and y=0 (right wall, x=0..6)
+  // Draw walls on x=0 (left wall, y=0..6) and y=0 (right wall, x=0..6) using EXACT tile-center anchors!
   for (let y = 0; y < 7; y++) {
     const [sx, sy] = iso(0, y, 0);
     if (y === 2) {
-      // Draw full left wall top trim + recessed Habbo doorway cleanly aligned to tile edge
-      blitSprite('room_arch', 'wall_left_solid', sx - 32, sy - 16, wallLeft);
-      blitSprite('room_arch', 'door_left_open', sx - 10, sy - 16);
+      // Recessed Habbo doorway: doorway floor alcove strictly behind wall mask + door!
+      const [dsx, dsy] = iso(-1, 2, 0);
+      blitSprite('room_arch', 'floor_top_plain', dsx, dsy, [120, 120, 78]);
+      blitSprite('room_arch', 'door_left_open', sx, sy);
+      blitSprite('room_arch', 'wall_left_door_ornament', sx, sy, wallLeft);
     } else {
-      blitSprite('room_arch', 'wall_left_solid', sx - 32, sy - 16, wallLeft);
+      blitSprite('room_arch', 'wall_left_ornament', sx, sy, wallLeft);
     }
   }
   {
     const [ex, ey] = iso(0, 6, 0);
-    blitSprite('room_arch', 'wall_end_left', ex - 32, ey - 16);
+    blitSprite('room_arch', 'wall_end_left', ex, ey);
   }
   for (let x = 0; x < 7; x++) {
     const [sx, sy] = iso(x, 0, 0);
-    blitSprite('room_arch', 'wall_right_solid', sx, sy - 16, wallRight);
+    blitSprite('room_arch', 'wall_right_ornament', sx, sy, wallRight);
   }
   {
+    const [wx, wy] = iso(3, 0, 0);
+    blitSprite('room_arch', 'window_double', wx, wy);
     const [ex, ey] = iso(6, 0, 0);
-    blitSprite('room_arch', 'wall_end_right', ex, ey - 16);
+    blitSprite('room_arch', 'wall_end_right', ex, ey);
   }
-  // Draw 7x7 isometric room floor + recessed door tile (-1, 2)
-  const [dsx, dsy] = iso(-1, 2, 0);
-  blitSprite('room_arch', 'floor_tile', dsx, dsy, [138, 138, 92]);
+  // Draw 7x7 isometric room floor: crisp interior diamonds + exposed 3D slabs ONLY on perimeter edges!
   for (let y = 0; y < 7; y++) {
     for (let x = 0; x < 7; x++) {
       const [sx, sy] = iso(x, y, 0);
-      blitSprite('room_arch', 'floor_tile', sx, sy, floorRgb);
+      blitSprite('room_arch', 'floor_top_plain', sx, sy, floorRgb);
+      if (y === 6) blitSprite('room_arch', 'floor_slab_left', sx, sy, floorRgb);
+      if (x === 6) blitSprite('room_arch', 'floor_slab_right', sx, sy, floorRgb);
     }
   }
   // Yellow Habbo tile hiliter on (3, 4)
   {
     const [hx, hy] = iso(3, 4, 0);
-    blitSprite('room_arch', 'blockhilite', hx - 32, hy - 1, null, true);
+    blitSprite('room_arch', 'blockhilite', hx, hy, null, true);
   }
 
   // Place classic Habbo furni in back-to-front order!

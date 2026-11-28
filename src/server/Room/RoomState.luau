@@ -1028,7 +1028,8 @@ local function advanceOneStep(self: RoomStateInternal, avatar: ServerAvatar, now
 	local nextStep = avatar.path[avatar.pathIndex]
 	local isGoal = (avatar.pathIndex == #avatar.path)
 
-	if not self.occupancy:isWalkable(nextStep.x, nextStep.y, isGoal, avatar.userId) then
+	-- Re-validate step with full diagonal corner-cutting & elevation-delta checks against live room occupancy!
+	if not self.occupancy:canStepBetween(avatar.x, avatar.y, nextStep.x, nextStep.y, isGoal, avatar.userId) then
 		local finalStep = avatar.path[#avatar.path]
 		local replanned = self._deps.Pathfinder.findPath(
 			self.occupancy,
@@ -1097,6 +1098,11 @@ function RoomState.requestWalk(
 	if goalX == avatar.x and goalY == avatar.y then
 		avatar.pendingGoalX = nil
 		avatar.pendingGoalY = nil
+		-- If currently mid-walk, cancel all remaining queued steps so avatar stops cleanly on this tile!
+		if avatar.isMoving then
+			avatar.path = {}
+			avatar.pathIndex = 0
+		end
 		return false
 	end
 

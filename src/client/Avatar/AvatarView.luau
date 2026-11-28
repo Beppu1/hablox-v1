@@ -86,7 +86,7 @@ type AvatarViewState = {
 	_root: Frame,
 	_layers: { [string]: ImageLabel },
 	_zzzLabel: TextLabel,
-	_selectArrow: Frame,
+	_selectArrow: ImageLabel,
 	_namePlate: Frame,
 	_nameLabel: TextLabel,
 	_badgeIcon: ImageLabel,
@@ -290,22 +290,22 @@ function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 	zzzLabel.Visible = false
 	zzzLabel.Parent = root
 
-	-- Classic Habbo yellow selection indicator above head
-	local selectArrow = Instance.new("Frame")
+	-- Real 2005 Habbo spinning orange selection arrow (`hh_interface.cst` :: `puppet_hilite_h_0..3`)!
+	local selectArrow = Instance.new("ImageLabel")
 	selectArrow.Name = "SelectIndicator"
-	selectArrow.BackgroundColor3 = Color3.fromRGB(255, 226, 62)
-	selectArrow.BorderSizePixel = 1
-	selectArrow.BorderColor3 = Color3.fromRGB(32, 24, 0)
-	selectArrow.Rotation = 45
+	selectArrow.BackgroundTransparency = 1
+	selectArrow.BorderSizePixel = 0
 	selectArrow.Visible = false
+	RealV7SpriteCache.applySprite(selectArrow, "ui_chrome", "puppet_hilite_0")
 	selectArrow.Parent = root
 
-	-- Compact classic nameplate
+	-- Compact classic nameplate (shown cleanly when selected, matching 2005 Habbo zero-clutter rooms)
 	local namePlate = Instance.new("Frame")
 	namePlate.Name = "NamePlate"
 	namePlate.BackgroundTransparency = 1
 	namePlate.BorderSizePixel = 0
 	namePlate.Size = UDim2.fromOffset(120, 22)
+	namePlate.Visible = false
 	namePlate.Parent = root
 
 	local badgeIcon = Instance.new("ImageLabel")
@@ -744,16 +744,25 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 		self._zzzLabel.ZIndex = baseZIndex + 16
 	end
 
-	-- Classic Habbo yellow selection indicator above head
+	-- Real 2005 Habbo 4-frame spinning orange selection arrow (`puppet_hilite_0..3`) above head!
 	if self.selected then
-		local arrowBob = math.floor(math.sin(self._animTick * 0.6) * 2) * zoom
-		self._selectArrow.Size = UDim2.fromOffset(7 * zoom, 7 * zoom)
-		self._selectArrow.Position = UDim2.fromOffset(-3 * zoom, (headTopY - 12) * zoom + arrowBob)
+		local spinFrame = math.floor(self._animTick * 1.4) % 4
+		local arrowKey = "puppet_hilite_" .. tostring(spinFrame)
+		local arrowRect = RealV7SpriteCache.applySprite(self._selectArrow, "ui_chrome", arrowKey)
+		local aw = if arrowRect ~= nil then arrowRect.w else 30
+		local ah = if arrowRect ~= nil then arrowRect.h else 42
+		local arrowBob = math.floor(math.sin(self._animTick * 0.7) * 2) * zoom
+		self._selectArrow.Size = UDim2.fromOffset(math.round(aw * zoom), math.round(ah * zoom))
+		self._selectArrow.Position = UDim2.fromOffset(
+			math.round(-aw * 0.5 * zoom),
+			math.round((headTopY - ah + 6) * zoom) + arrowBob
+		)
 		self._selectArrow.ZIndex = baseZIndex + 17
 	end
 
-	-- Nameplate + real Habbo badge
-	self._namePlate.Position = UDim2.fromOffset(-54, (headTopY - 20) * zoom)
+	-- Nameplate + real Habbo badge (cleanly visible when selected)
+	self._namePlate.Visible = self.selected
+	self._namePlate.Position = UDim2.fromOffset(-54, (headTopY - 46) * zoom)
 	self._namePlate.ZIndex = baseZIndex + 18
 	self._nameLabel.ZIndex = baseZIndex + 18
 	self._badgeIcon.ZIndex = baseZIndex + 18

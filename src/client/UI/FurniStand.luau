@@ -129,7 +129,7 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	local nameBg = Instance.new("ImageLabel")
 	nameBg.Size = UDim2.fromScale(1, 1)
 	nameBg.BackgroundTransparency = 1
-	nameBg.ImageTransparency = 0.18
+	nameBg.ImageTransparency = 0.28
 	nameBg.ZIndex = 111
 	RealV7SpriteCache.applySprite(nameBg, "ui_chrome", "info_name_bg")
 	nameBg.Parent = namePill
@@ -171,7 +171,7 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	local descBg = Instance.new("ImageLabel")
 	descBg.Size = UDim2.fromScale(1, 1)
 	descBg.BackgroundTransparency = 1
-	descBg.ImageTransparency = 0.25
+	descBg.ImageTransparency = 0.78
 	descBg.ZIndex = 111
 	RealV7SpriteCache.applySprite(descBg, "ui_chrome", "info_stand_txt_bg")
 	descBg.Parent = descWrap
@@ -204,9 +204,9 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	stateLabel.ZIndex = 112
 
 	-- Detached classic `object_interface.window` command buttons (`Move`, `Rotate`, `Pick up`, `Use`)!
-	local moveBtn = makeActionBtn(frame, "Move", "Move", UDim2.fromOffset(58, 19), UDim2.fromOffset(6, 166), "act_move")
-	local rotateBtn = makeActionBtn(frame, "Rotate", "Rotate", UDim2.fromOffset(60, 19), UDim2.fromOffset(67, 166), "act_rotate")
-	local pickupBtn = makeActionBtn(frame, "Pickup", "Pick up", UDim2.fromOffset(58, 19), UDim2.fromOffset(130, 166), "act_delete")
+	local moveBtn = makeActionBtn(frame, "Move", "Move", UDim2.fromOffset(58, 17), UDim2.fromOffset(6, 166), "act_move")
+	local rotateBtn = makeActionBtn(frame, "Rotate", "Rotate", UDim2.fromOffset(60, 17), UDim2.fromOffset(67, 166), "act_rotate")
+	local pickupBtn = makeActionBtn(frame, "Pickup", "Pick up", UDim2.fromOffset(58, 17), UDim2.fromOffset(130, 166), "act_delete")
 
 	local useBtn = makeActionBtn(
 		frame,

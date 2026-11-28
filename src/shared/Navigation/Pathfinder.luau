@@ -219,12 +219,12 @@ function Pathfinder.findPath(
 				if not side1Ok or not side2Ok then
 					continue
 				end
-				-- Also verify step height on at least one orthogonal corner tile
+				-- Also verify step height on BOTH orthogonal corner tiles so diagonals never clip across elevation cliffs!
 				local s1z = grid:getEffectiveZ(cx + n.dx, cy)
 				local s2z = grid:getEffectiveZ(cx, cy + n.dy)
 				local s1Reachable = s1z ~= nil and (s1z - cz) <= maxStepUp + 1e-4 and (s1z - cz) >= -(maxStepDown + 1e-4)
 				local s2Reachable = s2z ~= nil and (s2z - cz) <= maxStepUp + 1e-4 and (s2z - cz) >= -(maxStepDown + 1e-4)
-				if not s1Reachable and not s2Reachable then
+				if not s1Reachable or not s2Reachable then
 					continue
 				end
 			end

@@ -561,7 +561,7 @@ net = ClientNet.new({
 		furniStand:hide()
 
 		renderer:loadRoom(snapshot)
-		toolbar:setInRoom(true, snapshot.name)
+		toolbar:setInRoom(true, snapshot.name, snapshot.ownerName)
 		refreshCurrentRoomInfo()
 		refreshRoomSettings()
 

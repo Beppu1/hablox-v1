@@ -1,11 +1,16 @@
 --!strict
 --[[
 	InfoStand.luau
-	Classic 2005-2006 Habbo bottom-right Info Stand (avatar inspection card).
-	Appears when clicking any avatar in the room:
-	- Shows avatar name, badge emblem, motto (editable inline for self!), and classic action buttons:
-	  - Self: Wave, Sit/Stand, Dance (cycles 1-4), Look, Badges
-	  - Other: Whisper, Wave, Ignore / Unignore (V7 Ignore List)
+	Authentic 1:1 2005-2007 Habbo Hotel Floating InfoStand
+	(exact layout & bitmaps from hh_room.cst `info_stand.window` + `object_interface.window`
+	+ Habborator Infomatic reference):
+	- Floating isometric stone tile (`info_plate`, 94x50) — NO clunky opaque box!
+	- Real layered V7 Habbo avatar standing directly on the isometric tile!
+	- Equipped classic badge top-right of the tile
+	- Translucent dark rounded name pill (`info_name_bg`, 162x19) overlapping tile front
+	- Translucent dark motto box (`info_stand_txt_bg`, 160x36) with inline edit for self
+	- Detached classic bottom-right command buttons (`Wave` with `act_wave`, `Dance` with `act_dance`,
+	  `Sit`, `Look`, `Badge`, or `Whisper`, `Ignore` for other Habbos)!
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,6 +19,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BadgeCatalog = require(Shared.Avatar.BadgeCatalog)
 local FigureCodec = require(Shared.Avatar.FigureCodec)
 local ClassicTheme = require(script.Parent.ClassicTheme)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type AvatarInspectData = {
 	userId: number,
@@ -27,16 +33,13 @@ export type AvatarInspectData = {
 }
 
 export type InfoStandCallbacks = {
-	onClose: () -> (),
-	onUpdateMotto: (motto: string) -> (),
-	onAction: (actionType: string, param: number?) -> (),
+	onUpdateMotto: (newMotto: string) -> (),
+	onAction: (action: string, danceStyle: number?) -> (),
 	onOpenWardrobe: () -> (),
 	onOpenBadges: () -> (),
-	onStartWhisper: (userId: number, name: string) -> (),
-	onStartTrade: ((userId: number, name: string) -> ())?,
-	onAddFriend: ((userId: number, name: string) -> ())?,
-	onToggleIgnore: (userId: number, name: string) -> boolean,
-	isIgnored: (userId: number) -> boolean,
+	onStartWhisper: (targetUserId: number, targetName: string) -> (),
+	onToggleIgnore: (targetUserId: number, targetName: string) -> boolean,
+	isIgnored: (targetUserId: number) -> boolean,
 }
 
 export type InfoStandInstance = {
@@ -47,15 +50,24 @@ export type InfoStandInstance = {
 	destroy: (self: InfoStandInstance) -> (),
 }
 
+type AvatarPreviewLayer = {
+	part: string,
+	key: string,
+	img: ImageLabel,
+}
+
 type InfoStandState = {
-	_callbacks: InfoStandCallbacks,
 	_root: Frame,
+	_callbacks: InfoStandCallbacks,
+	_selectedUserId: number?,
+	_selectedName: string,
+	_isSelf: boolean,
+	_isSitting: boolean,
+	_danceIndex: number,
 	_nameLabel: TextLabel,
+	_avatarLayers: { AvatarPreviewLayer },
 	_badgeBox: Frame,
 	_badgeText: TextLabel,
-	_portraitHead: Frame,
-	_portraitHair: Frame,
-	_portraitShirt: Frame,
 	_mottoLabel: TextLabel,
 	_mottoBox: TextBox,
 	_mottoSaveBtn: TextButton,
@@ -64,263 +76,274 @@ type InfoStandState = {
 	_sitBtn: TextButton,
 	_danceBtn: TextButton,
 	_ignoreBtn: TextButton,
-	_selectedUserId: number?,
-	_selectedName: string,
-	_isSelf: boolean,
-	_isSitting: boolean,
-	_danceIndex: number,
 }
 
 local InfoStand = {}
 InfoStand.__index = InfoStand
 
-local function rgbColor(rgb: { number }): Color3
-	return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
+local function rgbColor(t: { number }): Color3
+	return Color3.fromRGB(t[1], t[2], t[3])
+end
+
+local function makeDetachedActionBtn(
+	parent: Instance,
+	name: string,
+	labelText: string,
+	size: UDim2,
+	pos: UDim2,
+	iconKey: string?,
+	bgColor: Color3?
+): TextButton
+	local btn = ClassicTheme.createButton(
+		parent,
+		name,
+		if iconKey ~= nil then ("   " .. labelText) else labelText,
+		size,
+		pos,
+		bgColor or Color3.fromRGB(232, 232, 232),
+		Color3.fromRGB(0, 0, 0)
+	)
+	btn.TextSize = 10
+	btn.ZIndex = 108
+
+	if iconKey ~= nil then
+		local ico = Instance.new("ImageLabel")
+		ico.Name = "ActIcon"
+		ico.Size = UDim2.fromOffset(12, 12)
+		ico.Position = UDim2.fromOffset(4, 3)
+		ico.BackgroundTransparency = 1
+		ico.ZIndex = 109
+		RealV7SpriteCache.applySprite(ico, "ui_chrome", iconKey)
+		ico.Parent = btn
+	end
+	return btn
 end
 
 function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoStandInstance
-	local root = ClassicTheme.createPanel(
-		parent,
-		"InfoStand",
-		UDim2.fromOffset(232, 168),
-		UDim2.new(1, -242, 1, -222),
-		ClassicTheme.Colors.WindowBg
-	)
-	root.Active = true
+	-- Floating transparent container in bottom-right right above the 54px bottom bar!
+	local root = Instance.new("Frame")
+	root.Name = "InfoStand"
+	root.Size = UDim2.fromOffset(192, 224)
+	root.Position = UDim2.new(1, -200, 1, -284)
+	root.BackgroundTransparency = 1
+	root.BorderSizePixel = 0
+	root.ZIndex = 100
 	root.Visible = false
-	root.ZIndex = 580000
+	root.Parent = parent
 
-	local header = ClassicTheme.createPanel(
-		root,
-		"Header",
-		UDim2.new(1, 0, 0, 22),
-		UDim2.fromOffset(0, 0),
-		ClassicTheme.Colors.TitleBarBg
-	)
-	header.ZIndex = 580001
+	-- =========================================================================
+	-- FLOATING ISOMETRIC STONE TILE (`info_plate`, 94x50 from hh_room.cst!)
+	-- =========================================================================
+	local plateImg = Instance.new("ImageLabel")
+	plateImg.Name = "InfoPlate"
+	plateImg.Size = UDim2.fromOffset(94, 50)
+	plateImg.Position = UDim2.fromOffset(50, 62)
+	plateImg.BackgroundTransparency = 1
+	plateImg.ZIndex = 101
+	RealV7SpriteCache.applySprite(plateImg, "ui_chrome", "info_plate")
+	plateImg.Parent = root
 
-	local nameLabel = ClassicTheme.createLabel(
-		header,
-		"Name",
-		"Habbo",
-		UDim2.new(1, -28, 1, 0),
-		UDim2.fromOffset(6, 0),
-		12,
-		true,
-		ClassicTheme.Colors.TitleText
-	)
-	nameLabel.ZIndex = 580002
+	-- Real layered V7 Habbo avatar standing right on top of `info_plate`!
+	local avatarStage = Instance.new("Frame")
+	avatarStage.Name = "AvatarStage"
+	avatarStage.Size = UDim2.fromOffset(90, 108)
+	avatarStage.Position = UDim2.fromOffset(52, 0)
+	avatarStage.BackgroundTransparency = 1
+	avatarStage.ZIndex = 102
+	avatarStage.Parent = root
 
-	local closeBtn = ClassicTheme.createButton(
-		header,
-		"Close",
-		"X",
-		UDim2.fromOffset(18, 16),
-		UDim2.new(1, -20, 0, 3),
-		ClassicTheme.Colors.GoldAccent
-	)
-	closeBtn.ZIndex = 580002
+	local layerSpecs = {
+		{ part = "lg", key = "std_lg_2_0", z = 103 },
+		{ part = "sh", key = "std_sh_2_0", z = 104 },
+		{ part = "bd", key = "std_bd_2_0", z = 105 },
+		{ part = "ch", key = "std_ch_2_0", z = 106 },
+		{ part = "hd", key = "std_hd_2_0", z = 107 },
+		{ part = "fc", key = "std_fc_2_0", z = 108 },
+		{ part = "ey", key = "std_ey_2_0", z = 109 },
+		{ part = "hr", key = "std_hr_2_0", z = 110 },
+	}
+	local avatarLayers: { AvatarPreviewLayer } = {}
+	for _, spec in layerSpecs do
+		local img = Instance.new("ImageLabel")
+		img.Name = "Part_" .. spec.part
+		img.BackgroundTransparency = 1
+		img.ZIndex = spec.z
+		local rect = RealV7SpriteCache.applySprite(img, "avatar", spec.key)
+		if rect ~= nil then
+			img.Size = UDim2.fromOffset(rect.w, rect.h)
+			img.Position = UDim2.fromOffset(45 - rect.ax, 92 - rect.ay)
+		end
+		img.Parent = avatarStage
+		table.insert(avatarLayers, { part = spec.part, key = spec.key, img = img })
+	end
 
-	-- Mini pixel portrait + badge
-	local portrait = ClassicTheme.createPanel(
-		root,
-		"Portrait",
-		UDim2.fromOffset(52, 62),
-		UDim2.fromOffset(8, 28),
-		Color3.fromRGB(198, 218, 232)
-	)
-	portrait.ZIndex = 580001
-
-	local portraitShirt = Instance.new("Frame")
-	portraitShirt.Size = UDim2.fromOffset(26, 22)
-	portraitShirt.Position = UDim2.fromOffset(13, 36)
-	portraitShirt.BorderSizePixel = 1
-	portraitShirt.BorderColor3 = Color3.fromRGB(24, 24, 24)
-	portraitShirt.ZIndex = 580002
-	portraitShirt.Parent = portrait
-
-	local portraitHead = Instance.new("Frame")
-	portraitHead.Size = UDim2.fromOffset(26, 26)
-	portraitHead.Position = UDim2.fromOffset(13, 12)
-	portraitHead.BorderSizePixel = 1
-	portraitHead.BorderColor3 = Color3.fromRGB(24, 24, 24)
-	portraitHead.ZIndex = 580003
-	portraitHead.Parent = portrait
-
-	local portraitHair = Instance.new("Frame")
-	portraitHair.Size = UDim2.fromOffset(28, 9)
-	portraitHair.Position = UDim2.fromOffset(12, 7)
-	portraitHair.BorderSizePixel = 1
-	portraitHair.BorderColor3 = Color3.fromRGB(24, 24, 24)
-	portraitHair.ZIndex = 580004
-	portraitHair.Parent = portrait
-
-	local badgeBox = ClassicTheme.createPanel(
-		root,
-		"Badge",
-		UDim2.fromOffset(36, 22),
-		UDim2.fromOffset(68, 28),
-		ClassicTheme.Colors.GoldAccent
-	)
-	badgeBox.ZIndex = 580001
+	-- Equipped classic badge floating top-right of the avatar tile
+	local badgeBox = Instance.new("Frame")
+	badgeBox.Name = "BadgeBox"
+	badgeBox.Size = UDim2.fromOffset(38, 38)
+	badgeBox.Position = UDim2.fromOffset(146, 36)
+	badgeBox.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
+	badgeBox.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	badgeBox.BorderSizePixel = 1
+	badgeBox.ZIndex = 105
+	badgeBox.Visible = false
+	badgeBox.Parent = root
 
 	local badgeText = ClassicTheme.createLabel(
 		badgeBox,
-		"Code",
-		"NEW",
+		"BadgeGlyph",
+		"HC",
 		UDim2.fromScale(1, 1),
 		UDim2.fromOffset(0, 0),
-		10,
+		12,
 		true,
-		ClassicTheme.Colors.BorderDark,
+		ClassicTheme.Colors.TextDark,
 		Enum.TextXAlignment.Center
 	)
-	badgeText.ZIndex = 580002
+	badgeText.ZIndex = 106
 
-	local mottoTitle = ClassicTheme.createLabel(
-		root,
-		"MottoHdr",
-		"Motto:",
-		UDim2.fromOffset(110, 14),
-		UDim2.fromOffset(68, 54),
-		10,
+	-- =========================================================================
+	-- REAL `info_name_bg` (162x19 translucent dark rounded caption pill!)
+	-- =========================================================================
+	local namePill = Instance.new("Frame")
+	namePill.Name = "NamePill"
+	namePill.Size = UDim2.fromOffset(180, 20)
+	namePill.Position = UDim2.fromOffset(6, 102)
+	namePill.BackgroundTransparency = 1
+	namePill.ZIndex = 111
+	namePill.Parent = root
+
+	local nameBg = Instance.new("ImageLabel")
+	nameBg.Size = UDim2.fromScale(1, 1)
+	nameBg.BackgroundTransparency = 1
+	nameBg.ImageTransparency = 0.18
+	nameBg.ZIndex = 111
+	RealV7SpriteCache.applySprite(nameBg, "ui_chrome", "info_name_bg")
+	nameBg.Parent = namePill
+
+	local nameLabel = ClassicTheme.createLabel(
+		namePill,
+		"AvatarName",
+		"Habbo",
+		UDim2.new(1, -24, 1, 0),
+		UDim2.fromOffset(10, 0),
+		11,
 		true,
-		ClassicTheme.Colors.TextMuted
+		Color3.fromRGB(238, 238, 238),
+		Enum.TextXAlignment.Center
 	)
-	mottoTitle.ZIndex = 580001
+	nameLabel.ZIndex = 112
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "Close"
+	closeBtn.Text = "×"
+	closeBtn.Size = UDim2.fromOffset(16, 16)
+	closeBtn.Position = UDim2.new(1, -18, 0, 2)
+	closeBtn.BackgroundTransparency = 1
+	closeBtn.Font = ClassicTheme.FontBold
+	closeBtn.TextSize = 13
+	closeBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+	closeBtn.ZIndex = 113
+	closeBtn.Parent = namePill
+
+	-- =========================================================================
+	-- REAL `info_stand_txt_bg` (160x36 dark translucent motto area!)
+	-- =========================================================================
+	local mottoWrap = Instance.new("Frame")
+	mottoWrap.Name = "MottoWrap"
+	mottoWrap.Size = UDim2.fromOffset(178, 38)
+	mottoWrap.Position = UDim2.fromOffset(7, 124)
+	mottoWrap.BackgroundTransparency = 1
+	mottoWrap.ZIndex = 111
+	mottoWrap.Parent = root
+
+	local mottoBg = Instance.new("ImageLabel")
+	mottoBg.Size = UDim2.fromScale(1, 1)
+	mottoBg.BackgroundTransparency = 1
+	mottoBg.ImageTransparency = 0.25
+	mottoBg.ZIndex = 111
+	RealV7SpriteCache.applySprite(mottoBg, "ui_chrome", "info_stand_txt_bg")
+	mottoBg.Parent = mottoWrap
 
 	local mottoLabel = ClassicTheme.createLabel(
-		root,
+		mottoWrap,
 		"MottoText",
 		"",
-		UDim2.fromOffset(156, 34),
-		UDim2.fromOffset(68, 68),
+		UDim2.new(1, -10, 1, -6),
+		UDim2.fromOffset(5, 3),
 		10,
 		false,
-		ClassicTheme.Colors.TextDark
+		Color3.fromRGB(238, 238, 238),
+		Enum.TextXAlignment.Right
 	)
 	mottoLabel.TextWrapped = true
-	mottoLabel.ZIndex = 580001
+	mottoLabel.ZIndex = 112
 
 	local mottoBox = ClassicTheme.createTextBox(
-		root,
-		"MottoInput",
-		"Enter your motto...",
-		UDim2.fromOffset(118, 22),
-		UDim2.fromOffset(68, 68)
+		mottoWrap,
+		"MottoEdit",
+		"Edit your motto...",
+		UDim2.fromOffset(132, 22),
+		UDim2.fromOffset(5, 8)
 	)
-	mottoBox.TextSize = 10
-	mottoBox.ZIndex = 580002
 	mottoBox.Visible = false
+	mottoBox.ZIndex = 112
 
 	local mottoSaveBtn = ClassicTheme.createButton(
-		root,
+		mottoWrap,
 		"MottoSave",
 		"OK",
-		UDim2.fromOffset(34, 22),
-		UDim2.fromOffset(190, 68),
+		UDim2.fromOffset(32, 22),
+		UDim2.fromOffset(141, 8),
 		ClassicTheme.Colors.ButtonPrimary,
 		ClassicTheme.Colors.TextLight
 	)
-	mottoSaveBtn.ZIndex = 580002
+	mottoSaveBtn.TextSize = 10
 	mottoSaveBtn.Visible = false
+	mottoSaveBtn.ZIndex = 112
 
-	-- Self actions row
+	-- =========================================================================
+	-- DETACHED COMMAND BUTTONS (EXACT `object_interface.window`!)
+	-- =========================================================================
 	local selfRow = Instance.new("Frame")
 	selfRow.Name = "SelfActions"
+	selfRow.Size = UDim2.fromOffset(180, 44)
+	selfRow.Position = UDim2.fromOffset(6, 166)
 	selfRow.BackgroundTransparency = 1
-	selfRow.Size = UDim2.new(1, -16, 0, 56)
-	selfRow.Position = UDim2.fromOffset(8, 104)
-	selfRow.ZIndex = 580001
-	selfRow.Visible = false
+	selfRow.ZIndex = 107
 	selfRow.Parent = root
 
-	local waveSelfBtn = ClassicTheme.createButton(selfRow, "Wave", "Wave", UDim2.fromOffset(68, 24), UDim2.fromOffset(0, 0))
-	waveSelfBtn.ZIndex = 580002
-	local sitBtn = ClassicTheme.createButton(selfRow, "Sit", "Sit", UDim2.fromOffset(68, 24), UDim2.fromOffset(74, 0))
-	sitBtn.ZIndex = 580002
-	local danceBtn = ClassicTheme.createButton(selfRow, "Dance", "Dance", UDim2.fromOffset(68, 24), UDim2.fromOffset(148, 0))
-	danceBtn.ZIndex = 580002
+	local waveBtn = makeDetachedActionBtn(selfRow, "Wave", "Wave", UDim2.fromOffset(58, 19), UDim2.fromOffset(0, 0), "act_wave")
+	local sitBtn = makeDetachedActionBtn(selfRow, "Sit", "Sit", UDim2.fromOffset(56, 19), UDim2.fromOffset(61, 0), nil)
+	local danceBtn = makeDetachedActionBtn(selfRow, "Dance", "Dance", UDim2.fromOffset(60, 19), UDim2.fromOffset(120, 0), "act_dance")
 
-	local lookBtn = ClassicTheme.createButton(
-		selfRow,
-		"Look",
-		"Change Look",
-		UDim2.fromOffset(105, 24),
-		UDim2.fromOffset(0, 30),
-		ClassicTheme.Colors.GoldAccent
-	)
-	lookBtn.ZIndex = 580002
-	local badgeBtn = ClassicTheme.createButton(
-		selfRow,
-		"Badges",
-		"My Badges",
-		UDim2.fromOffset(105, 24),
-		UDim2.fromOffset(111, 30),
-		ClassicTheme.Colors.ButtonBg
-	)
-	badgeBtn.ZIndex = 580002
+	local lookBtn = makeDetachedActionBtn(selfRow, "Look", "Change Look", UDim2.fromOffset(92, 19), UDim2.fromOffset(0, 23), nil, ClassicTheme.Colors.GoldAccent)
+	local badgeBtn = makeDetachedActionBtn(selfRow, "Badges", "Badges", UDim2.fromOffset(85, 19), UDim2.fromOffset(95, 23), nil)
 
-	-- Other player actions row (Milestone 4: Whisper, Trade, +Friend, Ignore)
 	local otherRow = Instance.new("Frame")
 	otherRow.Name = "OtherActions"
+	otherRow.Size = UDim2.fromOffset(180, 24)
+	otherRow.Position = UDim2.fromOffset(6, 166)
 	otherRow.BackgroundTransparency = 1
-	otherRow.Size = UDim2.new(1, -16, 0, 56)
-	otherRow.Position = UDim2.fromOffset(8, 104)
-	otherRow.ZIndex = 580001
 	otherRow.Visible = false
+	otherRow.ZIndex = 107
 	otherRow.Parent = root
 
-	local whisperBtn = ClassicTheme.createButton(
-		otherRow,
-		"Whisper",
-		"Whisper",
-		UDim2.fromOffset(105, 24),
-		UDim2.fromOffset(0, 0),
-		ClassicTheme.Colors.GoldAccent
-	)
-	whisperBtn.ZIndex = 580002
-
-	local tradeBtn = ClassicTheme.createButton(
-		otherRow,
-		"Trade",
-		"Trade",
-		UDim2.fromOffset(105, 24),
-		UDim2.fromOffset(111, 0),
-		Color3.fromRGB(238, 224, 174)
-	)
-	tradeBtn.ZIndex = 580002
-
-	local friendBtn = ClassicTheme.createButton(
-		otherRow,
-		"AddFriend",
-		"+ Friend",
-		UDim2.fromOffset(105, 24),
-		UDim2.fromOffset(0, 30),
-		ClassicTheme.Colors.ButtonPrimary,
-		ClassicTheme.Colors.TextLight
-	)
-	friendBtn.ZIndex = 580002
-
-	local ignoreBtn = ClassicTheme.createButton(
-		otherRow,
-		"Ignore",
-		"Ignore",
-		UDim2.fromOffset(105, 24),
-		UDim2.fromOffset(111, 30),
-		ClassicTheme.Colors.ButtonBg
-	)
-	ignoreBtn.ZIndex = 580002
+	local whisperBtn = makeDetachedActionBtn(otherRow, "Whisper", "Whisper", UDim2.fromOffset(88, 20), UDim2.fromOffset(0, 0), nil, ClassicTheme.Colors.GoldAccent)
+	local ignoreBtn = makeDetachedActionBtn(otherRow, "Ignore", "Ignore", UDim2.fromOffset(88, 20), UDim2.fromOffset(92, 0), nil)
 
 	local self: InfoStandState = {
-		_callbacks = callbacks,
 		_root = root,
+		_callbacks = callbacks,
+		_selectedUserId = nil,
+		_selectedName = "",
+		_isSelf = false,
+		_isSitting = false,
+		_danceIndex = 0,
 		_nameLabel = nameLabel,
+		_avatarLayers = avatarLayers,
 		_badgeBox = badgeBox,
 		_badgeText = badgeText,
-		_portraitHead = portraitHead,
-		_portraitHair = portraitHair,
-		_portraitShirt = portraitShirt,
 		_mottoLabel = mottoLabel,
 		_mottoBox = mottoBox,
 		_mottoSaveBtn = mottoSaveBtn,
@@ -329,41 +352,27 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		_sitBtn = sitBtn,
 		_danceBtn = danceBtn,
 		_ignoreBtn = ignoreBtn,
-		_selectedUserId = nil,
-		_selectedName = "",
-		_isSelf = false,
-		_isSitting = false,
-		_danceIndex = 0,
 	}
 
 	closeBtn.MouseButton1Click:Connect(function()
 		root.Visible = false
 		self._selectedUserId = nil
-		callbacks.onClose()
 	end)
 
-	local function submitMotto()
-		callbacks.onUpdateMotto(mottoBox.Text)
+	local function commitMotto()
+		if self._isSelf then
+			callbacks.onUpdateMotto(mottoBox.Text)
+		end
 	end
-	mottoSaveBtn.MouseButton1Click:Connect(submitMotto)
-	mottoBox.FocusLost:Connect(function(enterPressed: boolean)
+	mottoSaveBtn.MouseButton1Click:Connect(commitMotto)
+	mottoBox.FocusLost:Connect(function(enterPressed)
 		if enterPressed then
-			submitMotto()
+			commitMotto()
 		end
 	end)
 
-	waveSelfBtn.MouseButton1Click:Connect(function()
+	waveBtn.MouseButton1Click:Connect(function()
 		callbacks.onAction("wave", nil)
-	end)
-	tradeBtn.MouseButton1Click:Connect(function()
-		if self._selectedUserId ~= nil and callbacks.onStartTrade ~= nil then
-			callbacks.onStartTrade(self._selectedUserId, self._selectedName)
-		end
-	end)
-	friendBtn.MouseButton1Click:Connect(function()
-		if self._selectedUserId ~= nil and callbacks.onAddFriend ~= nil then
-			callbacks.onAddFriend(self._selectedUserId, self._selectedName)
-		end
 	end)
 
 	sitBtn.MouseButton1Click:Connect(function()
@@ -417,11 +426,31 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 
 	self._nameLabel.Text = data.name
 
+	-- Tint real V7 Habbo avatar layers standing on `info_plate`!
 	local parsed = FigureCodec.decode(data.figure) or FigureCodec.decode(FigureCodec.DEFAULT_FIGURE_M)
-	assert(parsed ~= nil, "default figure valid")
-	self._portraitHair.BackgroundColor3 = rgbColor(FigureCodec.resolvePartRGB("hr", parsed.hr.colorId))
-	self._portraitHead.BackgroundColor3 = rgbColor(FigureCodec.resolvePartRGB("hd", parsed.hd.colorId))
-	self._portraitShirt.BackgroundColor3 = rgbColor(FigureCodec.resolvePartRGB("ch", parsed.ch.colorId))
+	if parsed ~= nil then
+		local skinColor = rgbColor(FigureCodec.resolvePartRGB("hd", parsed.hd.colorId))
+		local hairColor = rgbColor(FigureCodec.resolvePartRGB("hr", parsed.hr.colorId))
+		local shirtColor = rgbColor(FigureCodec.resolvePartRGB("ch", parsed.ch.colorId))
+		local legColor = rgbColor(FigureCodec.resolvePartRGB("lg", parsed.lg.colorId))
+		local shoeColor = rgbColor(FigureCodec.resolvePartRGB("sh", parsed.sh.colorId))
+
+		for _, layer in self._avatarLayers do
+			if layer.part == "hr" then
+				layer.img.ImageColor3 = hairColor
+			elseif layer.part == "ch" then
+				layer.img.ImageColor3 = shirtColor
+			elseif layer.part == "lg" then
+				layer.img.ImageColor3 = legColor
+			elseif layer.part == "sh" then
+				layer.img.ImageColor3 = shoeColor
+			elseif layer.part == "hd" or layer.part == "bd" then
+				layer.img.ImageColor3 = skinColor
+			else
+				layer.img.ImageColor3 = Color3.fromRGB(255, 255, 255)
+			end
+		end
+	end
 
 	local showBadge = data.badgeVisible and data.badgeCode ~= ""
 	self._badgeBox.Visible = showBadge
@@ -453,7 +482,7 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 	self._otherRow.Visible = not isSelf
 	if isSelf then
 		self._sitBtn.Text = if self._isSitting then "Stand" else "Sit"
-		self._danceBtn.Text = if self._danceIndex > 0 then string.format("Dance %d", self._danceIndex) else "Dance"
+		self._danceBtn.Text = if self._danceIndex > 0 then string.format("   Dance %d", self._danceIndex) else "   Dance"
 	else
 		local ignored = self._callbacks.isIgnored(data.userId)
 		self._ignoreBtn.Text = if ignored then "Unignore" else "Ignore"

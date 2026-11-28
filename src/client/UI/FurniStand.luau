@@ -1,19 +1,25 @@
 --!strict
 --[[
 	FurniStand.luau
-	Classic Habbo bottom-right Furni Stand (analogous to InfoStand for placed furniture).
-	Displays item name, owner, description, interactive state, and owner-gated actions:
-	  [Use / Roll / Open]  [Move]  [Rotate]  [Pick Up]
+	Authentic 1:1 2005-2007 Habbo Hotel Floating Furni InfoStand
+	(exact `info_stand.window` + `object_interface.window` from hh_room.cst!):
+	- Floating isometric stone tile (`info_plate`, 94x50) in bottom-right above toolbar
+	- Real V7 furni sprite resting cleanly on top of the isometric tile!
+	- Translucent dark rounded name pill (`info_name_bg`, 162x19)
+	- Translucent dark description & state box (`info_stand_txt_bg`, 160x36)
+	- Detached classic command buttons (`Move` with `act_move`, `Rotate` with `act_rotate`,
+	  `Pick up` with `act_delete`, plus `Use/Roll/Open` when interactive)!
 ]]
 
 local ClassicTheme = require(script.Parent.ClassicTheme)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type FurniStandCallbacks = {
-	onClose: () -> (),
 	onMove: (itemId: string, defId: string, dir: number) -> (),
 	onRotate: (itemId: string, x: number, y: number, nextDir: number) -> (),
 	onPickup: (itemId: string) -> (),
 	onToggle: (itemId: string) -> (),
+	onClose: () -> (),
 }
 
 export type FurniStandInstance = {
@@ -30,10 +36,9 @@ type StandState = {
 	_selectedItemId: string?,
 	_currentData: any?,
 	_titleLabel: TextLabel,
-	_ownerLabel: TextLabel,
 	_descLabel: TextLabel,
 	_stateLabel: TextLabel,
-	_swatch: Frame,
+	_furniSprite: ImageLabel,
 	_useBtn: TextButton,
 	_moveBtn: TextButton,
 	_rotateBtn: TextButton,
@@ -43,138 +48,179 @@ type StandState = {
 local FurniStand = {}
 FurniStand.__index = FurniStand
 
-local function rgb(t: { number }): Color3
-	return Color3.fromRGB(t[1], t[2], t[3])
+local function makeActionBtn(
+	parent: Instance,
+	name: string,
+	text: string,
+	size: UDim2,
+	pos: UDim2,
+	iconKey: string?,
+	bgColor: Color3?,
+	fgColor: Color3?
+): TextButton
+	local btn = ClassicTheme.createButton(
+		parent,
+		name,
+		if iconKey ~= nil then ("   " .. text) else text,
+		size,
+		pos,
+		bgColor or Color3.fromRGB(232, 232, 232),
+		fgColor or Color3.fromRGB(0, 0, 0)
+	)
+	btn.TextSize = 10
+	btn.ZIndex = 108
+
+	if iconKey ~= nil then
+		local ico = Instance.new("ImageLabel")
+		ico.Name = "ActIcon"
+		ico.Size = UDim2.fromOffset(12, 12)
+		ico.Position = UDim2.fromOffset(4, 3)
+		ico.BackgroundTransparency = 1
+		ico.ZIndex = 109
+		RealV7SpriteCache.applySprite(ico, "ui_chrome", iconKey)
+		ico.Parent = btn
+	end
+	return btn
 end
 
 function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): FurniStandInstance
+	-- Floating transparent container in bottom-right above the 54px bottom bar
 	local frame = Instance.new("Frame")
-	frame.Name = "FurniStand"
-	frame.Size = UDim2.fromOffset(224, 178)
-	frame.Position = UDim2.new(1, -236, 1, -234)
-	frame.BackgroundColor3 = ClassicTheme.Colors.PanelBg
-	frame.BorderColor3 = ClassicTheme.Colors.BorderDark
-	frame.BorderSizePixel = 2
+	frame.Name = "FurniInfoStand"
+	frame.Size = UDim2.fromOffset(192, 224)
+	frame.Position = UDim2.new(1, -200, 1, -284)
+	frame.BackgroundTransparency = 1
+	frame.BorderSizePixel = 0
 	frame.Visible = false
-	frame.Active = true
-	frame.ZIndex = 690000
+	frame.ZIndex = 100
 	frame.Parent = parent
 
-	local header = Instance.new("Frame")
-	header.Size = UDim2.new(1, 0, 0, 22)
-	header.BackgroundColor3 = ClassicTheme.Colors.TitleBarBg
-	header.BorderSizePixel = 0
-	header.ZIndex = 690001
-	header.Parent = frame
+	-- Floating isometric stone tile (`info_plate`, 94x50)
+	local plateImg = Instance.new("ImageLabel")
+	plateImg.Name = "InfoPlate"
+	plateImg.Size = UDim2.fromOffset(94, 50)
+	plateImg.Position = UDim2.fromOffset(50, 62)
+	plateImg.BackgroundTransparency = 1
+	plateImg.ZIndex = 101
+	RealV7SpriteCache.applySprite(plateImg, "ui_chrome", "info_plate")
+	plateImg.Parent = frame
+
+	-- Real V7 Furni Sprite resting on top of the isometric tile!
+	local spriteStage = Instance.new("Frame")
+	spriteStage.Name = "FurniStage"
+	spriteStage.Size = UDim2.fromOffset(112, 92)
+	spriteStage.Position = UDim2.fromOffset(40, 12)
+	spriteStage.BackgroundTransparency = 1
+	spriteStage.ZIndex = 102
+	spriteStage.Parent = frame
+
+	local furniSprite = Instance.new("ImageLabel")
+	furniSprite.Name = "FurniSprite"
+	furniSprite.BackgroundTransparency = 1
+	furniSprite.ZIndex = 103
+	furniSprite.Parent = spriteStage
+
+	-- Real `info_name_bg` (translucent dark rounded name pill)
+	local namePill = Instance.new("Frame")
+	namePill.Name = "NamePill"
+	namePill.Size = UDim2.fromOffset(180, 20)
+	namePill.Position = UDim2.fromOffset(6, 102)
+	namePill.BackgroundTransparency = 1
+	namePill.ZIndex = 111
+	namePill.Parent = frame
+
+	local nameBg = Instance.new("ImageLabel")
+	nameBg.Size = UDim2.fromScale(1, 1)
+	nameBg.BackgroundTransparency = 1
+	nameBg.ImageTransparency = 0.18
+	nameBg.ZIndex = 111
+	RealV7SpriteCache.applySprite(nameBg, "ui_chrome", "info_name_bg")
+	nameBg.Parent = namePill
 
 	local titleLabel = ClassicTheme.createLabel(
-		header,
-		"Title",
-		"Furni",
-		UDim2.new(1, -28, 1, 0),
-		UDim2.fromOffset(8, 0),
-		12,
+		namePill,
+		"FurniTitle",
+		"Furniture",
+		UDim2.new(1, -24, 1, 0),
+		UDim2.fromOffset(10, 0),
+		11,
 		true,
-		ClassicTheme.Colors.TitleText
+		Color3.fromRGB(238, 238, 238),
+		Enum.TextXAlignment.Center
 	)
-	titleLabel.ZIndex = 690002
+	titleLabel.ZIndex = 112
 
-	local closeBtn = ClassicTheme.createButton(
-		header,
-		"Close",
-		"X",
-		UDim2.fromOffset(18, 16),
-		UDim2.new(1, -21, 0, 3),
-		ClassicTheme.Colors.RedFull
-	)
-	closeBtn.TextColor3 = ClassicTheme.Colors.TextLight
-	closeBtn.TextSize = 10
-	closeBtn.ZIndex = 690002
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "Close"
+	closeBtn.Text = "×"
+	closeBtn.Size = UDim2.fromOffset(16, 16)
+	closeBtn.Position = UDim2.new(1, -18, 0, 2)
+	closeBtn.BackgroundTransparency = 1
+	closeBtn.Font = ClassicTheme.FontBold
+	closeBtn.TextSize = 13
+	closeBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
+	closeBtn.ZIndex = 113
+	closeBtn.Parent = namePill
 
-	local swatch = Instance.new("Frame")
-	swatch.Size = UDim2.fromOffset(48, 38)
-	swatch.Position = UDim2.fromOffset(10, 30)
-	swatch.BackgroundColor3 = ClassicTheme.Colors.PanelInset
-	swatch.BorderColor3 = ClassicTheme.Colors.BorderDark
-	swatch.BorderSizePixel = 1
-	swatch.ZIndex = 690001
-	swatch.Parent = frame
+	-- Real `info_stand_txt_bg` (translucent dark info & state box)
+	local descWrap = Instance.new("Frame")
+	descWrap.Name = "DescWrap"
+	descWrap.Size = UDim2.fromOffset(178, 38)
+	descWrap.Position = UDim2.fromOffset(7, 124)
+	descWrap.BackgroundTransparency = 1
+	descWrap.ZIndex = 111
+	descWrap.Parent = frame
 
-	local ownerLabel = ClassicTheme.createLabel(
-		frame,
-		"Owner",
-		"Owner: Habbo",
-		UDim2.fromOffset(152, 16),
-		UDim2.fromOffset(64, 30),
-		10,
-		true
-	)
-	ownerLabel.ZIndex = 690001
-
-	local stateLabel = ClassicTheme.createLabel(
-		frame,
-		"State",
-		"",
-		UDim2.fromOffset(152, 16),
-		UDim2.fromOffset(64, 48),
-		10,
-		false,
-		ClassicTheme.Colors.TitleBarBg
-	)
-	stateLabel.ZIndex = 690001
+	local descBg = Instance.new("ImageLabel")
+	descBg.Size = UDim2.fromScale(1, 1)
+	descBg.BackgroundTransparency = 1
+	descBg.ImageTransparency = 0.25
+	descBg.ZIndex = 111
+	RealV7SpriteCache.applySprite(descBg, "ui_chrome", "info_stand_txt_bg")
+	descBg.Parent = descWrap
 
 	local descLabel = ClassicTheme.createLabel(
-		frame,
+		descWrap,
 		"Desc",
 		"",
-		UDim2.new(1, -20, 0, 36),
-		UDim2.fromOffset(10, 74),
-		10,
+		UDim2.new(1, -10, 0, 22),
+		UDim2.fromOffset(5, 2),
+		9,
 		false,
-		ClassicTheme.Colors.TextMuted
+		Color3.fromRGB(236, 236, 236),
+		Enum.TextXAlignment.Right
 	)
 	descLabel.TextWrapped = true
-	descLabel.TextYAlignment = Enum.TextYAlignment.Top
-	descLabel.ZIndex = 690001
+	descLabel.ZIndex = 112
 
-	local useBtn = ClassicTheme.createButton(
+	local stateLabel = ClassicTheme.createLabel(
+		descWrap,
+		"State",
+		"",
+		UDim2.new(1, -10, 0, 12),
+		UDim2.fromOffset(5, 24),
+		9,
+		true,
+		Color3.fromRGB(255, 224, 110),
+		Enum.TextXAlignment.Right
+	)
+	stateLabel.ZIndex = 112
+
+	-- Detached classic `object_interface.window` command buttons (`Move`, `Rotate`, `Pick up`, `Use`)!
+	local moveBtn = makeActionBtn(frame, "Move", "Move", UDim2.fromOffset(58, 19), UDim2.fromOffset(6, 166), "act_move")
+	local rotateBtn = makeActionBtn(frame, "Rotate", "Rotate", UDim2.fromOffset(60, 19), UDim2.fromOffset(67, 166), "act_rotate")
+	local pickupBtn = makeActionBtn(frame, "Pickup", "Pick up", UDim2.fromOffset(58, 19), UDim2.fromOffset(130, 166), "act_delete")
+
+	local useBtn = makeActionBtn(
 		frame,
-		"UseBtn",
 		"Use",
-		UDim2.fromOffset(98, 24),
-		UDim2.fromOffset(10, 116),
-		ClassicTheme.Colors.GoldAccent
+		"Use",
+		UDim2.fromOffset(182, 20),
+		UDim2.fromOffset(6, 189),
+		nil,
+		ClassicTheme.Colors.ButtonPrimary,
+		ClassicTheme.Colors.TextLight
 	)
-	useBtn.ZIndex = 690002
-
-	local moveBtn = ClassicTheme.createButton(
-		frame,
-		"MoveBtn",
-		"Move",
-		UDim2.fromOffset(98, 24),
-		UDim2.fromOffset(116, 116)
-	)
-	moveBtn.ZIndex = 690002
-
-	local rotateBtn = ClassicTheme.createButton(
-		frame,
-		"RotateBtn",
-		"Rotate",
-		UDim2.fromOffset(98, 24),
-		UDim2.fromOffset(10, 146)
-	)
-	rotateBtn.ZIndex = 690002
-
-	local pickupBtn = ClassicTheme.createButton(
-		frame,
-		"PickupBtn",
-		"Pick Up",
-		UDim2.fromOffset(98, 24),
-		UDim2.fromOffset(116, 146),
-		ClassicTheme.Colors.ButtonPrimary
-	)
-	pickupBtn.TextColor3 = ClassicTheme.Colors.TextLight
-	pickupBtn.ZIndex = 690002
 
 	local self: StandState = {
 		_callbacks = callbacks,
@@ -182,10 +228,9 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 		_selectedItemId = nil,
 		_currentData = nil,
 		_titleLabel = titleLabel,
-		_ownerLabel = ownerLabel,
 		_descLabel = descLabel,
 		_stateLabel = stateLabel,
-		_swatch = swatch,
+		_furniSprite = furniSprite,
 		_useBtn = useBtn,
 		_moveBtn = moveBtn,
 		_rotateBtn = rotateBtn,
@@ -245,14 +290,32 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 	self._selectedItemId = data.itemId
 	self._currentData = data
 	self._titleLabel.Text = def.name
-	self._ownerLabel.Text = "Owner: " .. tostring(data.ownerName or "Habbo")
-	self._descLabel.Text = def.description
-	self._swatch.BackgroundColor3 = rgb(def.primaryRGB)
+	self._descLabel.Text = string.format("%s · %s", tostring(data.ownerName or "Habbo"), def.description)
+
+	-- Render real V7 Furni sprite centered on top of `info_plate`!
+	local key = string.format("%s_%d_%d", def.defId, data.dir or 2, data.state or 0)
+	if RealV7SpriteCache.getRect("furni", key) == nil then
+		key = def.defId .. "_2_0"
+	end
+	if RealV7SpriteCache.getRect("furni", key) == nil then
+		key = def.defId .. "_0_0"
+	end
+	local rect = RealV7SpriteCache.applySprite(self._furniSprite, "furni", key)
+	if rect ~= nil then
+		local scale = math.min(96 / math.max(1, rect.w), 82 / math.max(1, rect.h), 1.25)
+		local sw = math.max(16, math.round(rect.w * scale))
+		local sh = math.max(16, math.round(rect.h * scale))
+		self._furniSprite.Size = UDim2.fromOffset(sw, sh)
+		self._furniSprite.Position = UDim2.fromOffset(math.floor((112 - sw) * 0.5), math.max(2, 84 - sh))
+		self._furniSprite.Visible = true
+	else
+		self._furniSprite.Visible = false
+	end
 
 	local isInteractive = (def.interactionType ~= "none" and def.stateCount > 1)
 	if def.interactionType == "gate" then
 		self._stateLabel.Text = if data.state == 1 then "State: OPEN" else "State: CLOSED"
-		self._useBtn.Text = if data.state == 1 then "Close" else "Open"
+		self._useBtn.Text = if data.state == 1 then "Close Gate" else "Open Gate"
 		self._useBtn.Visible = canModify
 	elseif def.interactionType == "dice" then
 		self._stateLabel.Text = if data.state >= 1 then ("Rolled: " .. tostring(data.state)) else "Click Roll!"

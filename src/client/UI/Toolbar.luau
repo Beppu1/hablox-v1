@@ -1,10 +1,15 @@
 --!strict
 --[[
 	Toolbar.luau
-	Classic 2005-2006 Habbo bottom toolbar & chat bar (Milestones 1, 2 & 3).
-	- Left: Hotel, Navigator, Hand, Catalog, Look, Badges, Room, Zoom 1x/2x
-	- Center: Say/Shout toggle + active Whisper target pill + Chat TextBox (TextChatService compliant)
-	- Right: Quick self-actions (Wave, Sit, Dance)
+	Authentic 1:1 2005-2006 Habbo Hotel V7-V9 Bottom Bar & Room Bar
+	(exact layout & pixel coordinates from hh_room.cst `room_bar.window` + hh_interface.cst).
+	- 54px bottom bar (`alapalkki_bg`)
+	- Left: Speech Mode dropdown (`Say` / `Shout` + `dropdown_arrow`) + active Whisper chip
+	- Center: Real rounded white Habbo chat pill (`field_l` / `field_m` / `field_r`)
+	          + live rollover tooltip line (`room_tooltip_text`) directly underneath!
+	- Right: Exact 6 iconic V7 isometric sprites + drop shadows in Sulake order:
+	         [Console] [Navigator] [Purse] [Catalogue] [Giant Hand] [Help/Info]
+	- Above bar (bottom-left): Floating classic `room_info` title/owner + compact room/avatar utilities
 ]]
 
 local ClassicTheme = require(script.Parent.ClassicTheme)
@@ -27,7 +32,7 @@ export type ToolbarCallbacks = {
 }
 
 export type ToolbarInstance = {
-	setInRoom: (self: ToolbarInstance, inRoom: boolean, roomName: string?) -> (),
+	setInRoom: (self: ToolbarInstance, inRoom: boolean, roomName: string?, ownerName: string?) -> (),
 	setZoomLabel: (self: ToolbarInstance, zoom: number) -> (),
 	setCredits: (self: ToolbarInstance, credits: number) -> (),
 	setConsoleUnread: (self: ToolbarInstance, unreadCount: number) -> (),
@@ -39,19 +44,31 @@ export type ToolbarInstance = {
 type ToolbarState = {
 	_callbacks: ToolbarCallbacks,
 	_bar: Frame,
+	_roomOverlay: Frame,
+	_roomNameLabel: TextLabel,
+	_roomOwnerLabel: TextLabel,
+	_tooltipLabel: TextLabel,
+	_noticeLabel: TextLabel,
+	_chatWrap: Frame,
 	_chatMode: "CHAT" | "SHOUT",
 	_whisperUserId: number?,
 	_whisperName: string?,
 	_modeBtn: TextButton,
+	_modeText: TextLabel,
 	_whisperChip: TextButton,
+	_chatPill: Frame,
 	_chatInput: TextBox,
 	_zoomBtn: TextButton,
 	_roomInfoBtn: TextButton,
 	_roomSettingsBtn: TextButton,
 	_hotelViewBtn: TextButton,
-	_purseBtn: TextButton,
-	_consoleBtn: TextButton,
-	_noticeLabel: TextLabel,
+	_handBtn: TextButton,
+	_handIcon: ImageLabel,
+	_consoleIcon: ImageLabel,
+	_consoleBadge: TextLabel,
+	_purseBadge: TextLabel,
+	_credits: number,
+	_unread: number,
 	_inRoom: boolean,
 	_danceCycle: number,
 }
@@ -59,209 +76,494 @@ type ToolbarState = {
 local Toolbar = {}
 Toolbar.__index = Toolbar
 
+local BAR_H = 54
+
 local function refreshChatBarLayout(self: ToolbarState)
 	local hasWhisper = (self._whisperUserId ~= nil)
-	self._whisperChip.Visible = hasWhisper
+	self._whisperChip.Visible = hasWhisper and self._inRoom
+	self._chatWrap.Visible = self._inRoom
+	self._modeBtn.Visible = self._inRoom
 	if hasWhisper then
 		self._whisperChip.Text = "To: " .. (self._whisperName or "Habbo") .. " [x]"
-		self._chatInput.Position = UDim2.fromOffset(172, 9)
-		self._chatInput.Size = UDim2.new(1, -214, 0, 26)
+		self._chatPill.Position = UDim2.fromOffset(204, 14)
+		self._chatPill.Size = UDim2.new(1, -448, 0, 19)
 		self._chatInput.PlaceholderText = "Type a whisper..."
 	else
-		self._chatInput.Position = UDim2.fromOffset(58, 9)
-		self._chatInput.Size = UDim2.new(1, -100, 0, 26)
-		self._chatInput.PlaceholderText = if self._inRoom
-			then "Click here to chat (:sit, :wave, :dance 1-4)..."
-			else "Enter a room via Navigator to chat..."
+		self._chatPill.Position = UDim2.fromOffset(96, 14)
+		self._chatPill.Size = UDim2.new(1, -340, 0, 19)
+		self._chatInput.PlaceholderText = "Click here to chat (:sit, :wave, :dance 1-4)..."
 	end
-	self._modeBtn.Text = if self._chatMode == "SHOUT" then "Shout" else "Say"
+	self._modeText.Text = if self._chatMode == "SHOUT" then "Shout" else "Say"
 	self._modeBtn.BackgroundColor3 = if self._chatMode == "SHOUT"
-		then ClassicTheme.Colors.GoldAccent
-		else ClassicTheme.Colors.ButtonBg
+		then Color3.fromRGB(255, 224, 102)
+		else Color3.fromRGB(238, 238, 238)
 end
 
 function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInstance
+	-- Exact 54px Habbo V7 bottom bar (hh_room.cst `room_bar.window`)
 	local bar = Instance.new("Frame")
 	bar.Name = "ClassicToolbar"
-	bar.Size = UDim2.new(1, 0, 0, 46)
-	bar.Position = UDim2.new(0, 0, 1, -46)
-	bar.BackgroundColor3 = ClassicTheme.Colors.ToolbarBg
+	bar.Size = UDim2.new(1, 0, 0, BAR_H)
+	bar.Position = UDim2.new(0, 0, 1, -BAR_H)
+	bar.BackgroundColor3 = Color3.fromRGB(48, 52, 58)
 	bar.BorderSizePixel = 0
 	bar.Active = true
 	bar.ZIndex = 700000
 	bar.Parent = parent
 
-	-- Real hh_interface.cst alapalkki_bg classic Habbo toolbar texture strip
+	-- Real hh_interface.cst `alapalkki_bg` (1x54) tiled horizontally across full bar
 	local bgStrip = Instance.new("ImageLabel")
 	bgStrip.Name = "RealToolbarBg"
 	bgStrip.Size = UDim2.fromScale(1, 1)
 	bgStrip.Position = UDim2.fromOffset(0, 0)
+	bgStrip.BackgroundTransparency = 1
 	bgStrip.ZIndex = 700000
 	RealV7SpriteCache.applySprite(bgStrip, "ui_chrome", "toolbar_bg")
+	bgStrip.ScaleType = Enum.ScaleType.Stretch
 	bgStrip.Parent = bar
 
-	local topLine = Instance.new("Frame")
-	topLine.Name = "TopBorder"
-	topLine.Size = UDim2.new(1, 0, 0, 2)
-	topLine.BackgroundColor3 = ClassicTheme.Colors.ToolbarTopLine
-	topLine.BorderSizePixel = 0
-	topLine.ZIndex = 700001
-	topLine.Parent = bar
+	-- =========================================================================
+	-- FLOATING BOTTOM-LEFT ROOM BAR (exact room_bar.window `room_info` above bar)
+	-- =========================================================================
+	local roomOverlay = Instance.new("Frame")
+	roomOverlay.Name = "RoomBarOverlay"
+	roomOverlay.BackgroundTransparency = 1
+	roomOverlay.Size = UDim2.fromOffset(420, 48)
+	roomOverlay.Position = UDim2.new(0, 12, 1, -(BAR_H + 50))
+	roomOverlay.ZIndex = 700001
+	roomOverlay.Parent = parent
 
-	local function leftBtn(name: string, label: string, x: number, w: number, bg: Color3?, iconKey: string?): TextButton
+	local roomNameLabel = ClassicTheme.createLabel(
+		roomOverlay,
+		"RoomInfoName",
+		"",
+		UDim2.fromOffset(300, 16),
+		UDim2.fromOffset(4, 0),
+		12,
+		true,
+		Color3.fromRGB(238, 238, 238),
+		Enum.TextXAlignment.Left
+	)
+	roomNameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	roomNameLabel.TextStrokeTransparency = 0
+	roomNameLabel.ZIndex = 700002
+
+	local roomOwnerLabel = ClassicTheme.createLabel(
+		roomOverlay,
+		"RoomInfoOwner",
+		"",
+		UDim2.fromOffset(300, 13),
+		UDim2.fromOffset(4, 15),
+		10,
+		false,
+		Color3.fromRGB(204, 214, 222),
+		Enum.TextXAlignment.Left
+	)
+	roomOwnerLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	roomOwnerLabel.TextStrokeTransparency = 0.1
+	roomOwnerLabel.ZIndex = 700002
+
+	local function miniRoomBtn(name: string, label: string, x: number, w: number, bg: Color3?): TextButton
 		local b = ClassicTheme.createButton(
-			bar,
+			roomOverlay,
 			name,
 			label,
-			UDim2.fromOffset(w, 32),
-			UDim2.fromOffset(x, 7),
-			bg or ClassicTheme.Colors.ButtonBg
+			UDim2.fromOffset(w, 17),
+			UDim2.fromOffset(x, 30),
+			bg or Color3.fromRGB(224, 228, 232),
+			Color3.fromRGB(16, 16, 16)
 		)
 		b.TextSize = 9
-		b.ZIndex = 700002
-		if iconKey ~= nil then
-			local ic = Instance.new("ImageLabel")
-			ic.Name = "Icon"
-			ic.ZIndex = 700003
-			local rect = RealV7SpriteCache.applySprite(ic, "ui_chrome", iconKey)
-			if rect ~= nil then
-				local scale = math.min(20 / math.max(1, rect.w), 20 / math.max(1, rect.h), 1)
-				local iw = math.max(12, math.round(rect.w * scale))
-				local ih = math.max(12, math.round(rect.h * scale))
-				ic.Size = UDim2.fromOffset(iw, ih)
-				ic.Position = UDim2.fromOffset(math.floor((w - iw) * 0.5), 1)
-				ic.Parent = b
-				b.TextYAlignment = Enum.TextYAlignment.Bottom
-			end
-		end
+		b.ZIndex = 700003
 		return b
 	end
 
-	local hotelViewBtn = leftBtn("HotelBtn", "Hotel", 4, 40, ClassicTheme.Colors.GoldAccent, "icon_hotel")
-	local navBtn = leftBtn("NavBtn", "Nav", 47, 42, ClassicTheme.Colors.ButtonPrimary, "icon_nav")
-	navBtn.TextColor3 = ClassicTheme.Colors.TextLight
-	local handBtn = leftBtn("HandBtn", "Hand", 92, 42, Color3.fromRGB(238, 224, 174), "icon_hand")
-	local catalogBtn = leftBtn("CatalogBtn", "Shop", 137, 42, Color3.fromRGB(246, 206, 114), "icon_catalog")
-	local purseBtn = leftBtn("PurseBtn", "200c", 182, 46, Color3.fromRGB(246, 232, 162), "icon_purse")
-	local consoleBtn = leftBtn("ConsoleBtn", "Console", 231, 48, Color3.fromRGB(206, 198, 230), "icon_console_dark")
-	local lookBtn = leftBtn("LookBtn", "Look", 282, 40, ClassicTheme.Colors.ButtonBg, "icon_people")
-	local badgeBtn = leftBtn("BadgeBtn", "Club", 325, 40, ClassicTheme.Colors.ButtonBg, "icon_hc")
-	local roomInfoBtn = leftBtn("InfoBtn", "Info", 368, 38, ClassicTheme.Colors.ButtonBg, "icon_help")
-	local roomSettingsBtn = leftBtn("SettingsBtn", "Lock", 409, 40, ClassicTheme.Colors.ButtonBg, "mod_tool_icon")
-	local zoomBtn = leftBtn("ZoomBtn", "1x", 452, 28, ClassicTheme.Colors.ButtonBg, nil)
-	zoomBtn.TextSize = 10
+	local hotelViewBtn = miniRoomBtn("HotelBtn", "Hotel", 4, 42, Color3.fromRGB(255, 203, 0))
+	local lookBtn = miniRoomBtn("LookBtn", "Looks", 49, 42)
+	local badgeBtn = miniRoomBtn("BadgeBtn", "Club", 94, 36)
+	local roomInfoBtn = miniRoomBtn("InfoBtn", "Info", 133, 34)
+	local roomSettingsBtn = miniRoomBtn("SettingsBtn", "Settings", 170, 50)
+	local zoomBtn = miniRoomBtn("ZoomBtn", "1x", 223, 26)
+	local waveBtn = miniRoomBtn("QuickWave", "Wave", 256, 38)
+	local sitBtn = miniRoomBtn("QuickSit", "Sit", 297, 30)
+	local danceBtn = miniRoomBtn("QuickDance", "Dance", 330, 42)
 
-	-- Center chat container
+	-- =========================================================================
+	-- LEFT: SPEECH MODE DROPDOWN (`int_speechmode_dropmenu`: 80x17 at locH: 12)
+	-- =========================================================================
+	local modeBtn = Instance.new("TextButton")
+	modeBtn.Name = "ModeBtn"
+	modeBtn.Text = ""
+	modeBtn.Size = UDim2.fromOffset(78, 19)
+	modeBtn.Position = UDim2.fromOffset(12, 14)
+	modeBtn.BackgroundColor3 = Color3.fromRGB(238, 238, 238)
+	modeBtn.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	modeBtn.BorderSizePixel = 1
+	modeBtn.AutoButtonColor = true
+	modeBtn.ZIndex = 700002
+	modeBtn.Parent = bar
+
+	local modeText = ClassicTheme.createLabel(
+		modeBtn,
+		"ModeText",
+		"Say",
+		UDim2.new(1, -18, 1, 0),
+		UDim2.fromOffset(6, 0),
+		10,
+		true,
+		Color3.fromRGB(0, 0, 0),
+		Enum.TextXAlignment.Left
+	)
+	modeText.ZIndex = 700003
+
+	local dropArrow = Instance.new("ImageLabel")
+	dropArrow.Name = "DropArrow"
+	dropArrow.Size = UDim2.fromOffset(13, 15)
+	dropArrow.Position = UDim2.new(1, -15, 0, 2)
+	dropArrow.BackgroundTransparency = 1
+	dropArrow.ZIndex = 700003
+	RealV7SpriteCache.applySprite(dropArrow, "ui_chrome", "dropdown_arrow")
+	dropArrow.Parent = modeBtn
+
+	-- =========================================================================
+	-- CENTER: REAL ROUNDED WHITE HABBO CHAT PILL (`field_l` + `field_m` + `field_r`)
+	-- =========================================================================
 	local chatWrap = Instance.new("Frame")
 	chatWrap.Name = "ChatWrap"
 	chatWrap.BackgroundTransparency = 1
-	chatWrap.Size = UDim2.new(1, -648, 1, 0)
-	chatWrap.Position = UDim2.fromOffset(486, 0)
+	chatWrap.Size = UDim2.fromScale(1, 1)
+	chatWrap.Position = UDim2.fromOffset(0, 0)
 	chatWrap.ZIndex = 700001
 	chatWrap.Parent = bar
-
-	local modeBtn = ClassicTheme.createButton(
-		chatWrap,
-		"ModeBtn",
-		"Say",
-		UDim2.fromOffset(52, 26),
-		UDim2.fromOffset(2, 9),
-		ClassicTheme.Colors.ButtonBg
-	)
-	modeBtn.ZIndex = 700002
 
 	local whisperChip = ClassicTheme.createButton(
 		chatWrap,
 		"WhisperChip",
 		"To: Habbo [x]",
-		UDim2.fromOffset(110, 26),
-		UDim2.fromOffset(58, 9),
+		UDim2.fromOffset(104, 19),
+		UDim2.fromOffset(96, 14),
 		Color3.fromRGB(224, 214, 244)
 	)
-	whisperChip.TextSize = 10
+	whisperChip.TextSize = 9
 	whisperChip.Visible = false
-	whisperChip.ZIndex = 700002
+	whisperChip.ZIndex = 700003
 
-	local chatInput = ClassicTheme.createTextBox(
-		chatWrap,
-		"ChatInput",
-		"Click here to chat...",
-		UDim2.new(1, -100, 0, 26),
-		UDim2.fromOffset(58, 9)
+	local chatPill = Instance.new("Frame")
+	chatPill.Name = "ChatPill"
+	chatPill.BackgroundTransparency = 1
+	chatPill.Size = UDim2.new(1, -340, 0, 19)
+	chatPill.Position = UDim2.fromOffset(96, 14)
+	chatPill.ZIndex = 700002
+	chatPill.Parent = chatWrap
+
+	local fieldL = Instance.new("ImageLabel")
+	fieldL.Name = "FieldL"
+	fieldL.Size = UDim2.fromOffset(6, 17)
+	fieldL.Position = UDim2.fromOffset(0, 1)
+	fieldL.BackgroundTransparency = 1
+	fieldL.ZIndex = 700002
+	RealV7SpriteCache.applySprite(fieldL, "ui_chrome", "field_l")
+	fieldL.Parent = chatPill
+
+	local fieldM = Instance.new("ImageLabel")
+	fieldM.Name = "FieldM"
+	fieldM.Size = UDim2.new(1, -12, 0, 17)
+	fieldM.Position = UDim2.fromOffset(6, 1)
+	fieldM.BackgroundTransparency = 1
+	fieldM.ZIndex = 700002
+	RealV7SpriteCache.applySprite(fieldM, "ui_chrome", "field_m")
+	fieldM.ScaleType = Enum.ScaleType.Stretch
+	fieldM.Parent = chatPill
+
+	local fieldR = Instance.new("ImageLabel")
+	fieldR.Name = "FieldR"
+	fieldR.Size = UDim2.fromOffset(6, 17)
+	fieldR.Position = UDim2.new(1, -6, 0, 1)
+	fieldR.BackgroundTransparency = 1
+	fieldR.ZIndex = 700002
+	RealV7SpriteCache.applySprite(fieldR, "ui_chrome", "field_r")
+	fieldR.Parent = chatPill
+
+	local chatInput = Instance.new("TextBox")
+	chatInput.Name = "ChatInput"
+	chatInput.Size = UDim2.new(1, -16, 0, 15)
+	chatInput.Position = UDim2.fromOffset(8, 2)
+	chatInput.BackgroundTransparency = 1
+	chatInput.BorderSizePixel = 0
+	chatInput.Font = ClassicTheme.FontMain
+	chatInput.Text = ""
+	chatInput.PlaceholderText = "Click here to chat (:sit, :wave, :dance 1-4)..."
+	chatInput.PlaceholderColor3 = Color3.fromRGB(128, 128, 128)
+	chatInput.TextSize = 11
+	chatInput.TextColor3 = Color3.fromRGB(0, 0, 0)
+	chatInput.TextXAlignment = Enum.TextXAlignment.Left
+	chatInput.ClearTextOnFocus = false
+	chatInput.ZIndex = 700004
+	chatInput.Parent = chatPill
+
+	-- Exact `room_tooltip_text` directly below chat pill (locV: 36 inside 54px bar!)
+	local tooltipLabel = ClassicTheme.createLabel(
+		bar,
+		"RoomTooltip",
+		"Welcome to Hablox Hotel!",
+		UDim2.new(1, -356, 0, 14),
+		UDim2.fromOffset(100, 36),
+		10,
+		false,
+		Color3.fromRGB(238, 238, 238),
+		Enum.TextXAlignment.Left
 	)
-	chatInput.ZIndex = 700002
+	tooltipLabel.ZIndex = 700003
 
-	local sendBtn = ClassicTheme.createButton(
-		chatWrap,
-		"SendBtn",
-		">",
-		UDim2.fromOffset(34, 26),
-		UDim2.new(1, -38, 0, 9),
-		ClassicTheme.Colors.GoldAccent
+	-- =========================================================================
+	-- RIGHT: EXACT 6 CLASSIC V7 ISOMETRIC TOOLBAR ICONS + DROP SHADOWS
+	-- Exact order & spacing from `room_bar.window`:
+	--   [Console 20x35] [Navigator 35x35] [Purse 27x31] [Catalogue 22x34] [Hand 42x23] [Help 20x30]
+	-- =========================================================================
+	local iconTray = Instance.new("Frame")
+	iconTray.Name = "ClassicIconTray"
+	iconTray.BackgroundTransparency = 1
+	iconTray.Size = UDim2.fromOffset(234, BAR_H)
+	iconTray.Position = UDim2.new(1, -236, 0, 0)
+	iconTray.ZIndex = 700002
+	iconTray.Parent = bar
+
+	local function createToolbarIcon(
+		name: string,
+		x: number,
+		y: number,
+		w: number,
+		h: number,
+		spriteKey: string,
+		shadowKey: string?,
+		tooltipFn: () -> string,
+		onClick: () -> ()
+	): (TextButton, ImageLabel)
+		local hit = Instance.new("TextButton")
+		hit.Name = name
+		hit.Text = ""
+		hit.BackgroundTransparency = 1
+		hit.BorderSizePixel = 0
+		hit.Size = UDim2.fromOffset(w + 6, BAR_H - 6)
+		hit.Position = UDim2.fromOffset(x - 3, 3)
+		hit.AutoButtonColor = false
+		hit.ZIndex = 700004
+		hit.Parent = iconTray
+
+		if shadowKey ~= nil then
+			local sd = Instance.new("ImageLabel")
+			sd.Name = "Shadow"
+			sd.Size = UDim2.fromOffset(w, h)
+			sd.Position = UDim2.fromOffset(3, y - 1)
+			sd.BackgroundTransparency = 1
+			sd.ImageTransparency = 0.25
+			sd.ZIndex = 700003
+			RealV7SpriteCache.applySprite(sd, "ui_chrome", shadowKey)
+			sd.Parent = hit
+		end
+
+		local img = Instance.new("ImageLabel")
+		img.Name = "Icon"
+		img.Size = UDim2.fromOffset(w, h)
+		img.Position = UDim2.fromOffset(3, y - 3)
+		img.BackgroundTransparency = 1
+		img.ZIndex = 700005
+		RealV7SpriteCache.applySprite(img, "ui_chrome", spriteKey)
+		img.Parent = hit
+
+		hit.MouseEnter:Connect(function()
+			img.Position = UDim2.fromOffset(3, y - 5)
+			tooltipLabel.Text = tooltipFn()
+		end)
+		hit.MouseLeave:Connect(function()
+			img.Position = UDim2.fromOffset(3, y - 3)
+		end)
+		hit.MouseButton1Click:Connect(onClick)
+		return hit, img
+	end
+
+	local selfCredits = 200
+	local selfUnread = 0
+
+	local consoleBtn, consoleIcon = createToolbarIcon(
+		"ConsoleBtn",
+		6,
+		11,
+		20,
+		35,
+		"icon_console_dark",
+		"icon_console_sd",
+		function()
+			return if selfUnread > 0
+				then string.format("Habbo Console (%d unread)", selfUnread)
+				else "Habbo Console (Friends & Messages)"
+		end,
+		function()
+			callbacks.onToggleConsole()
+		end
 	)
-	sendBtn.ZIndex = 700002
+	local consoleBadge = ClassicTheme.createLabel(
+		consoleBtn,
+		"UnreadPip",
+		"",
+		UDim2.fromOffset(18, 12),
+		UDim2.fromOffset(12, 2),
+		9,
+		true,
+		Color3.fromRGB(255, 255, 255),
+		Enum.TextXAlignment.Center
+	)
+	consoleBadge.BackgroundColor3 = Color3.fromRGB(204, 42, 36)
+	consoleBadge.BackgroundTransparency = 0
+	consoleBadge.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	consoleBadge.BorderSizePixel = 1
+	consoleBadge.Visible = false
+	consoleBadge.ZIndex = 700006
 
-	-- Right quick-actions
-	local waveBtn = ClassicTheme.createButton(bar, "QuickWave", "Wave", UDim2.fromOffset(46, 28), UDim2.new(1, -156, 0, 9))
-	waveBtn.ZIndex = 700002
-	local sitBtn = ClassicTheme.createButton(bar, "QuickSit", "Sit", UDim2.fromOffset(42, 28), UDim2.new(1, -106, 0, 9))
-	sitBtn.ZIndex = 700002
-	local danceBtn = ClassicTheme.createButton(bar, "QuickDance", "Dance", UDim2.fromOffset(52, 28), UDim2.new(1, -60, 0, 9))
-	danceBtn.ZIndex = 700002
+	createToolbarIcon(
+		"NavBtn",
+		37,
+		11,
+		35,
+		35,
+		"icon_hotel",
+		"icon_hotel_sd",
+		function()
+			return "Hotel Navigator (Rooms & Spaces)"
+		end,
+		function()
+			callbacks.onToggleNavigator()
+		end
+	)
 
-	-- Transient notice pill above toolbar
+	local purseBtn, _purseIcon = createToolbarIcon(
+		"PurseBtn",
+		80,
+		14,
+		27,
+		31,
+		"icon_purse",
+		"icon_purse_sd",
+		function()
+			return string.format("Habbo Purse (%d Habbo Credits)", selfCredits)
+		end,
+		function()
+			callbacks.onTogglePurse()
+		end
+	)
+	local purseBadge = ClassicTheme.createLabel(
+		purseBtn,
+		"CreditsPip",
+		"200",
+		UDim2.fromOffset(34, 11),
+		UDim2.fromOffset(0, 36),
+		9,
+		true,
+		Color3.fromRGB(255, 211, 101),
+		Enum.TextXAlignment.Center
+	)
+	purseBadge.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	purseBadge.TextStrokeTransparency = 0
+	purseBadge.ZIndex = 700006
+
+	createToolbarIcon(
+		"CatalogBtn",
+		118,
+		11,
+		22,
+		34,
+		"icon_catalog",
+		"icon_catalog_sd",
+		function()
+			return "Habbo Catalogue (Furniture & Spaces)"
+		end,
+		function()
+			callbacks.onToggleCatalog()
+		end
+	)
+
+	local handBtn, handIcon = createToolbarIcon(
+		"HandBtn",
+		148,
+		18,
+		42,
+		23,
+		"icon_hand",
+		"icon_hand_sd",
+		function()
+			return "My Hand (Furniture Inventory)"
+		end,
+		function()
+			callbacks.onToggleHand()
+		end
+	)
+
+	createToolbarIcon(
+		"HelpBtn",
+		200,
+		14,
+		20,
+		30,
+		"icon_help",
+		"icon_help_sd",
+		function()
+			return "Room Info & Hotel Help"
+		end,
+		function()
+			callbacks.onToggleRoomInfo()
+		end
+	)
+
+	-- Transient center notice above bottom bar
 	local noticeLabel = ClassicTheme.createLabel(
 		bar,
 		"Notice",
 		"",
-		UDim2.fromOffset(460, 18),
-		UDim2.new(0.5, -230, 0, -22),
+		UDim2.fromOffset(480, 18),
+		UDim2.new(0.5, -240, 0, -24),
 		11,
 		true,
 		ClassicTheme.Colors.GoldAccent,
 		Enum.TextXAlignment.Center
 	)
-	noticeLabel.TextStrokeColor3 = ClassicTheme.Colors.BorderDark
+	noticeLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 	noticeLabel.TextStrokeTransparency = 0
-	noticeLabel.ZIndex = 700003
+	noticeLabel.ZIndex = 700006
 
 	local self: ToolbarState = {
 		_callbacks = callbacks,
 		_bar = bar,
+		_roomOverlay = roomOverlay,
+		_roomNameLabel = roomNameLabel,
+		_roomOwnerLabel = roomOwnerLabel,
+		_tooltipLabel = tooltipLabel,
+		_noticeLabel = noticeLabel,
+		_chatWrap = chatWrap,
 		_chatMode = "CHAT",
 		_whisperUserId = nil,
 		_whisperName = nil,
 		_modeBtn = modeBtn,
+		_modeText = modeText,
 		_whisperChip = whisperChip,
+		_chatPill = chatPill,
 		_chatInput = chatInput,
 		_zoomBtn = zoomBtn,
 		_roomInfoBtn = roomInfoBtn,
 		_roomSettingsBtn = roomSettingsBtn,
 		_hotelViewBtn = hotelViewBtn,
-		_purseBtn = purseBtn,
-		_consoleBtn = consoleBtn,
-		_noticeLabel = noticeLabel,
+		_handBtn = handBtn,
+		_handIcon = handIcon,
+		_consoleIcon = consoleIcon,
+		_consoleBadge = consoleBadge,
+		_purseBadge = purseBadge,
+		_credits = 200,
+		_unread = 0,
 		_inRoom = false,
 		_danceCycle = 0,
 	}
 
 	hotelViewBtn.MouseButton1Click:Connect(function()
 		callbacks.onHotelView()
-	end)
-	navBtn.MouseButton1Click:Connect(function()
-		callbacks.onToggleNavigator()
-	end)
-	handBtn.MouseButton1Click:Connect(function()
-		callbacks.onToggleHand()
-	end)
-	catalogBtn.MouseButton1Click:Connect(function()
-		callbacks.onToggleCatalog()
-	end)
-	purseBtn.MouseButton1Click:Connect(function()
-		callbacks.onTogglePurse()
-	end)
-	consoleBtn.MouseButton1Click:Connect(function()
-		callbacks.onToggleConsole()
 	end)
 	lookBtn.MouseButton1Click:Connect(function()
 		callbacks.onToggleWardrobe()
@@ -303,7 +605,6 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		callbacks.onSendChat(text, mode, self._whisperUserId)
 	end
 
-	sendBtn.MouseButton1Click:Connect(dispatchChat)
 	chatInput.FocusLost:Connect(function(enterPressed: boolean)
 		if enterPressed then
 			dispatchChat()
@@ -321,19 +622,42 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		callbacks.onQuickAction("dance", self._danceCycle)
 	end)
 
+	-- Keep closure vars synced on updates
+	local inst: any = self
+	setmetatable(inst, Toolbar)
+	local origSetCredits = Toolbar.setCredits
+	local origSetUnread = Toolbar.setConsoleUnread
+	inst.setCredits = function(s: ToolbarState, credits: number)
+		selfCredits = credits
+		origSetCredits(s, credits)
+	end
+	inst.setConsoleUnread = function(s: ToolbarState, unreadCount: number)
+		selfUnread = unreadCount
+		origSetUnread(s, unreadCount)
+	end
+
 	refreshChatBarLayout(self)
-	setmetatable(self :: any, Toolbar)
-	return (self :: any) :: ToolbarInstance
+	return inst :: ToolbarInstance
 end
 
-function Toolbar.setInRoom(self: ToolbarState, inRoom: boolean, _roomName: string?)
+function Toolbar.setInRoom(self: ToolbarState, inRoom: boolean, roomName: string?, ownerName: string?)
 	self._inRoom = inRoom
 	self._roomInfoBtn.Visible = inRoom
 	self._roomSettingsBtn.Visible = inRoom
 	self._hotelViewBtn.Text = if inRoom then "Hotel" else "Lounge"
-	if not inRoom then
+	self._handIcon.ImageTransparency = if inRoom then 0 else 0.45
+	if inRoom then
+		self._roomNameLabel.Text = roomName or "Room"
+		self._roomOwnerLabel.Text = if ownerName ~= nil and ownerName ~= ""
+			then ("Owner: " .. ownerName)
+			else "Classic Habbo Room"
+		self._tooltipLabel.Text = ""
+	else
+		self._roomNameLabel.Text = ""
+		self._roomOwnerLabel.Text = ""
 		self._whisperUserId = nil
 		self._whisperName = nil
+		self._tooltipLabel.Text = "Welcome to Hablox Hotel! Click the Hotel icon to open Navigator."
 	end
 	refreshChatBarLayout(self)
 end
@@ -343,16 +667,19 @@ function Toolbar.setZoomLabel(self: ToolbarState, zoom: number)
 end
 
 function Toolbar.setCredits(self: ToolbarState, credits: number)
-	self._purseBtn.Text = string.format("%dc", credits)
+	self._credits = credits
+	self._purseBadge.Text = tostring(credits)
 end
 
 function Toolbar.setConsoleUnread(self: ToolbarState, unreadCount: number)
+	self._unread = unreadCount
 	if unreadCount > 0 then
-		self._consoleBtn.Text = string.format("Msg(%d)", unreadCount)
-		self._consoleBtn.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
+		RealV7SpriteCache.applySprite(self._consoleIcon, "ui_chrome", "icon_console")
+		self._consoleBadge.Text = tostring(math.min(99, unreadCount))
+		self._consoleBadge.Visible = true
 	else
-		self._consoleBtn.Text = "Console"
-		self._consoleBtn.BackgroundColor3 = Color3.fromRGB(206, 198, 230)
+		RealV7SpriteCache.applySprite(self._consoleIcon, "ui_chrome", "icon_console_dark")
+		self._consoleBadge.Visible = false
 	end
 end
 
@@ -367,6 +694,7 @@ end
 
 function Toolbar.showNotice(self: ToolbarState, msg: string)
 	self._noticeLabel.Text = msg
+	self._tooltipLabel.Text = msg
 	task.delay(3.5, function()
 		if self._noticeLabel.Text == msg then
 			self._noticeLabel.Text = ""
@@ -375,6 +703,7 @@ function Toolbar.showNotice(self: ToolbarState, msg: string)
 end
 
 function Toolbar.destroy(self: ToolbarState)
+	self._roomOverlay:Destroy()
 	self._bar:Destroy()
 end
 

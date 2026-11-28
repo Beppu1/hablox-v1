@@ -204,17 +204,14 @@ local function rebuildRoomList(self: NavigatorState)
 			)
 			occTxt:SetAttribute("ZOffset", 8)
 
-			local enterBtn = ClassicTheme.createButton(
+			local enterBtn = ClassicTheme.createRealButton(
 				row,
 				"Go",
 				if isCurrent then "Here" else "Go",
-				UDim2.fromOffset(48, 22),
+				48,
 				UDim2.new(1, -54, 0, math.floor((rowH - 22) * 0.5)),
-				if isCurrent then ClassicTheme.Colors.ButtonTabIdle else ClassicTheme.Colors.ButtonPrimary,
-				if isCurrent then ClassicTheme.Colors.TextDark else ClassicTheme.Colors.TextLight
+				7
 			)
-			enterBtn.TextSize = 10
-			enterBtn:SetAttribute("ZOffset", 7)
 			enterBtn.MouseButton1Click:Connect(function()
 				self._callbacks.onEnterRoom(room.roomId)
 			end)

@@ -42,6 +42,7 @@ local FurniStand = require(script.Parent.UI.FurniStand)
 local RoomInfoWindow = require(script.Parent.UI.RoomInfoWindow)
 local RoomTransition = require(script.Parent.UI.RoomTransition)
 local ChatBubbles = require(script.Parent.UI.ChatBubbles)
+local TopHeaderBar = require(script.Parent.UI.TopHeaderBar)
 local Toolbar = require(script.Parent.UI.Toolbar)
 local SoundController = require(script.Parent.Audio.SoundController)
 
@@ -112,6 +113,7 @@ local roomSettingsWindow: RoomSettingsWindow.RoomSettingsWindowInstance
 local infoStand: InfoStand.InfoStandInstance
 local furniStand: FurniStand.FurniStandInstance
 local roomInfo: RoomInfoWindow.RoomInfoInstance
+local topHeader: TopHeaderBar.TopHeaderBarInstance
 local toolbar: Toolbar.ToolbarInstance
 local inputController: RoomInputController.InputControllerInstance
 
@@ -158,6 +160,7 @@ local function updateHotelStatsFromRooms(rooms: { any })
 		total += (r.occupantCount or 0)
 	end
 	hotelView:setHotelStats(total, #rooms)
+	topHeader:setOnlineCount(total)
 end
 
 local function enterHotelView(rooms: { any }?)
@@ -172,6 +175,7 @@ local function enterHotelView(rooms: { any }?)
 	roomSettingsWindow:close()
 	chatBubbles:clear()
 	hotelView:setVisible(true)
+	topHeader:setInRoom(false)
 	toolbar:setInRoom(false, nil)
 	if rooms ~= nil then
 		cachedRooms = rooms
@@ -193,6 +197,28 @@ local function refreshCurrentRoomInfo()
 	)
 end
 
+topHeader = TopHeaderBar.new(viewport, {
+	onClickLogo = function()
+		if currentRoomId ~= nil then
+			net:sendLeaveRoom()
+		else
+			navigator:show()
+		end
+	end,
+	onClickHotelView = function()
+		if currentRoomId ~= nil then
+			net:sendLeaveRoom()
+		else
+			enterHotelView(cachedRooms)
+		end
+	end,
+	onToggleAudio = function(): boolean
+		local muted = sfx:toggleMute()
+		toolbar:showNotice(if muted then "Sound effects muted." else "Classic 2005 SFX enabled!")
+		return muted
+	end,
+})
+
 hotelView = HotelView.new(viewport, {
 	onEnterWelcomeLounge = function()
 		net:sendSwitchRoom("pub_welcome_lounge")
@@ -208,7 +234,25 @@ hotelView = HotelView.new(viewport, {
 			wardrobe:openWithLook("1004518001270642906121065", "M")
 		end
 	end,
+	onOpenCatalog = function()
+		catalogWindow:toggle()
+	end,
+	onOpenConsole = function()
+		consoleWindow:toggle()
+	end,
+	onOpenPurse = function()
+		purseWindow:toggle()
+	end,
+	onOpenBadges = function()
+		local me = getLocalAvatarData()
+		if me ~= nil then
+			badgeWindow:toggleWithBadges(me.ownedBadges, me.badgeCode, me.badgeVisible)
+		else
+			badgeWindow:toggleWithBadges({ "NEW", "HC1", "HC2", "GLD" }, "NEW", true)
+		end
+	end,
 })
+hotelView:setPlayerInfo(localPlayer.Name, "Classic 2005 Habbo!", 200, 0)
 -- Show the authentic 2005 Habbo Hotel View immediately on launch (zero black screen while connecting!)
 hotelView:setVisible(true)
 
@@ -568,6 +612,7 @@ net = ClientNet.new({
 		sfx:play("room_enter")
 
 		renderer:loadRoom(snapshot)
+		topHeader:setInRoom(true)
 		toolbar:setInRoom(true, snapshot.name, snapshot.ownerName)
 		refreshCurrentRoomInfo()
 		refreshRoomSettings()
@@ -662,6 +707,7 @@ net = ClientNet.new({
 			end
 			lastCreditsCount = credits
 			toolbar:setCredits(credits)
+			hotelView:setPlayerInfo(localPlayer.Name, nil, credits, consoleWindow:getUnreadCount())
 			catalogWindow:setCredits(credits)
 			purseWindow:updatePurse(packet)
 		end

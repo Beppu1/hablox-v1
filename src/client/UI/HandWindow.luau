@@ -320,34 +320,28 @@ function HandWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Hand
 	previewDesc.TextWrapped = true
 	previewDesc:SetAttribute("ZOffset", 6)
 
-	local placeBtn = ClassicTheme.createButton(
+	local placeBtn = ClassicTheme.createRealButton(
 		sideCard,
 		"PlaceBtn",
 		"Place in Room",
-		UDim2.new(1, -16, 0, 24),
+		176,
 		UDim2.fromOffset(8, 134),
-		ClassicTheme.Colors.ButtonPrimary,
-		ClassicTheme.Colors.TextLight
+		6
 	)
-	placeBtn:SetAttribute("ZOffset", 6)
 
-	local shopBtn = ClassicTheme.createButton(
+	local shopBtn = ClassicTheme.createRealButton(
 		sideCard,
 		"ShopBtn",
 		"Open Catalogue",
-		UDim2.new(1, -16, 0, 20),
-		UDim2.fromOffset(8, 161),
-		ClassicTheme.Colors.GoldAccent
+		176,
+		UDim2.fromOffset(8, 160),
+		6
 	)
-	shopBtn.TextSize = 10
-	shopBtn:SetAttribute("ZOffset", 6)
 
 	-- =========================================================================
-	-- EXACT `habbo_hand_buttons.window` BOTTOM CONTROLS ([Prev] [1/1] [Next] [Close])
+	-- EXACT `habbo_hand_buttons.window` BOTTOM CONTROLS (real 3-slice `button.a`!)
 	-- =========================================================================
-	local prevBtn = ClassicTheme.createButton(body, "PrevBtn", "< Prev", UDim2.fromOffset(56, 20), UDim2.fromOffset(186, 214))
-	prevBtn.TextSize = 10
-	prevBtn:SetAttribute("ZOffset", 7)
+	local prevBtn = ClassicTheme.createRealButton(body, "PrevBtn", "< Prev", 56, UDim2.fromOffset(186, 214), 7)
 
 	local pageLabel = ClassicTheme.createLabel(
 		body,
@@ -364,13 +358,9 @@ function HandWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Hand
 	pageLabel.TextStrokeTransparency = 0
 	pageLabel:SetAttribute("ZOffset", 7)
 
-	local nextBtn = ClassicTheme.createButton(body, "NextBtn", "Next >", UDim2.fromOffset(56, 20), UDim2.fromOffset(294, 214))
-	nextBtn.TextSize = 10
-	nextBtn:SetAttribute("ZOffset", 7)
+	local nextBtn = ClassicTheme.createRealButton(body, "NextBtn", "Next >", 56, UDim2.fromOffset(294, 214), 7)
 
-	local closeBtn = ClassicTheme.createButton(body, "CloseBtn", "Close", UDim2.fromOffset(78, 20), UDim2.fromOffset(368, 214))
-	closeBtn.TextSize = 10
-	closeBtn:SetAttribute("ZOffset", 7)
+	local closeBtn = ClassicTheme.createRealButton(body, "CloseBtn", "Close", 78, UDim2.fromOffset(368, 214), 7)
 
 	local self: HandState = {
 		window = win,

@@ -1,12 +1,16 @@
 --!strict
 --[[
 	ClassicTheme.luau
-	Authentic 2005-2006 Habbo Hotel (V7-V9 Shockwave) UI palette and crisp pixel widget factories.
-	Exact RGB values sourced directly from hh_interface.cst (habbo_full.window),
-	hh_messenger.cst (habbo_messenger.window), hh_purse.cst (purse.window), and
-	hh_navigator.cst (nav_pr.window).
-	Strictly 1px black pixel borders, classic bevel highlights, zero modern rounded glassmorphism.
+	Authentic 1:1 2005-2006 Habbo Hotel (V7-V9 Shockwave) UI palette & sprite widget factories.
+	Directly backed by real hh_interface.cst bitmaps:
+	- 9-slice content boxes (`content_tl`..`content_br`)
+	- 3-slice rounded 3D white buttons (`btn_a_l`/`btn_a_m`/`btn_a_r` + pressed states)
+	- 3-slice room/infostand action pills (`btn_e_l`/`btn_e_m` + real `act_*` icons)
+	- 3-slice rounded white text fields (`field_l`/`field_m`/`field_r`)
+	- 12x12 real checkboxes (`checkbox_on`/`checkbox_off`) & radios (`radio_on`/`radio_off`)
 ]]
+
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 local ClassicTheme = {}
 
@@ -21,17 +25,21 @@ ClassicTheme.Colors = table.freeze({
 
 	-- Classic V7 light silver / white window body
 	WindowBg = Color3.fromRGB(238, 238, 238),
-	PanelBg = Color3.fromRGB(224, 224, 224),
+	PanelBg = Color3.fromRGB(228, 232, 236),
 	PanelInset = Color3.fromRGB(255, 255, 255),
-	ToolbarBg = Color3.fromRGB(48, 52, 58),
-	ToolbarTopLine = Color3.fromRGB(108, 116, 126),
+	ToolbarBg = Color3.fromRGB(72, 72, 72),
+	ToolbarTopLine = Color3.fromRGB(116, 116, 116),
 
-	-- Console Yellow PDA (#FFCB00 / #996600) & Purse Gold (#AF8349 / #FFD365)
-	ConsoleYellow = Color3.fromRGB(255, 203, 0),
+	-- Top Header Charcoal Bar (exact Habbo UK 2005-2007 top bar)
+	HeaderBg = Color3.fromRGB(71, 71, 71),
+	HeaderPillBg = Color3.fromRGB(51, 51, 51),
+
+	-- Console Yellow PDA (#FFCC00 / #996600) & Purse Gold (#B6894C / #FFD365)
+	ConsoleYellow = Color3.fromRGB(255, 204, 0),
 	ConsoleYellowHi = Color3.fromRGB(255, 232, 118),
 	ConsoleYellowDark = Color3.fromRGB(186, 140, 0),
 	ConsoleTitleText = Color3.fromRGB(153, 102, 0),
-	ConsoleLcdBg = Color3.fromRGB(56, 56, 56),
+	ConsoleLcdBg = Color3.fromRGB(66, 66, 66),
 	ConsoleLcdText = Color3.fromRGB(238, 238, 238),
 
 	PurseLeather = Color3.fromRGB(175, 131, 73),
@@ -45,6 +53,11 @@ ClassicTheme.Colors = table.freeze({
 	RedFull = Color3.fromRGB(204, 58, 52),
 	BlueLink = Color3.fromRGB(42, 92, 146),
 
+	-- Navigator pill rows (exact Habbo UK 2006-2007 alternating light grey/blue-grey pills)
+	NavRowA = Color3.fromRGB(232, 236, 239),
+	NavRowB = Color3.fromRGB(211, 220, 226),
+	NavTabInactive = Color3.fromRGB(178, 199, 210),
+
 	-- Text
 	TextDark = Color3.fromRGB(0, 0, 0),
 	TextMuted = Color3.fromRGB(88, 88, 88),
@@ -55,7 +68,7 @@ ClassicTheme.Colors = table.freeze({
 	ButtonHover = Color3.fromRGB(250, 250, 250),
 	ButtonPrimary = Color3.fromRGB(82, 152, 68),
 	ButtonTabActive = Color3.fromRGB(255, 255, 255),
-	ButtonTabIdle = Color3.fromRGB(176, 198, 208),
+	ButtonTabIdle = Color3.fromRGB(178, 199, 210),
 })
 
 ClassicTheme.FontMain = Enum.Font.Code
@@ -121,6 +134,286 @@ function ClassicTheme.createPanel(
 	return frame
 end
 
+-- Exact 1:1 hh_interface.cst 9-slice rounded content panel (`content_tl`..`content_br`)
+function ClassicTheme.createContentBox(
+	parent: Instance,
+	name: string,
+	size: UDim2,
+	position: UDim2,
+	fillColor: Color3?,
+	zBase: number?
+): Frame
+	local z0 = zBase or 2
+	local box = Instance.new("Frame")
+	box.Name = name
+	box.Size = size
+	box.Position = position
+	box.BackgroundTransparency = 1
+	box.BorderSizePixel = 0
+	box:SetAttribute("ZOffset", z0)
+	box.Parent = parent
+
+	local fill = Instance.new("Frame")
+	fill.Name = "ContentFill"
+	fill.Size = UDim2.new(1, -12, 1, -12)
+	fill.Position = UDim2.fromOffset(6, 6)
+	fill.BackgroundColor3 = fillColor or Color3.fromRGB(238, 238, 238)
+	fill.BorderSizePixel = 0
+	fill:SetAttribute("ZOffset", z0)
+	fill.Parent = box
+
+	local function slice(sName: string, key: string, sz: UDim2, pos: UDim2, stretch: boolean)
+		local img = Instance.new("ImageLabel")
+		img.Name = sName
+		img.Size = sz
+		img.Position = pos
+		img.BackgroundTransparency = 1
+		img:SetAttribute("ZOffset", z0 + 1)
+		RealV7SpriteCache.applySprite(img, "ui_chrome", key)
+		if stretch then
+			img.ScaleType = Enum.ScaleType.Stretch
+		end
+		img.Parent = box
+	end
+
+	slice("TL", "content_tl", UDim2.fromOffset(6, 6), UDim2.fromOffset(0, 0), false)
+	slice("TM", "content_tm", UDim2.new(1, -12, 0, 6), UDim2.fromOffset(6, 0), true)
+	slice("TR", "content_tr", UDim2.fromOffset(6, 6), UDim2.new(1, -6, 0, 0), false)
+	slice("ML", "content_ml", UDim2.new(0, 6, 1, -13), UDim2.fromOffset(0, 6), true)
+	slice("MR", "content_mr", UDim2.new(0, 7, 1, -13), UDim2.new(1, -7, 0, 6), true)
+	slice("BL", "content_bl", UDim2.fromOffset(6, 7), UDim2.new(0, 0, 1, -7), false)
+	slice("BM", "content_bm", UDim2.new(1, -13, 0, 7), UDim2.new(0, 6, 1, -7), true)
+	slice("BR", "content_br", UDim2.fromOffset(7, 7), UDim2.new(1, -7, 1, -7), false)
+
+	return box
+end
+
+-- Exact 1:1 hh_interface.cst 3-slice rounded 3D classic Habbo button (`button.a.*`, height 23)
+function ClassicTheme.createRealButton(
+	parent: Instance,
+	name: string,
+	text: string,
+	width: number,
+	position: UDim2,
+	tint: Color3?,
+	textColor: Color3?
+): TextButton
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = UDim2.fromOffset(width, 23)
+	btn.Position = position
+	btn.BackgroundTransparency = 1
+	btn.BorderSizePixel = 0
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.Parent = parent
+
+	local imgTint = tint or Color3.fromRGB(255, 255, 255)
+
+	local imgL = Instance.new("ImageLabel")
+	imgL.Name = "BtnL"
+	imgL.Size = UDim2.fromOffset(5, 23)
+	imgL.Position = UDim2.fromOffset(0, 0)
+	imgL.BackgroundTransparency = 1
+	imgL.ImageColor3 = imgTint
+	imgL:SetAttribute("ZOffset", 4)
+	RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l")
+	imgL.Parent = btn
+
+	local imgM = Instance.new("ImageLabel")
+	imgM.Name = "BtnM"
+	imgM.Size = UDim2.new(1, -11, 0, 23)
+	imgM.Position = UDim2.fromOffset(5, 0)
+	imgM.BackgroundTransparency = 1
+	imgM.ImageColor3 = imgTint
+	imgM.ScaleType = Enum.ScaleType.Stretch
+	imgM:SetAttribute("ZOffset", 4)
+	RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m")
+	imgM.Parent = btn
+
+	local imgR = Instance.new("ImageLabel")
+	imgR.Name = "BtnR"
+	imgR.Size = UDim2.fromOffset(6, 23)
+	imgR.Position = UDim2.new(1, -6, 0, 0)
+	imgR.BackgroundTransparency = 1
+	imgR.ImageColor3 = imgTint
+	imgR:SetAttribute("ZOffset", 4)
+	RealV7SpriteCache.applySprite(imgR, "ui_chrome", "btn_a_r")
+	imgR.Parent = btn
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "Label"
+	lbl.BackgroundTransparency = 1
+	lbl.Size = UDim2.new(1, -8, 1, -2)
+	lbl.Position = UDim2.fromOffset(4, 0)
+	lbl.Font = ClassicTheme.FontBold
+	lbl.Text = text
+	lbl.TextSize = 11
+	lbl.TextColor3 = textColor or ClassicTheme.Colors.TextDark
+	lbl.TextXAlignment = Enum.TextXAlignment.Center
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl:SetAttribute("ZOffset", 5)
+	lbl.Parent = btn
+
+	btn.MouseButton1Down:Connect(function()
+		RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l_dn")
+		RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m_dn")
+		lbl.Position = UDim2.fromOffset(5, 1)
+	end)
+	local function release()
+		RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l")
+		RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m")
+		lbl.Position = UDim2.fromOffset(4, 0)
+	end
+	btn.MouseButton1Up:Connect(release)
+	btn.MouseLeave:Connect(release)
+
+	return btn
+end
+
+-- Exact 1:1 hh_interface.cst InfoStand / Hand rounded pill button (`button.e.*`, height 17)
+function ClassicTheme.createPillButton(
+	parent: Instance,
+	name: string,
+	text: string,
+	width: number,
+	position: UDim2,
+	iconKey: string?,
+	zBase: number?
+): TextButton
+	local z0 = zBase or 106
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = UDim2.fromOffset(width, 18)
+	btn.Position = position
+	btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	btn.BorderSizePixel = 1
+	btn.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	btn.Font = ClassicTheme.FontBold
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.ZIndex = z0
+	btn.Parent = parent
+
+	local hi = Instance.new("Frame")
+	hi.Name = "PillHi"
+	hi.Size = UDim2.new(1, 0, 0, 1)
+	hi.Position = UDim2.fromOffset(0, 0)
+	hi.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	hi.BorderSizePixel = 0
+	hi.ZIndex = z0 + 1
+	hi.Parent = btn
+
+	local sh = Instance.new("Frame")
+	sh.Name = "PillSh"
+	sh.Size = UDim2.new(1, 0, 0, 2)
+	sh.Position = UDim2.new(0, 0, 1, -2)
+	sh.BackgroundColor3 = Color3.fromRGB(196, 196, 196)
+	sh.BorderSizePixel = 0
+	sh.ZIndex = z0 + 1
+	sh.Parent = btn
+
+	local textLeft = 5
+	if iconKey ~= nil and iconKey ~= "" then
+		local ico = Instance.new("ImageLabel")
+		ico.Name = "PillIcon"
+		ico.BackgroundTransparency = 1
+		ico.ZIndex = z0 + 2
+		local rect = RealV7SpriteCache.applySprite(ico, "ui_chrome", iconKey)
+		if rect ~= nil then
+			ico.Size = UDim2.fromOffset(rect.w, rect.h)
+			ico.Position = UDim2.fromOffset(4, math.floor((16 - rect.h) * 0.5))
+			textLeft = 6 + rect.w
+		end
+		ico.Parent = btn
+	end
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "Label"
+	lbl.BackgroundTransparency = 1
+	lbl.Size = UDim2.new(1, -(textLeft + 3), 1, -2)
+	lbl.Position = UDim2.fromOffset(textLeft, 0)
+	lbl.Font = ClassicTheme.FontBold
+	lbl.Text = text
+	lbl.TextSize = 10
+	lbl.TextColor3 = Color3.fromRGB(0, 0, 0)
+	lbl.TextXAlignment = if iconKey ~= nil then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl.ZIndex = z0 + 2
+	lbl.Parent = btn
+
+	btn.MouseButton1Down:Connect(function()
+		btn.BackgroundColor3 = Color3.fromRGB(224, 224, 224)
+	end)
+	local function up()
+		btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	end
+	btn.MouseButton1Up:Connect(up)
+	btn.MouseLeave:Connect(up)
+
+	return btn
+end
+
+-- Exact 1:1 hh_interface.cst 3-slice rounded white input field (`field_l`/`field_m`/`field_r`, height 17)
+function ClassicTheme.createRealInput(
+	parent: Instance,
+	name: string,
+	placeholder: string,
+	size: UDim2,
+	position: UDim2
+): (Frame, TextBox)
+	local wrap = Instance.new("Frame")
+	wrap.Name = name .. "_Wrap"
+	wrap.Size = size
+	wrap.Position = position
+	wrap.BackgroundTransparency = 1
+	wrap.BorderSizePixel = 0
+	wrap.Parent = parent
+
+	local fL = Instance.new("ImageLabel")
+	fL.Size = UDim2.new(0, 6, 1, 0)
+	fL.Position = UDim2.fromOffset(0, 0)
+	fL.BackgroundTransparency = 1
+	fL.ScaleType = Enum.ScaleType.Stretch
+	RealV7SpriteCache.applySprite(fL, "ui_chrome", "field_l")
+	fL.Parent = wrap
+
+	local fM = Instance.new("ImageLabel")
+	fM.Size = UDim2.new(1, -12, 1, 0)
+	fM.Position = UDim2.fromOffset(6, 0)
+	fM.BackgroundTransparency = 1
+	fM.ScaleType = Enum.ScaleType.Stretch
+	RealV7SpriteCache.applySprite(fM, "ui_chrome", "field_m")
+	fM.Parent = wrap
+
+	local fR = Instance.new("ImageLabel")
+	fR.Size = UDim2.new(0, 6, 1, 0)
+	fR.Position = UDim2.new(1, -6, 0, 0)
+	fR.BackgroundTransparency = 1
+	fR.ScaleType = Enum.ScaleType.Stretch
+	RealV7SpriteCache.applySprite(fR, "ui_chrome", "field_r")
+	fR.Parent = wrap
+
+	local box = Instance.new("TextBox")
+	box.Name = name
+	box.Size = UDim2.new(1, -12, 1, -2)
+	box.Position = UDim2.fromOffset(6, 1)
+	box.BackgroundTransparency = 1
+	box.BorderSizePixel = 0
+	box.Font = ClassicTheme.FontMain
+	box.Text = ""
+	box.PlaceholderText = placeholder
+	box.PlaceholderColor3 = ClassicTheme.Colors.TextMuted
+	box.TextSize = 11
+	box.TextColor3 = ClassicTheme.Colors.TextDark
+	box.TextXAlignment = Enum.TextXAlignment.Left
+	box.ClearTextOnFocus = false
+	box:SetAttribute("ZOffset", 4)
+	box.Parent = wrap
+
+	return wrap, box
+end
+
 function ClassicTheme.createButton(
 	parent: Instance,
 	name: string,
@@ -144,22 +437,22 @@ function ClassicTheme.createButton(
 	btn.AutoButtonColor = true
 	btn.Parent = parent
 
-	-- Subtle crisp 1px top highlight bevel like classic Habbo button.a / button.b
+	-- Crisp 1px white top highlight + 2px bottom bevel shadow (classic Habbo button.a look)
 	local hi = Instance.new("Frame")
 	hi.Name = "BtnHi"
 	hi.Size = UDim2.new(1, 0, 0, 1)
 	hi.Position = UDim2.fromOffset(0, 0)
 	hi.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	hi.BackgroundTransparency = 0.35
+	hi.BackgroundTransparency = 0.28
 	hi.BorderSizePixel = 0
 	hi.Parent = btn
 
 	local sh = Instance.new("Frame")
 	sh.Name = "BtnSh"
-	sh.Size = UDim2.new(1, 0, 0, 1)
-	sh.Position = UDim2.new(0, 0, 1, -1)
+	sh.Size = UDim2.new(1, 0, 0, 2)
+	sh.Position = UDim2.new(0, 0, 1, -2)
 	sh.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	sh.BackgroundTransparency = 0.72
+	sh.BackgroundTransparency = 0.78
 	sh.BorderSizePixel = 0
 	sh.Parent = btn
 

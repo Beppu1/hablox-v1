@@ -680,6 +680,19 @@ for _ = 1, 6 do
 end
 assert(#bubbles:GetChildren() >= 2, "M5 Frank NPC bot did not reply with a chat balloon!")
 print("OK: Milestone 5 live checks (Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, Frank NPC bot reply) verified!")
+
+-- 1:1 Habborator Classic UI Overhaul live checks!
+assert(vp:FindFirstChild("HabboTopHeader") ~= nil, "1:1 HabboTopHeader (#474747 Habbo UK header) missing!")
+assert(hv:FindFirstChild("HotelBlackBar") ~= nil, "1:1 HotelView 56px black dock missing!")
+assert(catWin:FindFirstChild("FrontpageArea", true) ~= nil and catWin:FindFirstChild("FunkyStarburst", true) ~= nil,
+	"1:1 Catalogue Frontpage + FunkyStarburst missing!")
+local conWin = vp:FindFirstChild("Win_console", true)
+assert(conWin ~= nil and conWin:FindFirstChild("ConTL", true) ~= nil, "1:1 Console 9-slice rounded PDA frame missing!")
+local badgeWin = vp:FindFirstChild("Win_badges", true)
+assert(badgeWin ~= nil and badgeWin:FindFirstChild("EmblemViewer", true) ~= nil, "1:1 Badge char_part_viewer missing!")
+local wardWin = vp:FindFirstChild("Win_wardrobe", true)
+assert(wardWin ~= nil and wardWin:FindFirstChild("InfoPlate", true) ~= nil, "1:1 Wardrobe real V7 avatar + info_plate missing!")
+print("OK: 1:1 Classic Habbo UI Overhaul live checks (TopHeaderBar, HotelBlackBar, Catalogue Frontpage/Teasers, 9-slice Console PDA, Badges Viewer, Real Avatar Wardrobe) verified!")
 print("OK: Chat balloon (with rounded left+right caps), floating InfoStand wave/sit/dance, zoom, Giant Hand, Spiral Catalogue, Wardrobe, Badges, Navigator & Hotel View all verified!")
 print("\n============================================================")
 print("ROBLOX STUDIO END-TO-END RUNTIME SMOKE TEST: 100% PASSED!")

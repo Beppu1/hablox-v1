@@ -97,38 +97,62 @@ class ShelfAtlas {
     this.height = height;
     this.pad = pad;
     this.rgba = new Uint8ClampedArray(width * height * 4);
-    this.curX = pad;
-    this.curY = pad;
-    this.rowH = 0;
     this.rects = {};
+    this.freeRects = [{ x: pad, y: pad, w: width - pad * 2, h: height - pad * 2 }];
+    this.maxY = pad;
   }
 
   add(key, w, h, srcRgba, meta = {}) {
     if (w <= 0 || h <= 0) return null;
-    if (this.curX + w + this.pad > this.width) {
-      this.curX = this.pad;
-      this.curY += this.rowH + this.pad;
-      this.rowH = 0;
+    const pw = w + this.pad;
+    const ph = h + this.pad;
+    let bestIdx = -1;
+    let bestShort = Infinity;
+    let bestY = Infinity;
+    for (let i = 0; i < this.freeRects.length; i++) {
+      const r = this.freeRects[i];
+      if (pw <= r.w && ph <= r.h) {
+        const shortSide = Math.min(r.w - pw, r.h - ph);
+        if (r.y < bestY - 40 || (Math.abs(r.y - bestY) <= 40 && shortSide < bestShort)) {
+          bestShort = shortSide;
+          bestY = r.y;
+          bestIdx = i;
+        }
+      }
     }
-    if (this.curY + h + this.pad > this.height) {
-      throw new Error(`Atlas overflow (${this.width}x${this.height}) while adding ${key} (${w}x${h}) at y=${this.curY}`);
+    if (bestIdx === -1) {
+      throw new Error(`Atlas overflow (${this.width}x${this.height}) while adding ${key} (${w}x${h})`);
     }
-    const ox = this.curX;
-    const oy = this.curY;
+    const chosen = this.freeRects[bestIdx];
+    const ox = chosen.x;
+    const oy = chosen.y;
     for (let y = 0; y < h; y++) {
       const dstOff = ((oy + y) * this.width + ox) * 4;
       const srcOff = y * w * 4;
       this.rgba.set(srcRgba.subarray(srcOff, srcOff + w * 4), dstOff);
     }
-    this.curX += w + this.pad;
-    if (h > this.rowH) this.rowH = h;
+    const nextFree = [];
+    for (const fr of this.freeRects) {
+      if (ox >= fr.x + fr.w || ox + pw <= fr.x || oy >= fr.y + fr.h || oy + ph <= fr.y) {
+        nextFree.push(fr);
+        continue;
+      }
+      if (ox > fr.x) nextFree.push({ x: fr.x, y: fr.y, w: ox - fr.x, h: fr.h });
+      if (ox + pw < fr.x + fr.w) nextFree.push({ x: ox + pw, y: fr.y, w: fr.x + fr.w - (ox + pw), h: fr.h });
+      if (oy > fr.y) nextFree.push({ x: fr.x, y: fr.y, w: fr.w, h: oy - fr.y });
+      if (oy + ph < fr.y + fr.h) nextFree.push({ x: fr.x, y: oy + ph, w: fr.w, h: fr.y + fr.h - (oy + ph) });
+    }
+    this.freeRects = nextFree.filter((a, i) => !nextFree.some((b, j) =>
+      i !== j && a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h
+    ));
+    if (oy + h + this.pad > this.maxY) this.maxY = oy + h + this.pad;
     const rec = { x: ox, y: oy, w, h, ...meta };
     this.rects[key] = rec;
     return rec;
   }
 
   trimHeight() {
-    const usedH = Math.min(this.height, this.curY + this.rowH + this.pad);
+    const usedH = Math.min(this.height, Math.max(this.pad * 2, this.maxY));
     const trimmed = new Uint8ClampedArray(this.width * usedH * 4);
     trimmed.set(this.rgba.subarray(0, this.width * usedH * 4));
     this.height = usedH;
@@ -596,6 +620,31 @@ console.log('Building Atlas 3: ui_chrome (exact 1:1 palettes across all 8 UI cas
     [castIface, 'radio_off', 'button.radio.off', 'flood', palIface],
     [castIface, 'checkbox_on', 'button.checkbox.on', 'flood', palIface],
     [castIface, 'checkbox_off', 'button.checkbox.off', 'flood', palIface],
+    // Real 9-slice inner content panel + 3-slice classic Habbo buttons + scrollbar + character part viewer
+    [castIface, 'content_tl', 'content.top.left', 'flood', palIface],
+    [castIface, 'content_tm', 'content.top.middle', 'none', palIface],
+    [castIface, 'content_tr', 'content.top.right', 'flood', palIface],
+    [castIface, 'content_ml', 'content.middle.left', 'none', palIface],
+    [castIface, 'content_mr', 'content.middle.right', 'none', palIface],
+    [castIface, 'content_bl', 'content.bottom.left', 'flood', palIface],
+    [castIface, 'content_bm', 'content.bottom.middle', 'none', palIface],
+    [castIface, 'content_br', 'content.bottom.right', 'flood', palIface],
+    [castIface, 'btn_a_l', 'button.a.left.active', 'flood', palIface],
+    [castIface, 'btn_a_m', 'button.a.middle.active', 'none', palIface],
+    [castIface, 'btn_a_r', 'button.a.right.active', 'flood', palIface],
+    [castIface, 'btn_a_l_dn', 'button.a.left.pressed', 'flood', palIface],
+    [castIface, 'btn_a_m_dn', 'button.a.middle.pressed', 'none', palIface],
+    [castIface, 'btn_e_l', 'button.e.left.active', 'flood', palIface],
+    [castIface, 'btn_e_m', 'button.e.middle.active', 'none', palIface],
+    [castIface, 'scroll_up', 'button.scroll.up.active', 'none', palIface],
+    [castIface, 'scroll_down', 'button.scroll.down.active', 'none', palIface],
+    [castIface, 'scroll_lift', 'button.scroll.lift.active', 'none', palIface],
+    [castIface, 'char_part_viewer', 'char.part.viewer', 'flood', palIface],
+    [castIface, 'char_btn_left', 'char.button.left.active', 'flood', palMac],
+    [castIface, 'char_btn_right', 'char.button.right.active', 'flood', palMac],
+    [castIface, 'shadow_tr', 'shadow.top.right', 'flood', palIface],
+    [castIface, 'shadow_bl', 'shadow.bottom.left', 'flood', palIface],
+    [castIface, 'shadow_br', 'shadow.bottom.right', 'flood', palIface],
 
     // Exact 54px Habbo V7 Bottom Bar + All 6 Iconic Isometric Icons + Drop Shadows (room_bar.window)
     [castIface, 'toolbar_bg', 'alapalkki_bg', 'none', palIface],
@@ -658,6 +707,15 @@ console.log('Building Atlas 3: ui_chrome (exact 1:1 palettes across all 8 UI cas
     [castIface, 'con_grid_tm', 'grid.top.middle', 'none', palMessenger],
     [castIface, 'con_grid_tr', 'grid.top.right', 'flood', palMessenger],
     [castIface, 'con_close_up', 'button.close.up', 'none', palMessenger],
+    [castIface, 'con_win_tl', 'window.top.left', 'flood', palMessenger],
+    [castIface, 'con_win_tm', 'window.top.middle', 'none', palMessenger],
+    [castIface, 'con_win_tr', 'window.top.right', 'flood', palMessenger],
+    [castIface, 'con_win_ml', 'window.middle.left', 'none', palMessenger],
+    [castIface, 'con_win_mr', 'window.middle.right', 'none', palMessenger],
+    [castIface, 'con_win_bl', 'window.bottom.left', 'flood', palMessenger],
+    [castIface, 'con_win_bm', 'window.bottom.middle', 'none', palMessenger],
+    [castIface, 'con_win_br', 'window.bottom.right', 'flood', palMessenger],
+    [castMessenger, 'con_dotted_line', 'meswhitedottedline', 'flood', palMessenger],
     [castPatchUk, 'mes_1_up', 'mes_1_up', 'none', palMesButtons],
     [castPatchUk, 'mes_1_down', 'mes_1_down', 'none', palMesButtons],
     [castPatchUk, 'mes_2_up', 'mes_2_up', 'none', palMesButtons],
@@ -699,8 +757,21 @@ console.log('Building Atlas 3: ui_chrome (exact 1:1 palettes across all 8 UI cas
 
     // Real V7 Spiral-Bound Catalogue (hh_cat_gfx_all.cst + hh_patch_uk.cst!)
     [castCatGfx, 'cat_beam', 'catalog_bg_beam', 'flood', undefined],
+    [castCatGfx, 'cat_beam_sd', 'catalog_bg_beam_sd', 'flood', undefined],
     [castCatGfx, 'cat_slot', 'catalog_bg_icon_slot', 'flood', undefined],
+    [castCatGfx, 'cat_slot_sel', 'catalog_bg_icon_slot2', 'flood', undefined],
     [castCatGfx, 'cat_price_box', ' ctlg_price_box', 'flood', undefined],
+    [castPatchUk, 'cat_hdr_frontpage', 'catal_fp_header', 'none', undefined],
+    [castCatGfx, 'cat_fp_pic1', 'catal_fp_pic1', 'flood', undefined],
+    [castCatGfx, 'cat_fp_pic3', 'catal_fp_pic3', 'flood', undefined],
+    [castCatGfx, 'cat_fp_pic4', 'catal_fp_pic4', 'flood', undefined],
+    [castCatGfx, 'cat_starburst', 'catalog_special_txtbg1', 'flood', undefined],
+    [castCatGfx, 'cat_teaser_lodge', 'catalog_lodge_teaser1', 'flood', undefined],
+    [castCatGfx, 'cat_teaser_mode', 'catalog_mode_teaser1', 'flood', undefined],
+    [castCatGfx, 'cat_teaser_area', 'catalog_area_teaser1', 'flood', undefined],
+    [castCatGfx, 'cat_teaser_iced', 'catalog_iced_teaser1', 'flood', undefined],
+    [castCatGfx, 'cat_teaser_candy', 'catalog_candy_teaser1', 'flood', undefined],
+    [castCatGfx, 'cat_teaser_extra', 'catalog_extra_teaser1', 'flood', undefined],
     [castPatchUk, 'cat_hdr_plasto', 'catalog_plasto_headline1', 'flood', palCatHdr],
     [castPatchUk, 'cat_hdr_mode', 'catalog_mode_headline1', 'flood', palCatHdr],
     [castPatchUk, 'cat_hdr_area', 'catalog_area_headline1', 'flood', palCatHdr],

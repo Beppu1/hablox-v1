@@ -86,6 +86,15 @@ local function rgbColor(t: { number }): Color3
 	return Color3.fromRGB(t[1], t[2], t[3])
 end
 
+local function setPillText(btn: TextButton, txt: string)
+	local lbl = btn:FindFirstChild("Label")
+	if lbl ~= nil and lbl:IsA("TextLabel") then
+		lbl.Text = txt
+	else
+		btn.Text = txt
+	end
+end
+
 local function makeDetachedActionBtn(
 	parent: Instance,
 	name: string,
@@ -93,30 +102,18 @@ local function makeDetachedActionBtn(
 	size: UDim2,
 	pos: UDim2,
 	iconKey: string?,
-	bgColor: Color3?
+	_bgColor: Color3?
 ): TextButton
-	local btn = ClassicTheme.createButton(
+	local btn = ClassicTheme.createPillButton(
 		parent,
 		name,
-		if iconKey ~= nil then ("   " .. labelText) else labelText,
-		size,
+		labelText,
+		size.X.Offset,
 		pos,
-		bgColor or Color3.fromRGB(232, 232, 232),
-		Color3.fromRGB(0, 0, 0)
+		iconKey,
+		108
 	)
-	btn.TextSize = 10
-	btn.ZIndex = 108
-
-	if iconKey ~= nil then
-		local ico = Instance.new("ImageLabel")
-		ico.Name = "ActIcon"
-		ico.Size = UDim2.fromOffset(12, 12)
-		ico.Position = UDim2.fromOffset(4, 3)
-		ico.BackgroundTransparency = 1
-		ico.ZIndex = 109
-		RealV7SpriteCache.applySprite(ico, "ui_chrome", iconKey)
-		ico.Parent = btn
-	end
+	btn.Size = size
 	return btn
 end
 
@@ -425,7 +422,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	ignoreBtn.MouseButton1Click:Connect(function()
 		if self._selectedUserId ~= nil then
 			local nowIgnored = callbacks.onToggleIgnore(self._selectedUserId, self._selectedName)
-			ignoreBtn.Text = if nowIgnored then "Unignore" else "Ignore"
+			setPillText(ignoreBtn, if nowIgnored then "Unignore" else "Ignore")
 		end
 	end)
 
@@ -513,11 +510,11 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 	self._selfRow.Visible = isSelf
 	self._otherRow.Visible = not isSelf
 	if isSelf then
-		self._sitBtn.Text = if self._isSitting then "Stand" else "Sit"
-		self._danceBtn.Text = if self._danceIndex > 0 then string.format("   Dance %d", self._danceIndex) else "   Dance"
+		setPillText(self._sitBtn, if self._isSitting then "Stand" else "Sit")
+		setPillText(self._danceBtn, if self._danceIndex > 0 then string.format("Dance %d", self._danceIndex) else "Dance")
 	else
 		local ignored = self._callbacks.isIgnored(data.userId)
-		self._ignoreBtn.Text = if ignored then "Unignore" else "Ignore"
+		setPillText(self._ignoreBtn, if ignored then "Unignore" else "Ignore")
 	end
 end
 

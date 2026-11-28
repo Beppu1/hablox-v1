@@ -21,6 +21,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ChatLogic = require(Shared.Social.ChatLogic)
 
 local CameraController = require(script.Parent.Render.CameraController)
+local RealV7SpriteCache = require(script.Parent.Render.RealV7SpriteCache)
 local RoomRenderer = require(script.Parent.Render.RoomRenderer)
 local RoomInputController = require(script.Parent.Input.RoomInputController)
 local ClientNet = require(script.Parent.Net.ClientNet)
@@ -73,6 +74,9 @@ local currentRoomId: string? = nil
 local currentRoomMeta: any = nil
 local cachedRooms: { any } = {}
 local ignoreList = ChatLogic.newIgnoreList()
+
+-- Pre-hydrate all 5 1:1 authentic 2005-2006 Habbo Shockwave atlases (hotel_view, room_arch, ui_chrome, furni, avatars)
+RealV7SpriteCache.preloadAll()
 
 local camera = CameraController.new()
 local renderer = RoomRenderer.new(viewport, camera)

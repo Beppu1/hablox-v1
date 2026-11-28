@@ -944,6 +944,68 @@ t:suite("Server Room Building & Persistence (M3)", function()
 	end)
 end)
 
+-- =============================================================================
+-- SUITE 16: Real 1:1 Habbo Shockwave Asset Packs & SpriteCodec Verification
+-- =============================================================================
+local SpriteCodec = require("../src/shared/Assets/SpriteCodec")
+local RealV7AtlasMeta = require("../src/shared/Assets/RealV7AtlasMeta")
+local PackHotelView = require("../src/shared/Assets/RealV7Pack_HotelView")
+local PackRoomArch = require("../src/shared/Assets/RealV7Pack_RoomArch")
+local PackUIChrome = require("../src/shared/Assets/RealV7Pack_UIChrome")
+local PackFurni = require("../src/shared/Assets/RealV7Pack_Furni")
+local PackAvatars = require("../src/shared/Assets/RealV7Pack_Avatars")
+
+t:suite("16. Real 1:1 Habbo Shockwave Asset Packs & SpriteCodec", function()
+	t:test("All 5 embedded 1:1 Shockwave atlases decode cleanly via SpriteCodec", function()
+		local packs = { PackHotelView, PackRoomArch, PackUIChrome, PackFurni, PackAvatars }
+		for _, pack in packs do
+			local dec = SpriteCodec.decodeAtlas(pack.dataB64)
+			t:assertEqual(dec.width, pack.width, pack.name .. " width matches")
+			t:assertEqual(dec.height, pack.height, pack.name .. " height matches")
+			t:assertEqual(buffer.len(dec.pixels), dec.width * dec.height * 4, pack.name .. " RGBA buffer byte length exact")
+			t:assertTrue(dec.paletteCount >= 10, pack.name .. " has rich Shockwave palette")
+			-- Verify atlas contains non-transparent pixel data
+			local opaqueCount = 0
+			local totalPx = dec.width * dec.height
+			local stride = math.max(1, math.floor(totalPx / 2000))
+			for px = 0, totalPx - 1, stride do
+				if buffer.readu8(dec.pixels, px * 4 + 3) > 0 then
+					opaqueCount += 1
+				end
+			end
+			t:assertTrue(opaqueCount > 20, pack.name .. " contains real opaque pixel art")
+		end
+	end)
+
+	t:test("RealV7AtlasMeta covers Hotel View, Room Arch, UI Chrome, all 20 Furni & Avatars", function()
+		t:assertTrue(RealV7AtlasMeta.getRect("hotel_view", "backdrop") ~= nil, "hotel_view backdrop present")
+		for _, k in { "floor_tile", "wall_left_solid", "wall_right_solid", "wall_end_left", "wall_end_right", "door_left_open", "blockhilite" } do
+			t:assertTrue(RealV7AtlasMeta.getRect("room_arch", k) ~= nil, "room_arch has " .. k)
+		end
+		for _, k in { "toolbar_bg", "icon_hotel", "icon_nav", "icon_hand", "icon_catalog", "balloon_left", "balloon_middle", "btn_close_up", "badge_ADM", "badge_HBA" } do
+			t:assertTrue(RealV7AtlasMeta.getRect("ui_chrome", k) ~= nil, "ui_chrome has " .. k)
+		end
+		-- All 20 catalogue furniture items have real Shockwave sprites
+		local furniCount = 0
+		for defId in FurniCatalog.Definitions do
+			furniCount += 1
+			local hasSprite = (RealV7AtlasMeta.getRect("furni", defId .. "_2_0") ~= nil)
+				or (RealV7AtlasMeta.getRect("furni", defId .. "_0_0") ~= nil)
+			t:assertTrue(hasSprite, "furni atlas has real 1:1 sprite for " .. defId)
+		end
+		t:assertEqual(furniCount, 20, "verified all 20 furniture definitions")
+		-- Stateful interactive frames
+		t:assertTrue(RealV7AtlasMeta.getRect("furni", "classic_lamp_0_1") ~= nil, "lamp ON state present")
+		t:assertTrue(RealV7AtlasMeta.getRect("furni", "red_tv_2_1") ~= nil, "red_tv ON state present")
+		t:assertTrue(RealV7AtlasMeta.getRect("furni", "holodice_0_6") ~= nil, "holodice pip 6 present")
+		t:assertTrue(RealV7AtlasMeta.getRect("furni", "mode_hatch_0_1") ~= nil, "mode_hatch OPEN state present")
+		-- Core avatar layers across directions & actions
+		for _, k in { "std_sd_001_0_0", "std_bd_001_2_0", "std_hd_001_2_0", "std_hr_001_2_0", "std_hr_501_2_0", "wlk_bd_001_2_3", "sit_bd_001_2_0", "lay_bd_001_2_0", "wav_lh_001_2_1", "spk_fc_001_2_1" } do
+			t:assertTrue(RealV7AtlasMeta.getRect("avatars", k) ~= nil, "avatars atlas has " .. k)
+		end
+	end)
+end)
+
 local _, failed = t:summary()
 if failed > 0 then
 	error("Automated test suite failed!")

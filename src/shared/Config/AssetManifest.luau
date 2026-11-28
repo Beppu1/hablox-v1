@@ -1,82 +1,53 @@
 --!strict
 --[[
 	AssetManifest.luau
-	Manifest-driven sprite atlas registry enforcing:
-	- Maximum texture size <= 1024x1024 (avoids Roblox Studio downscaling)
-	- 2px transparent gutter around atlas cells
-	- ResampleMode.Pixelated on every sprite
-	- Zero-code drop-in upgrade from built-in pixel-exact procedural rendering
-	  to uploaded cleared/original sprite sheets (rbxassetid://...).
+	Central asset ID manifest for Hablox v1.
+	All 5 1:1 authentic 2005-2006 Habbo Shockwave atlases (hotel_view, room_arch, ui_chrome,
+	furni, avatars) are embedded as lossless palette-indexed RLE packs in ReplicatedStorage.Shared.Assets
+	and hydrated automatically at runtime via AssetService:CreateEditableImage (ResampleMode.Pixelated).
+	If you ever upload workspace_processed/v7_atlases/*.png to Roblox Creator Hub, paste their
+	rbxassetid:// URLs below to switch straight to CDN image delivery without changing any rendering code.
 ]]
-
-export type SpriteRect = {
-	atlasId: string,
-	x: number,
-	y: number,
-	w: number,
-	h: number,
-	regX: number, -- Registration point X relative to sprite top-left
-	regY: number, -- Registration point Y relative to sprite top-left
-}
-
-export type AtlasEntry = {
-	id: string,
-	assetId: string, -- Empty string "" indicates procedural pixel-exact fallback
-	width: number,
-	height: number,
-	usageStatus: "PROCEDURAL_FALLBACK" | "CLEARED_FOR_UPLOAD" | "ORIGINAL_RECREATION",
-}
 
 local AssetManifest = {}
 
 AssetManifest.Atlases = table.freeze({
-	room_tiles = table.freeze({
-		id = "room_tiles",
-		assetId = "",
-		width = 512,
-		height = 512,
-		usageStatus = "PROCEDURAL_FALLBACK",
-	}),
-	avatar_parts = table.freeze({
-		id = "avatar_parts",
-		assetId = "",
-		width = 1024,
-		height = 1024,
-		usageStatus = "PROCEDURAL_FALLBACK",
-	}),
-	furniture_core = table.freeze({
-		id = "furniture_core",
-		assetId = "",
-		width = 1024,
-		height = 1024,
-		usageStatus = "PROCEDURAL_FALLBACK",
-	}),
-	ui_chrome = table.freeze({
-		id = "ui_chrome",
-		assetId = "",
-		width = 512,
-		height = 512,
-		usageStatus = "PROCEDURAL_FALLBACK",
-	}),
-}) :: { [string]: AtlasEntry }
+	hotel_view = "", -- workspace_processed/v7_atlases/atlas_hotel_view.png (720x434)
+	room_arch = "",  -- workspace_processed/v7_atlases/atlas_room_arch.png  (512x137)
+	ui_chrome = "",  -- workspace_processed/v7_atlases/atlas_ui_chrome.png  (512x136)
+	furni = "",      -- workspace_processed/v7_atlases/atlas_furni.png      (1024x577)
+	avatars = "",    -- workspace_processed/v7_atlases/atlas_avatars.png    (1024x620)
+}) :: { [string]: string }
 
-AssetManifest.Sprites = table.freeze({}) :: { [string]: SpriteRect }
+-- Legacy single-sprite hooks preserved for compatibility
+AssetManifest.Room = table.freeze({
+	FloorTile64 = "",
+	FloorTile32 = "",
+	WallLeft64 = "",
+	WallRight64 = "",
+	DoorLeft64 = "",
+	BlockHilite64 = "",
+})
 
-function AssetManifest.hasUploadedAtlas(atlasId: string): boolean
-	local entry = AssetManifest.Atlases[atlasId]
-	return entry ~= nil and entry.assetId ~= ""
-end
+AssetManifest.UI = table.freeze({
+	HotelViewBackdrop = "",
+	WindowTopLeft = "",
+	WindowTopMiddle = "",
+	WindowTopRight = "",
+	BalloonLeft = "",
+	BalloonMiddle = "",
+	BalloonRight = "",
+})
 
-function AssetManifest.getSprite(spriteKey: string): (SpriteRect?, AtlasEntry?)
-	local rect = AssetManifest.Sprites[spriteKey]
-	if rect == nil then
-		return nil, nil
-	end
-	local atlas = AssetManifest.Atlases[rect.atlasId]
-	if atlas == nil or atlas.assetId == "" then
-		return nil, nil
-	end
-	return rect, atlas
+AssetManifest.Sound = table.freeze({
+	ChatTick = "",
+	ConsoleBeep = "",
+	DoorBell = "",
+	Click = "",
+})
+
+function AssetManifest.hasAsset(id: string?): boolean
+	return type(id) == "string" and #id > 0 and string.sub(id, 1, 13) == "rbxassetid://"
 end
 
 return table.freeze(AssetManifest)

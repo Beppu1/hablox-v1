@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FurniCatalog = require(Shared.Furniture.FurniCatalog)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local WindowManager = require(script.Parent.WindowManager)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type HandCallbacks = {
 	onStartPlace: (itemId: string, defId: string) -> (),
@@ -63,6 +64,24 @@ local function rgb(t: { number }): Color3
 	return Color3.fromRGB(t[1], t[2], t[3])
 end
 
+local function applyFurniPreview(img: ImageLabel, defId: string, maxW: number, maxH: number)
+	local key = defId .. "_2_0"
+	if RealV7SpriteCache.getRect("furni", key) == nil then
+		key = defId .. "_0_0"
+	end
+	local rect = RealV7SpriteCache.applySprite(img, "furni", key)
+	if rect ~= nil then
+		local scale = math.min(maxW / math.max(1, rect.w), maxH / math.max(1, rect.h), 1)
+		local sw = math.max(14, math.round(rect.w * scale))
+		local sh = math.max(14, math.round(rect.h * scale))
+		img.Size = UDim2.fromOffset(sw, sh)
+		img.Position = UDim2.fromOffset(math.floor((maxW - sw) * 0.5), math.floor((maxH - sh) * 0.5))
+		img.Visible = true
+	else
+		img.Visible = false
+	end
+end
+
 local function refreshPreview(self: HandState)
 	local selItem: any = nil
 	for _, item in self._items do
@@ -103,9 +122,18 @@ local function refreshPreview(self: HandState)
 	end
 	self._previewMeta.Text = table.concat(tags, " · ")
 	self._previewDesc.Text = def.description
-	self._previewSwatch.BackgroundColor3 = rgb(def.primaryRGB)
-	self._previewAccent.BackgroundColor3 = rgb(def.accentRGB)
-	self._previewAccent.Visible = true
+	self._previewSwatch.BackgroundColor3 = Color3.fromRGB(234, 232, 224)
+	self._previewAccent.Visible = false
+	local prevImg = self._previewSwatch:FindFirstChild("FurniSprite")
+	if prevImg == nil then
+		local img = Instance.new("ImageLabel")
+		img.Name = "FurniSprite"
+		img.Parent = self._previewSwatch
+		prevImg = img
+	end
+	if prevImg ~= nil and prevImg:IsA("ImageLabel") then
+		applyFurniPreview(prevImg, def.defId, 60, 44)
+	end
 	self._placeBtn.Visible = true
 end
 
@@ -139,10 +167,20 @@ local function renderPage(self: HandState)
 			w.btn.BackgroundColor3 = if isSel then Color3.fromRGB(255, 240, 176) else ClassicTheme.Colors.PanelInset
 			w.btn.BorderColor3 = if isSel then ClassicTheme.Colors.GoldAccent else ClassicTheme.Colors.BorderDark
 			w.swatch.Visible = true
-			w.accent.Visible = true
+			w.accent.Visible = false
 			if def ~= nil then
-				w.swatch.BackgroundColor3 = rgb(def.primaryRGB)
-				w.accent.BackgroundColor3 = rgb(def.secondaryRGB)
+				w.swatch.BackgroundColor3 = Color3.fromRGB(234, 232, 224)
+				w.swatch.BorderSizePixel = 0
+				local sImg = w.swatch:FindFirstChild("FurniSprite")
+				if sImg == nil then
+					local img = Instance.new("ImageLabel")
+					img.Name = "FurniSprite"
+					img.Parent = w.swatch
+					sImg = img
+				end
+				if sImg ~= nil and sImg:IsA("ImageLabel") then
+					applyFurniPreview(sImg, def.defId, 34, 26)
+				end
 				w.nameLabel.Text = def.name
 			else
 				w.nameLabel.Text = item.defId

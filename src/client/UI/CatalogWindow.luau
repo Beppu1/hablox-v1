@@ -13,6 +13,7 @@ local FurniCatalog = require(Shared.Furniture.FurniCatalog)
 local RoomStyles = require(Shared.Config.RoomStyles)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local WindowManager = require(script.Parent.WindowManager)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type CatalogCallbacks = {
 	onAcquireFurni: (defId: string) -> (),
@@ -209,19 +210,28 @@ local function renderTab(self: CatalogState)
 		row.Parent = self._scroll
 
 		local sw = Instance.new("Frame")
-		sw.Size = UDim2.fromOffset(38, 34)
-		sw.Position = UDim2.fromOffset(7, 9)
-		sw.BackgroundColor3 = rgb(def.primaryRGB)
+		sw.Size = UDim2.fromOffset(42, 42)
+		sw.Position = UDim2.fromOffset(6, 5)
+		sw.BackgroundColor3 = Color3.fromRGB(224, 222, 212)
 		sw.BorderColor3 = ClassicTheme.Colors.BorderDark
 		sw.BorderSizePixel = 1
 		sw.Parent = row
 
-		local acc = Instance.new("Frame")
-		acc.Size = UDim2.fromOffset(38, 8)
-		acc.Position = UDim2.fromOffset(0, 26)
-		acc.BackgroundColor3 = rgb(def.secondaryRGB)
-		acc.BorderSizePixel = 0
-		acc.Parent = sw
+		local spriteImg = Instance.new("ImageLabel")
+		spriteImg.Name = "FurniSprite"
+		local previewKey = def.defId .. "_2_0"
+		if RealV7SpriteCache.getRect("furni", previewKey) == nil then
+			previewKey = def.defId .. "_0_0"
+		end
+		local rect = RealV7SpriteCache.applySprite(spriteImg, "furni", previewKey)
+		if rect ~= nil then
+			local scale = math.min(38 / math.max(1, rect.w), 38 / math.max(1, rect.h), 1)
+			local iw = math.max(14, math.round(rect.w * scale))
+			local ih = math.max(14, math.round(rect.h * scale))
+			spriteImg.Size = UDim2.fromOffset(iw, ih)
+			spriteImg.Position = UDim2.fromOffset(math.floor((42 - iw) * 0.5), math.floor((42 - ih) * 0.5))
+		end
+		spriteImg.Parent = sw
 
 		ClassicTheme.createLabel(
 			row,

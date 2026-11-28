@@ -15,6 +15,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared.Config.Constants)
 local ChatLogic = require(Shared.Social.ChatLogic)
 local ClassicTheme = require(script.Parent.ClassicTheme)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type BubbleEntry = {
 	frame: Frame,
@@ -120,19 +121,46 @@ function ChatBubbles.pushMessage(
 
 	local frame = Instance.new("Frame")
 	frame.Name = "Balloon"
-	frame.Size = UDim2.fromOffset(estWidth, 20)
+	frame.Size = UDim2.fromOffset(estWidth, 19)
 	frame.Position = UDim2.fromOffset(clampedX, BASE_Y)
-	frame.BackgroundColor3 = Color3.fromRGB(bgRgb[1], bgRgb[2], bgRgb[3])
-	frame.BorderSizePixel = 1
-	frame.BorderColor3 = if isWhisper then Color3.fromRGB(118, 118, 132) else ClassicTheme.Colors.BorderDark
+	frame.BackgroundTransparency = 1
+	frame.BorderSizePixel = 0
 	frame.ZIndex = 500005
 	frame.Parent = self._container
 
-	-- Classic left speaker accent pip (V7 face/shirt pill bar)
+	local balloonTint = Color3.fromRGB(bgRgb[1], bgRgb[2], bgRgb[3])
+
+	-- Real hh_room.cst balloon.left (6x19) + balloon.middle (1x19 stretched) tinted with V7 shirt RGB!
+	local leftCap = Instance.new("ImageLabel")
+	leftCap.Name = "BalloonLeft"
+	leftCap.Position = UDim2.fromOffset(0, 0)
+	leftCap.Size = UDim2.fromOffset(6, 19)
+	leftCap.ZIndex = 500005
+	RealV7SpriteCache.applySprite(leftCap, "ui_chrome", "balloon_left", balloonTint)
+	leftCap.Parent = frame
+
+	local midBody = Instance.new("ImageLabel")
+	midBody.Name = "BalloonMid"
+	midBody.Position = UDim2.fromOffset(6, 0)
+	midBody.Size = UDim2.fromOffset(estWidth - 8, 19)
+	midBody.ZIndex = 500005
+	RealV7SpriteCache.applySprite(midBody, "ui_chrome", "balloon_middle", balloonTint)
+	midBody.Parent = frame
+
+	local rightEdge = Instance.new("Frame")
+	rightEdge.Name = "BalloonRightBorder"
+	rightEdge.Position = UDim2.fromOffset(estWidth - 2, 1)
+	rightEdge.Size = UDim2.fromOffset(2, 17)
+	rightEdge.BackgroundColor3 = if isWhisper then Color3.fromRGB(118, 118, 132) else ClassicTheme.Colors.BorderDark
+	rightEdge.BorderSizePixel = 0
+	rightEdge.ZIndex = 500006
+	rightEdge.Parent = frame
+
+	-- Classic left speaker shirt-color indicator bar
 	local accentPip = Instance.new("Frame")
 	accentPip.Name = "ShirtPip"
-	accentPip.Size = UDim2.fromOffset(6, 18)
-	accentPip.Position = UDim2.fromOffset(0, 0)
+	accentPip.Size = UDim2.fromOffset(4, 15)
+	accentPip.Position = UDim2.fromOffset(2, 2)
 	accentPip.BackgroundColor3 = Color3.fromRGB(shirtRgb[1], shirtRgb[2], shirtRgb[3])
 	accentPip.BorderSizePixel = 0
 	accentPip.ZIndex = 500006

@@ -8,6 +8,7 @@
 ]]
 
 local ClassicTheme = require(script.Parent.ClassicTheme)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type ToolbarCallbacks = {
 	onHotelView: () -> (),
@@ -82,6 +83,15 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	bar.ZIndex = 700000
 	bar.Parent = parent
 
+	-- Real hh_interface.cst alapalkki_bg classic Habbo toolbar texture strip
+	local bgStrip = Instance.new("ImageLabel")
+	bgStrip.Name = "RealToolbarBg"
+	bgStrip.Size = UDim2.fromScale(1, 1)
+	bgStrip.Position = UDim2.fromOffset(0, 0)
+	bgStrip.ZIndex = 700000
+	RealV7SpriteCache.applySprite(bgStrip, "ui_chrome", "toolbar_bg")
+	bgStrip.Parent = bar
+
 	local topLine = Instance.new("Frame")
 	topLine.Name = "TopBorder"
 	topLine.Size = UDim2.new(1, 0, 0, 2)
@@ -90,29 +100,45 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	topLine.ZIndex = 700001
 	topLine.Parent = bar
 
-	local function leftBtn(name: string, label: string, x: number, w: number, bg: Color3?): TextButton
+	local function leftBtn(name: string, label: string, x: number, w: number, bg: Color3?, iconKey: string?): TextButton
 		local b = ClassicTheme.createButton(
 			bar,
 			name,
 			label,
-			UDim2.fromOffset(w, 28),
-			UDim2.fromOffset(x, 9),
+			UDim2.fromOffset(w, 32),
+			UDim2.fromOffset(x, 7),
 			bg or ClassicTheme.Colors.ButtonBg
 		)
-		b.TextSize = 10
+		b.TextSize = 9
 		b.ZIndex = 700002
+		if iconKey ~= nil then
+			local ic = Instance.new("ImageLabel")
+			ic.Name = "Icon"
+			ic.ZIndex = 700003
+			local rect = RealV7SpriteCache.applySprite(ic, "ui_chrome", iconKey)
+			if rect ~= nil then
+				local scale = math.min(20 / math.max(1, rect.w), 20 / math.max(1, rect.h), 1)
+				local iw = math.max(12, math.round(rect.w * scale))
+				local ih = math.max(12, math.round(rect.h * scale))
+				ic.Size = UDim2.fromOffset(iw, ih)
+				ic.Position = UDim2.fromOffset(math.floor((w - iw) * 0.5), 1)
+				ic.Parent = b
+				b.TextYAlignment = Enum.TextYAlignment.Bottom
+			end
+		end
 		return b
 	end
 
-	local hotelViewBtn = leftBtn("HotelBtn", "Hotel", 6, 44, ClassicTheme.Colors.GoldAccent)
-	local navBtn = leftBtn("NavBtn", "Navigator", 54, 66, ClassicTheme.Colors.ButtonPrimary)
+	local hotelViewBtn = leftBtn("HotelBtn", "Hotel", 6, 44, ClassicTheme.Colors.GoldAccent, "icon_hotel")
+	local navBtn = leftBtn("NavBtn", "Nav", 54, 46, ClassicTheme.Colors.ButtonPrimary, "icon_nav")
 	navBtn.TextColor3 = ClassicTheme.Colors.TextLight
-	local handBtn = leftBtn("HandBtn", "Hand", 124, 44, Color3.fromRGB(238, 224, 174))
-	local catalogBtn = leftBtn("CatalogBtn", "Catalog", 172, 54, Color3.fromRGB(246, 206, 114))
-	local lookBtn = leftBtn("LookBtn", "Look", 230, 42, ClassicTheme.Colors.ButtonBg)
-	local badgeBtn = leftBtn("BadgeBtn", "Badges", 276, 50, ClassicTheme.Colors.ButtonBg)
-	local roomInfoBtn = leftBtn("InfoBtn", "Room", 330, 42, ClassicTheme.Colors.ButtonBg)
-	local zoomBtn = leftBtn("ZoomBtn", "1x", 376, 30, ClassicTheme.Colors.ButtonBg)
+	local handBtn = leftBtn("HandBtn", "Hand", 104, 48, Color3.fromRGB(238, 224, 174), "icon_hand")
+	local catalogBtn = leftBtn("CatalogBtn", "Shop", 156, 48, Color3.fromRGB(246, 206, 114), "icon_catalog")
+	local lookBtn = leftBtn("LookBtn", "Look", 208, 46, ClassicTheme.Colors.ButtonBg, "icon_people")
+	local badgeBtn = leftBtn("BadgeBtn", "Badges", 258, 50, ClassicTheme.Colors.ButtonBg, "icon_hc")
+	local roomInfoBtn = leftBtn("InfoBtn", "Room", 312, 46, ClassicTheme.Colors.ButtonBg, "icon_help")
+	local zoomBtn = leftBtn("ZoomBtn", "1x", 362, 34, ClassicTheme.Colors.ButtonBg, nil)
+	zoomBtn.TextSize = 11
 
 	-- Center chat container
 	local chatWrap = Instance.new("Frame")

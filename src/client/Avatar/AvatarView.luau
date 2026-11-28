@@ -1,11 +1,11 @@
 --!strict
 --[[
 	AvatarView.luau
-	Client-side 2D Habbo V7 layered pixel-art avatar renderer (Milestones 1 & 2).
-	Renders inside the room Stage frame in stage coordinates scaled by integer zoom (1x / 2x).
-	Integrates AvatarAnimator (12 FPS posture, walk, sit, 4 dances, wave, speaking mouth,
-	facial expressions, blink, idle Zzz, independent headDir, exact V7 layer ordering).
-	Supports avatar click hit-testing, selection indicator arrow, badge pip, and shirt RGB export.
+	Authentic 1:1 Habbo Shockwave layered avatar renderer (hh_people_1.cst + hh_people_2.cst).
+	Renders all 13 classic Human Class EX layers (sd, lh, ls, bd, sh, lg, ch, hd, fc, ey, hr, rh, rs)
+	via RealV7SpriteCache with hardware GPU Shockwave Ink-41 tinting (ImageColor3 + V7 #EEEEEE clamp),
+	full 8-direction facing, 4-frame walk cycle, sit, lay, wave, speaking mouth, blink/expressions,
+	4-style dance offsets, independent head direction, and real Habbo badge icons.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,6 +16,7 @@ local FigureCodec = require(Shared.Avatar.FigureCodec)
 local AvatarAnimator = require(Shared.Avatar.AvatarAnimator)
 local BadgeCatalog = require(Shared.Avatar.BadgeCatalog)
 local IsoCoord = require(Shared.Isometric.IsoCoord)
+local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type AvatarStateData = {
 	userId: number,
@@ -47,6 +48,15 @@ type StepAnim = {
 	durationSec: number,
 }
 
+type AvatarModels = {
+	hd: string,
+	ey: string,
+	hr: string,
+	ch: string,
+	lg: string,
+	sh: string,
+}
+
 type AvatarViewState = {
 	userId: number,
 	name: string,
@@ -71,17 +81,15 @@ type AvatarViewState = {
 	_animTick: number,
 	_step: StepAnim?,
 	_root: Frame,
-	_shadow: Frame,
-	_parts: { [string]: Frame },
-	_mouth: Frame,
-	_leftEye: Frame,
-	_rightEye: Frame,
+	_layers: { [string]: ImageLabel },
 	_zzzLabel: TextLabel,
 	_selectArrow: Frame,
 	_namePlate: Frame,
 	_nameLabel: TextLabel,
+	_badgeIcon: ImageLabel,
 	_badgePip: Frame,
 	_badgeText: TextLabel,
+	_models: AvatarModels,
 	_palette: {
 		hair: Color3,
 		skin: Color3,
@@ -148,25 +156,41 @@ export type AvatarViewInstance = {
 local AvatarView = {}
 AvatarView.__index = AvatarView
 
+local PART_KEYS = { "sd", "lh", "ls", "bd", "sh", "lg", "ch", "hd", "fc", "ey", "hr", "rh", "rs" }
+local HAIR_M = { "001", "002", "003", "004" }
+local HAIR_F = { "501", "502", "503", "504" }
+local SHIRT_M = { "001", "002", "003" }
+local SHIRT_F = { "200", "201", "202" }
+local LEG_M = { "001", "002" }
+local LEG_F = { "200", "201" }
+local SHOE_ALL = { "001", "002" }
+
+local REAL_BADGE_SPRITES: { [string]: string } = {
+	ADM = "badge_ADM",
+	HBA = "badge_HBA",
+	NWB = "badge_NWB",
+	HC1 = "logo_hc",
+	HC2 = "logo_hc",
+}
+
 local function colorFromRgb(rgb: { number }): Color3
 	return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
 end
 
-local function makePartFrame(parent: Instance, name: string, color: Color3, stroke: boolean): Frame
-	local f = Instance.new("Frame")
-	f.Name = name
-	f.BackgroundColor3 = color
-	f.BorderSizePixel = if stroke then 1 else 0
-	f.BorderColor3 = Color3.fromRGB(24, 24, 24)
-	f.Parent = parent
-	return f
+local function pickModel(list: { string }, setId: number): string
+	local idx = (math.abs(setId) % #list) + 1
+	return list[idx]
 end
 
-local function decodePalette(figure: string)
-	local parsed = FigureCodec.decode(figure) or FigureCodec.decode(FigureCodec.DEFAULT_FIGURE_M)
+local function decodeAppearance(figure: string, gender: "M" | "F")
+	local parsed = FigureCodec.decode(figure) or FigureCodec.decode(
+		if gender == "F" then FigureCodec.DEFAULT_FIGURE_F else FigureCodec.DEFAULT_FIGURE_M
+	)
 	assert(parsed ~= nil, "default figure valid")
+
+	local isFem = (gender == "F") or (parsed.hr.setId >= 500)
 	local shirtRgb = FigureCodec.resolvePartRGB("ch", parsed.ch.colorId)
-	return {
+	local palette = {
 		hair = colorFromRgb(FigureCodec.resolvePartRGB("hr", parsed.hr.colorId)),
 		skin = colorFromRgb(FigureCodec.resolvePartRGB("hd", parsed.hd.colorId)),
 		shirt = colorFromRgb(shirtRgb),
@@ -174,156 +198,160 @@ local function decodePalette(figure: string)
 		shoes = colorFromRgb(FigureCodec.resolvePartRGB("sh", parsed.sh.colorId)),
 		shirtRgb = shirtRgb,
 	}
+	local models: AvatarModels = {
+		hd = if isFem then "002" else "001",
+		ey = if isFem then "002" else "001",
+		hr = pickModel(if isFem then HAIR_F else HAIR_M, math.floor(parsed.hr.setId / 5)),
+		ch = pickModel(if isFem then SHIRT_F else SHIRT_M, math.floor(parsed.ch.setId / 5)),
+		lg = pickModel(if isFem then LEG_F else LEG_M, math.floor(parsed.lg.setId / 5)),
+		sh = pickModel(SHOE_ALL, math.floor(parsed.sh.setId / 5)),
+	}
+	return palette, models
 end
 
-local function applyPaletteToParts(self: AvatarViewState)
-	self._parts.sh_l.BackgroundColor3 = self._palette.shoes
-	self._parts.sh_r.BackgroundColor3 = self._palette.shoes
-	self._parts.lg_l.BackgroundColor3 = self._palette.pants
-	self._parts.lg_r.BackgroundColor3 = self._palette.pants
-	self._parts.bd.BackgroundColor3 = self._palette.shirt
-	self._parts.lh.BackgroundColor3 = self._palette.shirt
-	self._parts.rh.BackgroundColor3 = self._palette.shirt
-	self._parts.hd.BackgroundColor3 = self._palette.skin
-	self._parts.hr.BackgroundColor3 = self._palette.hair
-end
-
-local function refreshBadgePip(self: AvatarViewState)
+local function refreshBadgeDisplay(self: AvatarViewState)
 	local show = self.badgeVisible and self.badgeCode ~= ""
-	self._badgePip.Visible = show
-	if show then
-		local def = BadgeCatalog.get(self.badgeCode)
-		if def ~= nil then
-			self._badgePip.BackgroundColor3 = colorFromRgb(def.bgRGB)
-			self._badgePip.BorderColor3 = colorFromRgb(def.borderRGB)
-			self._badgeText.Text = def.glyph
-			self._badgeText.TextColor3 = colorFromRgb(def.fgRGB)
-		else
-			self._badgePip.BackgroundColor3 = Color3.fromRGB(218, 172, 44)
-			self._badgeText.Text = string.sub(self.badgeCode, 1, 2)
-			self._badgeText.TextColor3 = Color3.fromRGB(30, 20, 0)
+	if not show then
+		self._badgeIcon.Visible = false
+		self._badgePip.Visible = false
+		return
+	end
+
+	local realSpriteKey = REAL_BADGE_SPRITES[self.badgeCode]
+	if realSpriteKey ~= nil then
+		local rect = RealV7SpriteCache.applySprite(self._badgeIcon, "ui_chrome", realSpriteKey)
+		if rect ~= nil then
+			local scale = if rect.h > 22 then 22 / rect.h else 1
+			self._badgeIcon.Size = UDim2.fromOffset(math.round(rect.w * scale), math.round(rect.h * scale))
+			self._badgeIcon.Visible = true
+			self._badgePip.Visible = false
+			return
 		end
+	end
+
+	self._badgeIcon.Visible = false
+	self._badgePip.Visible = true
+	local def = BadgeCatalog.get(self.badgeCode)
+	if def ~= nil then
+		self._badgePip.BackgroundColor3 = colorFromRgb(def.bgRGB)
+		self._badgePip.BorderColor3 = colorFromRgb(def.borderRGB)
+		self._badgeText.Text = def.glyph
+	else
+		self._badgePip.BackgroundColor3 = Color3.fromRGB(240, 190, 48)
+		self._badgePip.BorderColor3 = Color3.fromRGB(92, 62, 12)
+		self._badgeText.Text = string.sub(self.badgeCode, 1, 2)
 	end
 end
 
-function AvatarView.new(parent: Instance, data: AvatarStateData): AvatarViewInstance
-	local palette = decodePalette(data.figure)
-
+function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 	local root = Instance.new("Frame")
 	root.Name = "Avatar_" .. tostring(data.userId)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
-	root.Size = UDim2.fromOffset(Constants.AVATAR_STD_WIDTH, Constants.AVATAR_STD_HEIGHT)
-	root.Parent = parent
+	root.Size = UDim2.fromOffset(0, 0)
+	root.Parent = stage
 
-	-- V7 Ground shadow (Human Class EX.ls: blend 16 -> ~84% transparent)
-	local shadow = Instance.new("Frame")
-	shadow.Name = "sd"
-	shadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	shadow.BackgroundTransparency = Constants.AVATAR_SHADOW_TRANSPARENCY
-	shadow.BorderSizePixel = 0
-	shadow.Parent = root
-	local shadowCorner = Instance.new("UICorner")
-	shadowCorner.CornerRadius = UDim.new(1, 0)
-	shadowCorner.Parent = shadow
+	local layers: { [string]: ImageLabel } = {}
+	for _, key in PART_KEYS do
+		local img = Instance.new("ImageLabel")
+		img.Name = "Layer_" .. key
+		img.BackgroundTransparency = 1
+		img.BorderSizePixel = 0
+		img.ResampleMode = Enum.ResampleMode.Pixelated
+		img.Visible = false
+		img.Parent = root
+		layers[key] = img
+	end
 
-	-- Classic Habbo layered pixel bodyparts
-	local parts: { [string]: Frame } = {
-		sh_l = makePartFrame(root, "sh_l", palette.shoes, true),
-		sh_r = makePartFrame(root, "sh_r", palette.shoes, true),
-		lg_l = makePartFrame(root, "lg_l", palette.pants, true),
-		lg_r = makePartFrame(root, "lg_r", palette.pants, true),
-		bd = makePartFrame(root, "bd", palette.shirt, true),
-		lh = makePartFrame(root, "lh", palette.shirt, true),
-		rh = makePartFrame(root, "rh", palette.shirt, true),
-		hd = makePartFrame(root, "hd", palette.skin, true),
-		hr = makePartFrame(root, "hr", palette.hair, true),
-	}
-
-	local leftEye = makePartFrame(parts.hd, "ey_l", Color3.fromRGB(24, 24, 24), false)
-	local rightEye = makePartFrame(parts.hd, "ey_r", Color3.fromRGB(24, 24, 24), false)
-	local mouth = makePartFrame(parts.hd, "fc_mouth", Color3.fromRGB(48, 28, 28), false)
-
-	-- Floating idle "Zzz" indicator
+	-- Floating idle Zzz label
 	local zzzLabel = Instance.new("TextLabel")
-	zzzLabel.Name = "Zzz"
+	zzzLabel.Name = "IdleZzz"
 	zzzLabel.BackgroundTransparency = 1
-	zzzLabel.Font = Enum.Font.Code
+	zzzLabel.Size = UDim2.fromOffset(28, 16)
+	zzzLabel.Font = Enum.Font.GothamBold
 	zzzLabel.Text = "Zzz"
-	zzzLabel.TextSize = 11
-	zzzLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	zzzLabel.TextStrokeColor3 = Color3.fromRGB(28, 52, 92)
-	zzzLabel.TextStrokeTransparency = 0
-	zzzLabel.Size = UDim2.fromOffset(32, 14)
+	zzzLabel.TextSize = 10
+	zzzLabel.TextColor3 = Color3.fromRGB(218, 232, 255)
+	zzzLabel.TextStrokeTransparency = 0.2
+	zzzLabel.TextStrokeColor3 = Color3.fromRGB(16, 22, 34)
 	zzzLabel.Visible = false
 	zzzLabel.Parent = root
 
-	-- Classic yellow selection indicator above head
+	-- Classic Habbo yellow selection indicator above head
 	local selectArrow = Instance.new("Frame")
-	selectArrow.Name = "SelectArrow"
-	selectArrow.BackgroundColor3 = Color3.fromRGB(255, 214, 42)
+	selectArrow.Name = "SelectIndicator"
+	selectArrow.BackgroundColor3 = Color3.fromRGB(255, 226, 62)
 	selectArrow.BorderSizePixel = 1
-	selectArrow.BorderColor3 = Color3.fromRGB(40, 28, 0)
-	selectArrow.Size = UDim2.fromOffset(8, 8)
+	selectArrow.BorderColor3 = Color3.fromRGB(32, 24, 0)
 	selectArrow.Rotation = 45
 	selectArrow.Visible = false
 	selectArrow.Parent = root
 
-	-- Nameplate + Badge Pip
+	-- Compact classic nameplate
 	local namePlate = Instance.new("Frame")
 	namePlate.Name = "NamePlate"
 	namePlate.BackgroundTransparency = 1
 	namePlate.BorderSizePixel = 0
-	namePlate.Size = UDim2.fromOffset(128, 16)
+	namePlate.Size = UDim2.fromOffset(120, 22)
 	namePlate.Parent = root
+
+	local badgeIcon = Instance.new("ImageLabel")
+	badgeIcon.Name = "RealBadge"
+	badgeIcon.BackgroundTransparency = 1
+	badgeIcon.BorderSizePixel = 0
+	badgeIcon.Position = UDim2.fromOffset(2, 0)
+	badgeIcon.Visible = false
+	badgeIcon.Parent = namePlate
 
 	local badgePip = Instance.new("Frame")
 	badgePip.Name = "BadgePip"
-	badgePip.Size = UDim2.fromOffset(16, 13)
-	badgePip.Position = UDim2.fromOffset(0, 1)
+	badgePip.Size = UDim2.fromOffset(20, 14)
+	badgePip.Position = UDim2.fromOffset(2, 2)
 	badgePip.BorderSizePixel = 1
-	badgePip.BorderColor3 = Color3.fromRGB(24, 24, 24)
+	badgePip.Visible = false
 	badgePip.Parent = namePlate
 
 	local badgeText = Instance.new("TextLabel")
-	badgeText.Name = "Code"
+	badgeText.Name = "Glyph"
 	badgeText.BackgroundTransparency = 1
 	badgeText.Size = UDim2.fromScale(1, 1)
-	badgeText.Font = Enum.Font.Code
-	badgeText.TextSize = 9
-	badgeText.TextXAlignment = Enum.TextXAlignment.Center
+	badgeText.Font = Enum.Font.GothamBold
+	badgeText.TextSize = 8
+	badgeText.TextColor3 = Color3.fromRGB(255, 255, 255)
+	badgeText.TextStrokeTransparency = 0.4
 	badgeText.Parent = badgePip
 
 	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Name = "NameLabel"
+	nameLabel.Name = "NameText"
 	nameLabel.BackgroundTransparency = 1
-	nameLabel.Font = Enum.Font.Code
+	nameLabel.Size = UDim2.new(1, -24, 0, 14)
+	nameLabel.Position = UDim2.fromOffset(24, 2)
+	nameLabel.Font = Enum.Font.GothamBold
 	nameLabel.Text = data.name
-	nameLabel.TextSize = 11
+	nameLabel.TextSize = 10
 	nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	nameLabel.TextStrokeColor3 = Color3.fromRGB(16, 16, 16)
-	nameLabel.TextStrokeTransparency = 0
-	nameLabel.Size = UDim2.fromOffset(108, 15)
-	nameLabel.Position = UDim2.fromOffset(18, 0)
+	nameLabel.TextStrokeTransparency = 0.15
+	nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
 	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	nameLabel.Parent = namePlate
 
-	local anim = AvatarAnimator.new(data.bodyDir)
-	anim:setDirections(data.bodyDir, data.headDir)
-	anim:setPosture((data.action :: any) or "std", data.danceStyle)
-
-	local sx, sy = IsoCoord.gridToStage(data.x, data.y, data.z)
+	local gender: "M" | "F" = data.gender or "M"
+	local palette, models = decodeAppearance(data.figure, gender)
+	local animator = AvatarAnimator.new()
+	animator:setState(data.action or "std", data.bodyDir or 2, data.headDir or 2, 0)
+	if data.danceStyle ~= nil and data.danceStyle > 0 then
+		animator:startDance(data.danceStyle, 0)
+	end
 
 	local self: AvatarViewState = {
 		userId = data.userId,
 		name = data.name,
 		figure = data.figure,
-		gender = data.gender,
+		gender = gender,
 		motto = data.motto or "",
-		badgeCode = data.badgeCode or "NEW",
+		badgeCode = data.badgeCode or "",
 		badgeVisible = if data.badgeVisible ~= nil then data.badgeVisible else true,
-		ownedBadges = data.ownedBadges or { "NEW" },
+		ownedBadges = data.ownedBadges or {},
 		gridX = data.x,
 		gridY = data.y,
 		gridZ = data.z,
@@ -335,28 +363,26 @@ function AvatarView.new(parent: Instance, data: AvatarStateData): AvatarViewInst
 		action = data.action,
 		danceStyle = data.danceStyle or 0,
 		selected = false,
-		_animator = anim,
+		_animator = animator,
 		_animTick = 0,
 		_step = nil,
 		_root = root,
-		_shadow = shadow,
-		_parts = parts,
-		_mouth = mouth,
-		_leftEye = leftEye,
-		_rightEye = rightEye,
+		_layers = layers,
 		_zzzLabel = zzzLabel,
 		_selectArrow = selectArrow,
 		_namePlate = namePlate,
 		_nameLabel = nameLabel,
+		_badgeIcon = badgeIcon,
 		_badgePip = badgePip,
 		_badgeText = badgeText,
+		_models = models,
 		_palette = palette,
-		_lastStageX = sx,
-		_lastStageY = sy,
+		_lastStageX = 0,
+		_lastStageY = 0,
 	}
 
-	refreshBadgePip(self)
 	setmetatable(self :: any, AvatarView)
+	refreshBadgeDisplay(self)
 	return (self :: any) :: AvatarViewInstance
 end
 
@@ -380,8 +406,7 @@ function AvatarView.startStep(
 	self.headDir = headDir
 	self.action = "wlk"
 	self.danceStyle = 0
-	self._animator:setDirections(bodyDir, headDir)
-	self._animator:setPosture("wlk", 0)
+	self._animator:setState("wlk", bodyDir, headDir, nowSec)
 	self._step = {
 		fromX = fromX,
 		fromY = fromY,
@@ -403,6 +428,7 @@ function AvatarView.stopAt(
 	headDir: number,
 	action: string
 )
+	self._step = nil
 	self.gridX = x
 	self.gridY = y
 	self.gridZ = z
@@ -412,53 +438,63 @@ function AvatarView.stopAt(
 	self.bodyDir = bodyDir
 	self.headDir = headDir
 	self.action = action
-	self.danceStyle = 0
-	self._step = nil
-	self._animator:setDirections(bodyDir, headDir)
-	self._animator:setPosture((action :: any) or "std", 0)
+	if action ~= "dance" then
+		self.danceStyle = 0
+	end
+	self._animator:setState(action, bodyDir, headDir, os.clock())
 end
 
 function AvatarView.applyUpdate(self: AvatarViewState, packet: any)
-	if type(packet.figure) == "string" then
+	local nowSec = os.clock()
+	if type(packet.figure) == "string" and (packet.figure ~= self.figure or packet.gender ~= self.gender) then
 		self.figure = packet.figure
-		self._palette = decodePalette(packet.figure)
-		applyPaletteToParts(self)
-	end
-	if packet.gender == "M" or packet.gender == "F" then
-		self.gender = packet.gender
+		if packet.gender == "M" or packet.gender == "F" then
+			self.gender = packet.gender
+		end
+		local palette, models = decodeAppearance(self.figure, self.gender)
+		self._palette = palette
+		self._models = models
 	end
 	if type(packet.motto) == "string" then
 		self.motto = packet.motto
 	end
 	if type(packet.badgeCode) == "string" then
 		self.badgeCode = packet.badgeCode
-		refreshBadgePip(self)
 	end
 	if type(packet.badgeVisible) == "boolean" then
 		self.badgeVisible = packet.badgeVisible
-		refreshBadgePip(self)
 	end
+	if type(packet.ownedBadges) == "table" then
+		self.ownedBadges = packet.ownedBadges
+	end
+	refreshBadgeDisplay(self)
+
 	if type(packet.bodyDir) == "number" then
 		self.bodyDir = packet.bodyDir
 	end
 	if type(packet.headDir) == "number" then
 		self.headDir = packet.headDir
 	end
-	self._animator:setDirections(self.bodyDir, self.headDir)
-
 	if type(packet.action) == "string" then
 		self.action = packet.action
-		self.danceStyle = if type(packet.danceStyle) == "number" then packet.danceStyle else 0
-		self._animator:setPosture(packet.action :: any, self.danceStyle)
+		self._animator:setState(packet.action, self.bodyDir, self.headDir, nowSec)
+	end
+	if type(packet.danceStyle) == "number" then
+		self.danceStyle = packet.danceStyle
+		if packet.danceStyle > 0 then
+			self._animator:startDance(packet.danceStyle, nowSec)
+		else
+			self._animator:stopDance(nowSec)
+		end
 	end
 	if packet.wave == true then
-		self._animator:triggerWave(1.8)
+		self._animator:triggerWave(nowSec)
 	end
-	if packet.speak == true then
-		self._animator:triggerSpeak(1.6)
+	if type(packet.speakDurationMs) == "number" and packet.speakDurationMs > 0 then
+		self._animator:triggerSpeak(nowSec, packet.speakDurationMs / 1000)
 	end
-	if type(packet.gesture) == "string" then
-		self._animator:triggerGesture(packet.gesture :: any, 2.8)
+	if type(packet.gesture) == "string" and packet.gesture ~= "" then
+		self._animator:triggerGesture(packet.gesture, nowSec)
 	end
 end
 
@@ -468,209 +504,207 @@ function AvatarView.setSelected(self: AvatarViewState, isSelected: boolean)
 end
 
 function AvatarView.update(self: AvatarViewState, nowSec: number, dt: number)
+	self._animTick += dt * Constants.ANIM_FPS
 	local step = self._step
 	if step ~= nil then
-		local alpha = math.clamp((nowSec - step.startSec) / step.durationSec, 0, 1)
-		self.renderX = step.fromX + (step.toX - step.fromX) * alpha
-		self.renderY = step.fromY + (step.toY - step.fromY) * alpha
-		self.renderZ = step.fromZ + (step.toZ - step.fromZ) * alpha
-		if alpha >= 1 then
+		local t = math.clamp((nowSec - step.startSec) / step.durationSec, 0, 1)
+		self.renderX = step.fromX + (step.toX - step.fromX) * t
+		self.renderY = step.fromY + (step.toY - step.fromY) * t
+		self.renderZ = step.fromZ + (step.toZ - step.fromZ) * t
+		if t >= 1 then
 			self._step = nil
+			self.renderX = step.toX
+			self.renderY = step.toY
+			self.renderZ = step.toZ
 		end
-	else
-		self.renderX = self.gridX
-		self.renderY = self.gridY
-		self.renderZ = self.gridZ
+	end
+	self._animator:update(nowSec)
+end
+
+local function partTint(self: AvatarViewState, part: string): Color3?
+	if part == "sd" or part == "ey" then
+		return nil
+	elseif part == "bd" or part == "hd" or part == "fc" or part == "lh" or part == "rh" then
+		return self._palette.skin
+	elseif part == "hr" then
+		return self._palette.hair
+	elseif part == "ch" or part == "ls" or part == "rs" then
+		return self._palette.shirt
+	elseif part == "lg" then
+		return self._palette.pants
+	elseif part == "sh" then
+		return self._palette.shoes
+	end
+	return nil
+end
+
+local function partModel(self: AvatarViewState, part: string): string
+	if part == "hd" then
+		return self._models.hd
+	elseif part == "ey" then
+		return self._models.ey
+	elseif part == "hr" then
+		return self._models.hr
+	elseif part == "ch" then
+		return self._models.ch
+	elseif part == "lg" then
+		return self._models.lg
+	elseif part == "sh" then
+		return self._models.sh
+	end
+	return "001"
+end
+
+local function resolveAvatarSpriteKey(
+	self: AvatarViewState,
+	part: string,
+	frame: AvatarAnimator.AnimatorFrame
+): string?
+	local model = partModel(self, part)
+	local bodyDir = frame.bodyDir % 8
+	local headDir = frame.headDir % 8
+
+	if part == "sd" then
+		local sdAct = if frame.posture == "sit" then "sit" else "std"
+		local sdDir = if sdAct == "sit" and (bodyDir == 2 or bodyDir == 6) then 2 else 0
+		return string.format("%s_sd_001_%d_0", sdAct, sdDir)
 	end
 
-	self._animTick += dt * 12
-	self._animator:step(dt)
+	local isHead = (part == "hd" or part == "fc" or part == "ey" or part == "hr")
+	local dir = if isHead then headDir else bodyDir
+	local act = "std"
+	local frm = 0
+
+	if frame.posture == "lay" then
+		act = "lay"
+		dir = if bodyDir == 2 or bodyDir == 4 then 2 else 0
+	elseif isHead then
+		if part == "ey" and (frame.isBlinking or frame.isIdleSleep) then
+			act = "eyb"
+		elseif part == "fc" and frame.isSpeaking and frame.speakFrame == 1 then
+			act = "spk"
+			frm = 1
+		elseif part == "hd" and frame.isSpeaking and frame.speakFrame == 1 then
+			act = "spk"
+			frm = 1
+		elseif part == "fc" and (frame.gesture == "sml" or frame.gesture == "sad" or frame.gesture == "agr") then
+			act = frame.gesture
+		else
+			act = "std"
+		end
+	else
+		-- Body, legs, shoes, arms, sleeves
+		if (part == "lh" or part == "ls") and frame.isWaving then
+			act = "wav"
+			frm = frame.waveFrame % 2
+		elseif frame.posture == "sit" then
+			act = "sit"
+			-- Snap sit to 4 cardinal isometric directions (0,2,4,6)
+			dir = (math.floor(bodyDir / 2) * 2) % 8
+		elseif frame.posture == "wlk" then
+			act = "wlk"
+			frm = frame.walkFrame % 4
+		else
+			act = "std"
+		end
+	end
+
+	local exact = string.format("%s_%s_%s_%d_%d", act, part, model, dir, frm)
+	if RealV7SpriteCache.getRect("avatars", exact) ~= nil then
+		return exact
+	end
+	local fb0 = string.format("%s_%s_%s_%d_0", act, part, model, dir)
+	if RealV7SpriteCache.getRect("avatars", fb0) ~= nil then
+		return fb0
+	end
+	local stdKey = string.format("std_%s_%s_%d_0", part, model, dir)
+	if RealV7SpriteCache.getRect("avatars", stdKey) ~= nil then
+		return stdKey
+	end
+	return nil
 end
 
 function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: number)
-	local stageX, stageY = IsoCoord.gridToStage(self.renderX, self.renderY, self.renderZ)
-	self._lastStageX = stageX
-	self._lastStageY = stageY
+	local sx, sy = IsoCoord.gridToStage(self.renderX, self.renderY, self.renderZ)
+	self._lastStageX = sx
+	self._lastStageY = sy
 
-	local sx = stageX * zoom
-	local sy = stageY * zoom
+	local frame = self._animator:getFrame()
+	local danceOffX = frame.danceOffsetX
+	local danceOffY = frame.danceOffsetY
+	local footX = sx + danceOffX
+	local footY = sy + 12 + danceOffY
 
-	local frame = self._animator:getSnapshot()
-	local canvasW = Constants.AVATAR_STD_WIDTH * zoom
-	local canvasH = Constants.AVATAR_STD_HEIGHT * zoom
-	local anchorX = math.round(sx - canvasW * 0.5)
-	local anchorY = math.round(sy - (Constants.AVATAR_STD_HEIGHT - 16) * zoom)
+	self._root.Position = UDim2.fromOffset(math.round(footX * zoom), math.round(footY * zoom))
 
-	self._root.Size = UDim2.fromOffset(canvasW, canvasH)
-	self._root.Position = UDim2.fromOffset(anchorX, anchorY)
+	-- Authentic V7 Shockwave part z-ordering from AvatarAnimator
+	local order = AvatarAnimator.getLayerOrder(frame.bodyDir, frame.posture)
+	local zRank: { [string]: number } = { sd = 0 }
+	for idx, key in order do
+		zRank[key] = idx
+	end
+	-- Map sleeve layers right behind their corresponding hand/arm layers
+	zRank.ls = (zRank.lh or 2)
+	zRank.rs = (zRank.rh or 11)
 
-	local isSitting = (frame.posture == "sit")
-	local sitOffsetY = if isSitting then 10 * zoom else 0
-
-	-- Walk stride & 4 classic dance sway/hop kinematics driven by 12 FPS frame counters
-	local stridePx = 0
-	local bodyBobPx = 0
-	local bodySwayPx = 0
-	if frame.posture == "wlk" then
-		local strideSeq = { [0] = -3, [1] = 0, [2] = 3, [3] = 0 }
-		local bobSeq = { [0] = -1, [1] = 0, [2] = -1, [3] = 0 }
-		stridePx = strideSeq[frame.walkFrame] or 0
-		bodyBobPx = bobSeq[frame.walkFrame] or 0
-	elseif frame.posture == "dance" then
-		local swaySeq = { [0] = -2, [1] = 0, [2] = 2, [3] = 0 }
-		local hopSeq = { [0] = -2, [1] = 0, [2] = -3, [3] = 0 }
-		bodySwayPx = (swaySeq[frame.danceFrame] or 0) * (if frame.danceStyle % 2 == 0 then 1 else -1)
-		bodyBobPx = if frame.danceStyle == 4 then (hopSeq[frame.danceFrame] or 0) * 2 else (hopSeq[frame.danceFrame] or 0)
+	for _, part in PART_KEYS do
+		local img = self._layers[part]
+		local spriteKey = resolveAvatarSpriteKey(self, part, frame)
+		if spriteKey == nil then
+			img.Visible = false
+		else
+			local tint = partTint(self, part)
+			local rect = RealV7SpriteCache.applySprite(img, "avatars", spriteKey, tint)
+			if rect ~= nil then
+				local extraY = 0
+				if part == "ey" and frame.isSpeaking and frame.speakFrame == 1 then
+					extraY = -1
+				end
+				img.Position = UDim2.fromOffset(
+					math.round(-rect.ax * zoom),
+					math.round((-rect.ay + extraY) * zoom)
+				)
+				img.Size = UDim2.fromOffset(math.round(rect.w * zoom), math.round(rect.h * zoom))
+				img.ZIndex = baseZIndex + (zRank[part] or 5)
+				img.Visible = true
+			else
+				img.Visible = false
+			end
+		end
 	end
 
-	local bodyBobY = bodyBobPx * zoom
-	local bodySwayX = bodySwayPx * zoom
-	local stride = stridePx * zoom
-	local headDiff = (frame.headDir - frame.bodyDir) % 8
-	if headDiff > 4 then
-		headDiff -= 8
-	end
-	local headShiftX = headDiff * 2 * zoom
-
-	local _, bodyFlipX = IsoCoord.getMirroredDirection(frame.bodyDir)
-	local headSpriteDir, headFlipX = IsoCoord.getMirroredDirection(frame.headDir)
-	local showFace = (headSpriteDir <= 3 or headSpriteDir == 7)
-	local mirrorSign = if bodyFlipX then -1 else 1
-	local headMirrorSign = if headFlipX then -1 else 1
-
-	local layerOrder = AvatarAnimator.getV7LayerOrder(
-		frame.bodyDir,
-		frame.posture,
-		if frame.isWaving then "wav" else "none"
-	)
-	local zMap: { [string]: number } = {}
-	for idx, tag in layerOrder do
-		zMap[tag] = baseZIndex + idx
-	end
-
-	-- Ground shadow
-	self._shadow.Size = UDim2.fromOffset(26 * zoom, 12 * zoom)
-	self._shadow.Position = UDim2.fromOffset(19 * zoom, 82 * zoom)
-	self._shadow.ZIndex = baseZIndex
-
-	-- Feet & legs
-	local legH = if isSitting then 11 * zoom else 18 * zoom
-	local legY = 63 * zoom + sitOffsetY + bodyBobY
-	local shoeY = legY + legH - 1 * zoom
-
-	self._parts.sh_l.Size = UDim2.fromOffset(9 * zoom, 6 * zoom)
-	self._parts.sh_l.Position = UDim2.fromOffset(22 * zoom + bodySwayX - stride, shoeY)
-	self._parts.sh_l.ZIndex = zMap.sh or (baseZIndex + 2)
-
-	self._parts.sh_r.Size = UDim2.fromOffset(9 * zoom, 6 * zoom)
-	self._parts.sh_r.Position = UDim2.fromOffset(33 * zoom + bodySwayX + stride, shoeY)
-	self._parts.sh_r.ZIndex = (zMap.sh or (baseZIndex + 2)) + 1
-
-	self._parts.lg_l.Size = UDim2.fromOffset(9 * zoom, legH)
-	self._parts.lg_l.Position = UDim2.fromOffset(22 * zoom + bodySwayX - stride, legY)
-	self._parts.lg_l.ZIndex = zMap.lg or (baseZIndex + 3)
-
-	self._parts.lg_r.Size = UDim2.fromOffset(9 * zoom, legH)
-	self._parts.lg_r.Position = UDim2.fromOffset(33 * zoom + bodySwayX + stride, legY)
-	self._parts.lg_r.ZIndex = (zMap.lg or (baseZIndex + 3)) + 1
-
-	-- Torso
-	local torsoY = 41 * zoom + sitOffsetY + bodyBobY
-	self._parts.bd.Size = UDim2.fromOffset(22 * zoom, 24 * zoom)
-	self._parts.bd.Position = UDim2.fromOffset(21 * zoom + bodySwayX, torsoY)
-	self._parts.bd.ZIndex = zMap.bd or (baseZIndex + 4)
-
-	-- Arms (left arm raises & waves on V7 alternating frame)
-	local waveLift = if frame.isWaving then (14 + frame.waveFrame * 3) * zoom else 0
-	local armSwing = if frame.posture == "dance" then bodySwayX * 2 else stride
-
-	self._parts.lh.Size = UDim2.fromOffset(7 * zoom, 19 * zoom)
-	self._parts.lh.Position = UDim2.fromOffset(15 * zoom + bodySwayX, torsoY + 2 * zoom - waveLift + armSwing)
-	self._parts.lh.ZIndex = zMap.lh or (baseZIndex + 5)
-
-	self._parts.rh.Size = UDim2.fromOffset(7 * zoom, 19 * zoom)
-	self._parts.rh.Position = UDim2.fromOffset(42 * zoom + bodySwayX, torsoY + 2 * zoom - armSwing)
-	self._parts.rh.ZIndex = zMap.rh or (baseZIndex + 5)
-
-	-- Head & Hair
-	local headX = 20 * zoom + bodySwayX + headShiftX + mirrorSign * 1 * zoom
-	local headY = 17 * zoom + sitOffsetY + bodyBobY
-	self._parts.hd.Size = UDim2.fromOffset(24 * zoom, 24 * zoom)
-	self._parts.hd.Position = UDim2.fromOffset(headX, headY)
-	self._parts.hd.ZIndex = zMap.hd or (baseZIndex + 6)
-
-	local hairBobY = if frame.isSpeaking and frame.speakFrame == 0 then -1 * zoom else 0
-	self._parts.hr.Size = UDim2.fromOffset(26 * zoom, 10 * zoom)
-	self._parts.hr.Position = UDim2.fromOffset(headX - 1 * zoom, headY - 4 * zoom + hairBobY)
-	self._parts.hr.ZIndex = zMap.hr or (baseZIndex + 9)
-
-	-- Eyes (blink + V7 Bodypart Class EX pYFix = -1 during speaking)
-	local eyeH = if frame.isBlinking or frame.isIdleSleep then 1 * zoom else 3 * zoom
-	local eyeShiftX = if headMirrorSign > 0 then 3 * zoom else -3 * zoom
-	local eyeY = 10 * zoom + frame.eyeYFix * zoom
-	self._leftEye.Visible = showFace
-	self._rightEye.Visible = showFace
-	self._leftEye.Size = UDim2.fromOffset(2 * zoom, eyeH)
-	self._leftEye.Position = UDim2.fromOffset(8 * zoom + eyeShiftX, eyeY)
-	self._leftEye.ZIndex = zMap.ey or (baseZIndex + 8)
-	self._rightEye.Size = UDim2.fromOffset(2 * zoom, eyeH)
-	self._rightEye.Position = UDim2.fromOffset(14 * zoom + eyeShiftX, eyeY)
-	self._rightEye.ZIndex = zMap.ey or (baseZIndex + 8)
-
-	-- Mouth (V7 speak open/closed + classic gestures)
-	self._mouth.Visible = showFace
-	local mouthW = 4 * zoom
-	local mouthH = 1 * zoom
-	local mouthY = 16 * zoom
-	if frame.isSpeaking and frame.speakFrame == 1 then
-		mouthW = 5 * zoom
-		mouthH = 3 * zoom
-		mouthY = 15 * zoom
-	elseif frame.gesture == "srp" then
-		mouthW = 3 * zoom
-		mouthH = 3 * zoom
-		mouthY = 15 * zoom
-	elseif frame.gesture == "sml" then
-		mouthW = 6 * zoom
-		mouthH = 2 * zoom
-	elseif frame.gesture == "sad" or frame.gesture == "agr" then
-		mouthW = 5 * zoom
-		mouthH = 1 * zoom
-		mouthY = 17 * zoom
-	end
-	self._mouth.Size = UDim2.fromOffset(mouthW, mouthH)
-	self._mouth.Position = UDim2.fromOffset(10 * zoom + eyeShiftX, mouthY)
-	self._mouth.ZIndex = zMap.fc or (baseZIndex + 7)
+	local headTopY = if frame.posture == "sit" then -74 else if frame.posture == "lay" then -44 else -92
 
 	-- Idle Zzz floating label
 	self._zzzLabel.Visible = frame.isIdleSleep
 	if frame.isIdleSleep then
 		local zBob = math.floor(math.sin(self._animTick * 0.4) * 3) * zoom
-		self._zzzLabel.Position = UDim2.fromOffset(headX + 18 * zoom, headY - 12 * zoom + zBob)
-		self._zzzLabel.ZIndex = baseZIndex + 12
+		self._zzzLabel.Position = UDim2.fromOffset(10 * zoom, (headTopY - 6) * zoom + zBob)
+		self._zzzLabel.ZIndex = baseZIndex + 16
 	end
 
-	-- Yellow selection indicator above head
+	-- Classic Habbo yellow selection indicator above head
 	if self.selected then
 		local arrowBob = math.floor(math.sin(self._animTick * 0.6) * 2) * zoom
 		self._selectArrow.Size = UDim2.fromOffset(7 * zoom, 7 * zoom)
-		self._selectArrow.Position = UDim2.fromOffset(headX + 9 * zoom, headY - 18 * zoom + arrowBob)
-		self._selectArrow.ZIndex = baseZIndex + 13
+		self._selectArrow.Position = UDim2.fromOffset(-3 * zoom, (headTopY - 12) * zoom + arrowBob)
+		self._selectArrow.ZIndex = baseZIndex + 17
 	end
 
-	-- Nameplate + Badge Pip
-	self._namePlate.Position = UDim2.fromOffset(math.round(canvasW * 0.5 - 50), -2 * zoom + sitOffsetY)
-	self._namePlate.ZIndex = baseZIndex + 14
-	self._nameLabel.ZIndex = baseZIndex + 14
-	self._badgePip.ZIndex = baseZIndex + 14
-	self._badgeText.ZIndex = baseZIndex + 15
+	-- Nameplate + real Habbo badge
+	self._namePlate.Position = UDim2.fromOffset(-54, (headTopY - 20) * zoom)
+	self._namePlate.ZIndex = baseZIndex + 18
+	self._nameLabel.ZIndex = baseZIndex + 18
+	self._badgeIcon.ZIndex = baseZIndex + 18
+	self._badgePip.ZIndex = baseZIndex + 18
+	self._badgeText.ZIndex = baseZIndex + 19
 end
 
 function AvatarView.hitTestStage(self: AvatarViewState, stageX: number, stageY: number): boolean
-	return stageX >= (self._lastStageX - 18)
-		and stageX <= (self._lastStageX + 18)
-		and stageY >= (self._lastStageY - 76)
-		and stageY <= (self._lastStageY + 8)
+	return stageX >= (self._lastStageX - 20)
+		and stageX <= (self._lastStageX + 20)
+		and stageY >= (self._lastStageY - 82)
+		and stageY <= (self._lastStageY + 14)
 end
 
 function AvatarView.getShirtRgb(self: AvatarViewState): { number }
@@ -678,7 +712,7 @@ function AvatarView.getShirtRgb(self: AvatarViewState): { number }
 end
 
 function AvatarView.getStageHeadPosition(self: AvatarViewState): (number, number)
-	return self._lastStageX, self._lastStageY - 72
+	return self._lastStageX, self._lastStageY - 78
 end
 
 function AvatarView.destroy(self: AvatarViewState)

@@ -171,6 +171,7 @@ export type RoomManagerInstance = {
 	handleFriendRemove: (self: RoomManagerInstance, userId: number, friendUserId: any, nowSec: number) -> boolean,
 	handleFriendFollow: (self: RoomManagerInstance, userId: number, friendUserId: any, nowSec: number) -> boolean,
 	handleConsolePM: (self: RoomManagerInstance, userId: number, targetUserId: any, rawText: any, nowSec: number) -> boolean,
+	handleConsoleSearch: (self: RoomManagerInstance, userId: number, rawQuery: any, nowSec: number) -> boolean,
 	handleRoomAccessUpdate: (self: RoomManagerInstance, userId: number, accessMode: any, rawPassword: any, nowSec: number) -> boolean,
 	handleRoomRightsUpdate: (self: RoomManagerInstance, userId: number, targetUserId: any, grant: any, nowSec: number) -> boolean,
 	handleRoomKick: (self: RoomManagerInstance, userId: number, targetUserId: any, ban: any, nowSec: number) -> boolean,
@@ -2015,6 +2016,93 @@ function RoomManager.handleConsolePM(
 		})
 	end
 	return ok
+end
+
+function RoomManager.handleConsoleSearch(
+	self: RoomManagerState,
+	userId: number,
+	rawQuery: any,
+	nowSec: number
+): boolean
+	if not self._rateLimiter:consume(userId, "pm", nowSec, 1) then
+		return false
+	end
+	if type(rawQuery) ~= "string" then
+		return false
+	end
+	local trimmed = string.gsub(rawQuery, "^%s*(.-)%s*$", "%1")
+	if #trimmed > 32 then
+		trimmed = string.sub(trimmed, 1, 32)
+	end
+	local qLower = string.lower(trimmed)
+	local results: { any } = {}
+	local seen: { [number]: boolean } = {}
+
+	if qLower ~= "" then
+		-- 1. Search all online players (excluding self)
+		for otherId, sess in self._players do
+			if otherId ~= userId and string.find(string.lower(sess.name), qLower, 1, true) ~= nil then
+				seen[otherId] = true
+				local roomName: string? = nil
+				if sess.roomId ~= nil and self._rooms[sess.roomId] ~= nil then
+					roomName = self._rooms[sess.roomId].name
+				end
+				table.insert(results, {
+					userId = otherId,
+					name = sess.name,
+					motto = sess.motto or "",
+					figure = sess.figure,
+					gender = sess.gender,
+					online = true,
+					roomName = roomName,
+					isFriend = self._friends:areFriends(userId, otherId),
+				})
+			end
+		end
+
+		-- 2. Include active room avatars / Hotel Staff NPCs matching query for classic Habbo discovery
+		for _, room in self._rooms do
+			local snap = room:buildRoomSnapshot({})
+			if type(snap) == "table" and type(snap.avatars) == "table" then
+				for _, av in snap.avatars do
+					local aid = tonumber(av.userId) or 0
+					local aname = tostring(av.name or "")
+					if aid ~= userId and aid ~= 0 and not seen[aid] and string.find(string.lower(aname), qLower, 1, true) ~= nil then
+						seen[aid] = true
+						table.insert(results, {
+							userId = aid,
+							name = aname,
+							motto = tostring(av.motto or ""),
+							figure = tostring(av.figure or self._deps.FigureCodec.DEFAULT_FIGURE_M),
+							gender = if av.gender == "F" then "F" else "M",
+							online = true,
+							roomName = room.name,
+							isFriend = self._friends:areFriends(userId, aid),
+						})
+					end
+				end
+			end
+		end
+
+		table.sort(results, function(a: any, b: any): boolean
+			local aExact = (string.lower(a.name) == qLower)
+			local bExact = (string.lower(b.name) == qLower)
+			if aExact ~= bExact then
+				return aExact
+			end
+			return string.lower(a.name) < string.lower(b.name)
+		end)
+
+		while #results > 12 do
+			table.remove(results)
+		end
+	end
+
+	self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.ConsoleSearchResult, {
+		query = trimmed,
+		results = results,
+	})
+	return true
 end
 
 function RoomManager.handleRoomAccessUpdate(

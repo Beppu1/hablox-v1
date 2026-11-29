@@ -447,6 +447,10 @@ remoteEvents[names.RequestConsolePM].OnServerEvent:Connect(function(player: Play
 	manager:handleConsolePM(player.UserId, targetUserId, rawText, os.clock())
 end)
 
+remoteEvents[names.RequestConsoleSearch].OnServerEvent:Connect(function(player: Player, rawQuery: any)
+	manager:handleConsoleSearch(player.UserId, rawQuery, os.clock())
+end)
+
 remoteEvents[names.RequestRoomAccessUpdate].OnServerEvent:Connect(
 	function(player: Player, accessMode: any, rawPassword: any)
 		manager:handleRoomAccessUpdate(player.UserId, accessMode, rawPassword, os.clock())

@@ -31,6 +31,7 @@ export type ClientNetHandlers = {
 	onTradeStateUpdated: ((packet: any) -> ())?,
 	onConsoleSnapshot: ((packet: any) -> ())?,
 	onConsolePMReceived: ((packet: any) -> ())?,
+	onConsoleSearchResult: ((packet: any) -> ())?,
 	onDoorbellRinging: ((packet: any) -> ())?,
 	onRoomPermissionsUpdated: ((packet: any) -> ())?,
 	onSystemError: ((packet: any) -> ())?,
@@ -70,6 +71,7 @@ export type ClientNetInstance = {
 	sendFriendRemove: (self: ClientNetInstance, friendUserId: number) -> (),
 	sendFriendFollow: (self: ClientNetInstance, friendUserId: number) -> (),
 	sendConsolePM: (self: ClientNetInstance, targetUserId: number, text: string) -> (),
+	sendConsoleSearch: (self: ClientNetInstance, query: string) -> (),
 	sendRoomAccessUpdate: (self: ClientNetInstance, accessMode: string, password: string?) -> (),
 	sendRoomRightsUpdate: (self: ClientNetInstance, targetUserId: number, grant: boolean) -> (),
 	sendRoomKick: (self: ClientNetInstance, targetUserId: number, ban: boolean) -> (),
@@ -125,6 +127,7 @@ function ClientNet.new(handlers: ClientNetHandlers): ClientNetInstance
 	bind(names.TradeStateUpdated, handlers.onTradeStateUpdated)
 	bind(names.ConsoleSnapshot, handlers.onConsoleSnapshot)
 	bind(names.ConsolePMReceived, handlers.onConsolePMReceived)
+	bind(names.ConsoleSearchResult, handlers.onConsoleSearchResult)
 	bind(names.DoorbellRinging, handlers.onDoorbellRinging)
 	bind(names.RoomPermissionsUpdated, handlers.onRoomPermissionsUpdated)
 	bind(names.SystemError, handlers.onSystemError)
@@ -285,6 +288,10 @@ end
 
 function ClientNet.sendConsolePM(self: ClientNetState, targetUserId: number, text: string)
 	self._remotes[PacketSchemas.RemoteNames.RequestConsolePM]:FireServer(targetUserId, text)
+end
+
+function ClientNet.sendConsoleSearch(self: ClientNetState, query: string)
+	self._remotes[PacketSchemas.RemoteNames.RequestConsoleSearch]:FireServer(query)
 end
 
 function ClientNet.sendRoomAccessUpdate(self: ClientNetState, accessMode: string, password: string?)

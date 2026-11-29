@@ -1,16 +1,30 @@
 --!strict
 --[[
 	ConsoleWindow.luau
-	Authentic 1:1 2005-2006 Habbo Hotel V7-V9 Yellow Handheld Console
-	(exact pixel layout & bitmaps from hh_messenger.cst `habbo_messenger.window` +
-	`console_friends.window` + hh_patch_uk.cst `mes_1_up/down`..`mes_4_up/down`
-	with authentic `interface palette_messenger` & `messenger buttons palette`).
-	- Bright Yellow PDA chassis (#FFCB00) with yellow dotted titlebar & yellow [X]
-	- Dark Charcoal Scanline LCD Screen (`console_screen_l` / `console_screen_m` / `console_screen_r`)
-	- Crisp white pixel text + dashed white horizontal dividers
-	- 4 Iconic Bottom Icon Tabs: [MY INFO] [FRIENDS] [FIND / MESSAGES] [HELP]
+	100% Authentic 1:1 2005-2006 Habbo Hotel Yellow Handheld Console (hh_messenger.cst + hh_patch_uk.cst).
+	Pixel-matched to classic Habbo Console screens:
+	  - Golden-yellow rounded 9-slice PDA chassis (256x298) with dotted grille titlebar (`Habbo Console`) + `[X]`
+	  - Recessed charcoal horizontal-scanline LCD (`console_screen_l/m/r`, 235x208)
+	  - 4 authentic hardware bottom tabs (`mes_1_up/down`..`mes_4_up/down`):
+	      1. MY INFO (default): Live front-facing Habbo avatar head portrait, username, inline editable 1px-white-framed
+	         motto input, full-width white dashed divider, and 3 underlined clickable counters
+	         ("N New Message(s)", "N Friend Request(s)", "N Notification(s)") opening dedicated LCD sub-views!
+	      2. FRIENDS: Scrollable friend list with authentic 14px pixel-art LCD scrollbar (^ / 3x4 dotted thumb / v),
+	         real `console_check_on/off` multi-select checkboxes, `console_buddy_head` online/offline indicator,
+	         inline Follow button, plus bottom `[?]` + `[Compose A Message]` + `[Remove]` rounded LCD outline buttons!
+	      3. FIND: Top white-outlined Search input + `[Search]` rounded LCD button, middle white-outlined 2-zone
+	         result card split by `con_dotted_line` (live avatar head, name, status/room, motto, multi-match selector),
+	         plus bottom `[Ask To Become A Friend]` button (grey disabled until a non-friend Habbo is selected)!
+	      4. HELP: Bold white "Habbo Console Help" header + crisp white-outlined scrollable manual with authentic
+	         14px pixel-art LCD scrollbar!
+	  - Full interactive LCD sub-views for Inbox/Read Message (Reply/Delete/Back), Compose Message (multi-recipient Send/Cancel),
+	    Incoming Friend Requests (Accept/Decline/Back), and Notifications (Clear/Back).
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+
+local FigureCodec = require(Shared.Avatar.FigureCodec)
 local WindowManager = require(script.Parent.WindowManager)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
@@ -20,6 +34,9 @@ export type ConsoleCallbacks = {
 	onRemoveFriend: (friendUserId: number) -> (),
 	onFollowFriend: (friendUserId: number) -> (),
 	onSendPM: (targetUserId: number, text: string) -> (),
+	onSearchUsers: ((query: string) -> ())?,
+	onAddFriend: ((targetUserId: number, targetName: string) -> ())?,
+	onUpdateMotto: ((newMotto: string) -> ())?,
 }
 
 export type ConsoleWindowInstance = {
@@ -27,88 +44,1458 @@ export type ConsoleWindowInstance = {
 	open: (self: ConsoleWindowInstance) -> (),
 	close: (self: ConsoleWindowInstance) -> (),
 	isOpen: (self: ConsoleWindowInstance) -> boolean,
+	setSelfProfile: (self: ConsoleWindowInstance, name: string, figure: string?, gender: ("M" | "F")?, motto: string?) -> (),
 	updateSnapshot: (self: ConsoleWindowInstance, packet: any) -> (),
+	updateSearchResults: (self: ConsoleWindowInstance, packet: any) -> (),
 	receivePM: (self: ConsoleWindowInstance, packet: any) -> (),
+	addNotification: (self: ConsoleWindowInstance, text: string) -> (),
 	openPMTo: (self: ConsoleWindowInstance, targetUserId: number, targetName: string) -> (),
 	getUnreadCount: (self: ConsoleWindowInstance) -> number,
+	getCounts: (self: ConsoleWindowInstance) -> (number, number, number),
 	destroy: (self: ConsoleWindowInstance) -> (),
 }
 
 type InboxMessage = {
+	id: number,
 	fromUserId: number,
 	fromName: string,
 	toUserId: number,
 	text: string,
+	read: boolean,
 }
 
-type ConsoleTab = "myinfo" | "friends" | "messages" | "help"
+type FriendEntry = {
+	userId: number,
+	name: string,
+	motto: string,
+	online: boolean,
+	roomId: string?,
+	roomName: string?,
+}
+
+type IncomingRequest = {
+	fromUserId: number,
+	fromName: string,
+}
+
+type SearchMatch = {
+	userId: number,
+	name: string,
+	motto: string,
+	figure: string,
+	gender: "M" | "F",
+	online: boolean,
+	roomName: string?,
+	isFriend: boolean,
+}
+
+type ConsoleTab = "myinfo" | "friends" | "find" | "help"
+type ConsoleView = "myinfo" | "friends" | "find" | "help" | "inbox" | "requests" | "notifications" | "compose"
 
 type ConsoleWindowState = {
 	_win: WindowManager.WindowHandle,
 	_callbacks: ConsoleCallbacks,
 	_activeTab: ConsoleTab,
+	_view: ConsoleView,
 	_tabImgs: { [ConsoleTab]: ImageLabel },
 	_reqBadge: TextLabel,
 	_msgBadge: TextLabel,
-	_scroll: ScrollingFrame,
-	_lcdFooter: Frame,
-	_composeBtn: TextButton,
-	_pmBar: Frame,
-	_pmTargetLabel: TextLabel,
-	_pmInput: TextBox,
-	_friends: { any },
-	_requests: { any },
+	_lcdContent: Frame,
+	_selfName: string,
+	_selfFigure: string,
+	_selfGender: "M" | "F",
+	_selfMotto: string,
+	_friends: { FriendEntry },
+	_requests: { IncomingRequest },
 	_messages: { InboxMessage },
-	_pmTargetUserId: number?,
-	_pmTargetName: string,
-	_unread: number,
+	_notifications: { string },
+	_selectedFriendIds: { [number]: boolean },
+	_composeTargets: { { userId: number, name: string } },
+	_composeDraft: string,
+	_inboxIndex: number,
+	_searchQuery: string,
+	_searchPerformed: boolean,
+	_searchResults: { SearchMatch },
+	_selectedSearchUserId: number?,
+	_searchFeedback: string,
+	_nextMsgId: number,
 }
 
 local ConsoleWindow = {}
 ConsoleWindow.__index = ConsoleWindow
 
+local LCD_FONT = Enum.Font.Code
+local LCD_WHITE = Color3.fromRGB(255, 255, 255)
+local LCD_MUTED = Color3.fromRGB(154, 154, 154)
+local LCD_GOLD = Color3.fromRGB(255, 226, 92)
+local LCD_GREEN = Color3.fromRGB(162, 236, 152)
+
 local TAB_SPRITES: { [ConsoleTab]: { up: string, down: string } } = {
 	myinfo = { up = "mes_1_up", down = "mes_1_down" },
 	friends = { up = "mes_2_up", down = "mes_2_down" },
-	messages = { up = "mes_3_up", down = "mes_3_down" },
+	find = { up = "mes_3_up", down = "mes_3_down" },
 	help = { up = "mes_4_up", down = "mes_4_down" },
 }
 
-local function addLcdDivider(parent: Instance, y: number)
+local function rgbColor(t: { number }): Color3
+	return Color3.fromRGB(t[1], t[2], t[3])
+end
+
+-- Crisp 1px pixel-perfect white-outlined rectangle box (transparent scanline interior!)
+local function createLcdBox(
+	parent: Instance,
+	name: string,
+	w: number,
+	h: number,
+	pos: UDim2,
+	borderColor: Color3?,
+	zBase: number?
+): Frame
+	local z = zBase or 7
+	local col = borderColor or LCD_WHITE
+	local box = Instance.new("Frame")
+	box.Name = name
+	box.Size = UDim2.fromOffset(w, h)
+	box.Position = pos
+	box.BackgroundTransparency = 1
+	box.BorderSizePixel = 0
+	box:SetAttribute("ZOffset", z)
+	box.Parent = parent
+
+	local function edge(eName: string, sz: UDim2, p: UDim2)
+		local f = Instance.new("Frame")
+		f.Name = eName
+		f.Size = sz
+		f.Position = p
+		f.BackgroundColor3 = col
+		f.BorderSizePixel = 0
+		f:SetAttribute("ZOffset", z + 1)
+		f.Parent = box
+	end
+	edge("Top", UDim2.new(1, 0, 0, 1), UDim2.fromOffset(0, 0))
+	edge("Bottom", UDim2.new(1, 0, 0, 1), UDim2.new(0, 0, 1, -1))
+	edge("Left", UDim2.new(0, 1, 1, 0), UDim2.fromOffset(0, 0))
+	edge("Right", UDim2.new(0, 1, 1, 0), UDim2.new(1, -1, 0, 0))
+	return box
+end
+
+-- Authentic 1:1 Habbo Console rounded-pixel outline button (scanlines show straight through!)
+-- Matches `[Compose A Message]`, `[Remove]`, `[Search]`, `[Ask To Become A Friend]` in image-6 & image-7!
+local function createLcdPillButton(
+	parent: Instance,
+	name: string,
+	text: string,
+	w: number,
+	h: number,
+	pos: UDim2,
+	enabled: boolean,
+	zBase: number?
+): TextButton
+	local z = zBase or 8
+	local col = if enabled then LCD_WHITE else LCD_MUTED
+
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = UDim2.fromOffset(w, h)
+	btn.Position = pos
+	btn.BackgroundTransparency = 1
+	btn.BorderSizePixel = 0
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn.Active = enabled
+	btn:SetAttribute("ZOffset", z)
+	btn.Parent = parent
+
+	local borderParts: { Frame } = {}
+	local function addLine(lName: string, sz: UDim2, p: UDim2)
+		local f = Instance.new("Frame")
+		f.Name = lName
+		f.Size = sz
+		f.Position = p
+		f.BackgroundColor3 = col
+		f.BorderSizePixel = 0
+		f:SetAttribute("ZOffset", z + 1)
+		f.Parent = btn
+		table.insert(borderParts, f)
+	end
+
+	-- 2px pixel-rounded corners (exact Shockwave LCD outline style!)
+	addLine("Top", UDim2.fromOffset(math.max(1, w - 4), 1), UDim2.fromOffset(2, 0))
+	addLine("Bottom", UDim2.fromOffset(math.max(1, w - 4), 1), UDim2.fromOffset(2, h - 1))
+	addLine("Left", UDim2.fromOffset(1, math.max(1, h - 4)), UDim2.fromOffset(0, 2))
+	addLine("Right", UDim2.fromOffset(1, math.max(1, h - 4)), UDim2.fromOffset(w - 1, 2))
+	-- 4 crisp 1x1 rounded corner pixels
+	addLine("CTL", UDim2.fromOffset(1, 1), UDim2.fromOffset(1, 1))
+	addLine("CTR", UDim2.fromOffset(1, 1), UDim2.fromOffset(w - 2, 1))
+	addLine("CBL", UDim2.fromOffset(1, 1), UDim2.fromOffset(1, h - 2))
+	addLine("CBR", UDim2.fromOffset(1, 1), UDim2.fromOffset(w - 2, h - 2))
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "Label"
+	lbl.Size = UDim2.new(1, -6, 1, -2)
+	lbl.Position = UDim2.fromOffset(3, 1)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = LCD_FONT
+	lbl.Text = text
+	lbl.TextSize = 11
+	lbl.TextColor3 = col
+	lbl.TextXAlignment = Enum.TextXAlignment.Center
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+	lbl:SetAttribute("ZOffset", z + 2)
+	lbl.Parent = btn
+
+	if enabled then
+		btn.MouseButton1Down:Connect(function()
+			lbl.TextColor3 = LCD_GOLD
+			for _, f in borderParts do
+				f.BackgroundColor3 = LCD_GOLD
+			end
+		end)
+		local function release()
+			lbl.TextColor3 = LCD_WHITE
+			for _, f in borderParts do
+				f.BackgroundColor3 = LCD_WHITE
+			end
+		end
+		btn.MouseButton1Up:Connect(release)
+		btn.MouseLeave:Connect(release)
+	end
+
+	return btn
+end
+
+-- Authentic 1:1 Habbo Console crisp dashed horizontal divider (`con_dotted_line`)
+local function createLcdDivider(parent: Instance, name: string, w: number, x: number, y: number, zBase: number?)
+	local z = zBase or 8
 	local img = Instance.new("ImageLabel")
-	img.Name = "DashDiv_" .. tostring(y)
-	img.Size = UDim2.fromOffset(207, 1)
-	img.Position = UDim2.fromOffset(4, y + 3)
+	img.Name = name
+	img.Size = UDim2.fromOffset(w, 1)
+	img.Position = UDim2.fromOffset(x, y)
 	img.BackgroundTransparency = 1
-	img:SetAttribute("ZOffset", 7)
+	img:SetAttribute("ZOffset", z)
 	RealV7SpriteCache.applySprite(img, "ui_chrome", "con_dotted_line")
 	img.Parent = parent
 end
 
-local function makeLcdButton(parent: Instance, name: string, text: string, size: UDim2, pos: UDim2): TextButton
-	local b = Instance.new("TextButton")
-	b.Name = name
-	b.Size = size
-	b.Position = pos
-	b.BackgroundColor3 = Color3.fromRGB(72, 72, 72)
-	b.BorderColor3 = Color3.fromRGB(220, 220, 220)
-	b.BorderSizePixel = 1
-	b.Font = ClassicTheme.FontMain
-	b.Text = text
-	b.TextSize = 9
-	b.TextColor3 = Color3.fromRGB(255, 255, 255)
-	b.AutoButtonColor = true
-	b:SetAttribute("ZOffset", 8)
-	b.Parent = parent
-	return b
+-- Authentic 1:1 Habbo Console 14px pixel-art scrollbar (`^` arrow + 3x4 white-dot thumb + `v` arrow)
+-- Matches image-6.png & image-8.png pixel-for-pixel!
+local function attachLcdScrollbar(
+	parent: Instance,
+	scroll: ScrollingFrame,
+	x: number,
+	y: number,
+	height: number,
+	zBase: number?
+)
+	local z = zBase or 9
+	local SB_W = 13
+	local ARROW_H = 13
+	local THUMB_H = 15
+
+	scroll.ScrollBarThickness = 0
+
+	local rail = createLcdBox(parent, "LcdScrollbar", SB_W, height, UDim2.fromOffset(x, y), LCD_WHITE, z)
+
+	-- Up arrow button (13x13 crisp white-outlined square with pixel chevron `^`)
+	local upBtn = Instance.new("TextButton")
+	upBtn.Name = "ScrollUp"
+	upBtn.Size = UDim2.fromOffset(SB_W, ARROW_H)
+	upBtn.Position = UDim2.fromOffset(0, 0)
+	upBtn.BackgroundTransparency = 1
+	upBtn.BorderSizePixel = 0
+	upBtn.Text = ""
+	upBtn.AutoButtonColor = false
+	upBtn:SetAttribute("ZOffset", z + 2)
+	upBtn.Parent = rail
+
+	local upDiv = Instance.new("Frame")
+	upDiv.Size = UDim2.fromOffset(SB_W, 1)
+	upDiv.Position = UDim2.fromOffset(0, ARROW_H - 1)
+	upDiv.BackgroundColor3 = LCD_WHITE
+	upDiv.BorderSizePixel = 0
+	upDiv:SetAttribute("ZOffset", z + 2)
+	upDiv.Parent = upBtn
+
+	-- Crisp 5-pixel classic up chevron inside 13x13 box
+	for _, pt in { { 6, 4 }, { 5, 5 }, { 7, 5 }, { 4, 6 }, { 8, 6 }, { 3, 7 }, { 9, 7 } } do
+		local px = Instance.new("Frame")
+		px.Size = UDim2.fromOffset(1, 1)
+		px.Position = UDim2.fromOffset(pt[1], pt[2])
+		px.BackgroundColor3 = LCD_WHITE
+		px.BorderSizePixel = 0
+		px:SetAttribute("ZOffset", z + 3)
+		px.Parent = upBtn
+	end
+
+	-- Down arrow button (13x13 crisp white-outlined square with pixel chevron `v`)
+	local downBtn = Instance.new("TextButton")
+	downBtn.Name = "ScrollDown"
+	downBtn.Size = UDim2.fromOffset(SB_W, ARROW_H)
+	downBtn.Position = UDim2.fromOffset(0, height - ARROW_H)
+	downBtn.BackgroundTransparency = 1
+	downBtn.BorderSizePixel = 0
+	downBtn.Text = ""
+	downBtn.AutoButtonColor = false
+	downBtn:SetAttribute("ZOffset", z + 2)
+	downBtn.Parent = rail
+
+	local dnDiv = Instance.new("Frame")
+	dnDiv.Size = UDim2.fromOffset(SB_W, 1)
+	dnDiv.Position = UDim2.fromOffset(0, 0)
+	dnDiv.BackgroundColor3 = LCD_WHITE
+	dnDiv.BorderSizePixel = 0
+	dnDiv:SetAttribute("ZOffset", z + 2)
+	dnDiv.Parent = downBtn
+
+	for _, pt in { { 3, 5 }, { 9, 5 }, { 4, 6 }, { 8, 6 }, { 5, 7 }, { 7, 7 }, { 6, 8 } } do
+		local px = Instance.new("Frame")
+		px.Size = UDim2.fromOffset(1, 1)
+		px.Position = UDim2.fromOffset(pt[1], pt[2])
+		px.BackgroundColor3 = LCD_WHITE
+		px.BorderSizePixel = 0
+		px:SetAttribute("ZOffset", z + 3)
+		px.Parent = downBtn
+	end
+
+	-- Dotted grip thumb (13x15 with crisp white border + 3x4 white pixel dots, exact image-6 & image-8!)
+	local thumb = createLcdBox(rail, "ScrollThumb", SB_W, THUMB_H, UDim2.fromOffset(0, ARROW_H), LCD_WHITE, z + 2)
+	for row = 0, 3 do
+		for col = 0, 3 do
+			local dot = Instance.new("Frame")
+			dot.Size = UDim2.fromOffset(1, 1)
+			dot.Position = UDim2.fromOffset(3 + col * 2, 3 + row * 2)
+			dot.BackgroundColor3 = LCD_WHITE
+			dot.BorderSizePixel = 0
+			dot:SetAttribute("ZOffset", z + 3)
+			dot.Parent = thumb
+		end
+	end
+
+	local trackTop = ARROW_H
+	local trackRange = math.max(1, height - ARROW_H * 2 - THUMB_H)
+
+	local function getMaxScroll(): number
+		local viewH = math.max(1, scroll.Size.Y.Offset)
+		local canvasH = scroll.CanvasSize.Y.Offset
+		return math.max(0, canvasH - viewH)
+	end
+
+	local function getCanvasY(): number
+		local pos = scroll.CanvasPosition
+		return if pos ~= nil then pos.Y else 0
+	end
+
+	local function syncThumb()
+		local maxScroll = getMaxScroll()
+		local ratio = if maxScroll > 0 then math.clamp(getCanvasY() / maxScroll, 0, 1) else 0
+		thumb.Position = UDim2.fromOffset(0, trackTop + math.round(ratio * trackRange))
+	end
+
+	upBtn.MouseButton1Click:Connect(function()
+		local nextY = math.max(0, getCanvasY() - 32)
+		scroll.CanvasPosition = Vector2.new(0, nextY)
+		syncThumb()
+	end)
+
+	downBtn.MouseButton1Click:Connect(function()
+		local maxScroll = getMaxScroll()
+		local nextY = math.min(maxScroll, getCanvasY() + 32)
+		scroll.CanvasPosition = Vector2.new(0, nextY)
+		syncThumb()
+	end)
+
+	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(syncThumb)
+	scroll:GetPropertyChangedSignal("CanvasSize"):Connect(syncThumb)
+	syncThumb()
 end
 
-local function renderActiveTab(self: ConsoleWindowState)
-	for _, child in self._scroll:GetChildren() do
+-- Real front-facing (dir=3) Habbo Shockwave Avatar Head Portrait (exact MY INFO head in image-5.png!)
+local function renderAvatarHeadPortrait(
+	parent: Instance,
+	name: string,
+	x: number,
+	y: number,
+	figure: string,
+	gender: "M" | "F",
+	zBase: number?
+): Frame
+	local z = zBase or 8
+	local box = Instance.new("Frame")
+	box.Name = name
+	box.Size = UDim2.fromOffset(48, 48)
+	box.Position = UDim2.fromOffset(x, y)
+	box.BackgroundTransparency = 1
+	box.ClipsDescendants = true
+	box:SetAttribute("ZOffset", z)
+	box.Parent = parent
+
+	local decoded = FigureCodec.decode(figure)
+	local skin = rgbColor(FigureCodec.resolvePartRGB("hd", decoded.hd.colorId))
+	local hair = rgbColor(FigureCodec.resolvePartRGB("hr", decoded.hr.colorId))
+
+	local hdMod = if gender == "F" then "002" else "001"
+	local eyMod = if gender == "F" then "002" else "001"
+	local maleHairs = { "001", "002", "003", "004" }
+	local femaleHairs = { "501", "502", "503", "504" }
+	local hairList = if gender == "F" then femaleHairs else maleHairs
+	local hrMod = hairList[((math.max(0, decoded.hr.setId)) % #hairList) + 1]
+
+	local parts: { { key: string, tint: Color3?, zOff: number } } = {
+		{ key = "std_hd_" .. hdMod .. "_3_0", tint = skin, zOff = 1 },
+		{ key = "std_fc_001_3_0", tint = skin, zOff = 2 },
+		{ key = "std_ey_" .. eyMod .. "_3_0", tint = nil, zOff = 3 },
+		{ key = "std_hr_" .. hrMod .. "_3_0", tint = hair, zOff = 4 },
+	}
+
+	-- Anchor head cleanly inside 48x48 portrait box (head sprites have ay around 64-67)
+	local anchorX = 24
+	local anchorY = 74
+	for _, p in parts do
+		local img = Instance.new("ImageLabel")
+		img.Name = p.key
+		img.BackgroundTransparency = 1
+		img:SetAttribute("ZOffset", z + p.zOff)
+		local rect = RealV7SpriteCache.applySprite(img, "avatars", p.key, p.tint)
+		if rect ~= nil then
+			img.Size = UDim2.fromOffset(rect.w, rect.h)
+			img.Position = UDim2.fromOffset(anchorX - rect.ax, anchorY - rect.ay)
+			img.Parent = box
+		else
+			img:Destroy()
+		end
+	end
+
+	return box
+end
+
+-- Crisp underlined clickable status link inside MY INFO (exact image-5.png!)
+local function createUnderlinedLink(
+	parent: Instance,
+	name: string,
+	text: string,
+	x: number,
+	y: number,
+	highlight: boolean,
+	onClick: () -> ()
+): TextButton
+	local col = if highlight then LCD_GOLD else LCD_WHITE
+	local approxW = math.clamp(#text * 7 + 4, 60, 148)
+
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Size = UDim2.fromOffset(approxW, 16)
+	btn.Position = UDim2.fromOffset(x, y)
+	btn.BackgroundTransparency = 1
+	btn.BorderSizePixel = 0
+	btn.Text = ""
+	btn.AutoButtonColor = false
+	btn:SetAttribute("ZOffset", 8)
+	btn.Parent = parent
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "LinkText"
+	lbl.Size = UDim2.fromOffset(approxW, 14)
+	lbl.Position = UDim2.fromOffset(0, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = LCD_FONT
+	lbl.Text = text
+	lbl.TextSize = 11
+	lbl.TextColor3 = col
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl:SetAttribute("ZOffset", 9)
+	lbl.Parent = btn
+
+	local underline = Instance.new("Frame")
+	underline.Name = "Underline"
+	underline.Size = UDim2.fromOffset(math.max(20, #text * 6 + 6), 1)
+	underline.Position = UDim2.fromOffset(0, 13)
+	underline.BackgroundColor3 = col
+	underline.BorderSizePixel = 0
+	underline:SetAttribute("ZOffset", 9)
+	underline.Parent = btn
+
+	btn.MouseEnter:Connect(function()
+		lbl.TextColor3 = LCD_GOLD
+		underline.BackgroundColor3 = LCD_GOLD
+	end)
+	btn.MouseLeave:Connect(function()
+		lbl.TextColor3 = col
+		underline.BackgroundColor3 = col
+	end)
+	btn.MouseButton1Click:Connect(onClick)
+	return btn
+end
+
+local function countUnreadMessages(self: ConsoleWindowState): number
+	local n = 0
+	for _, m in self._messages do
+		if not m.read then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function countSelectedFriends(self: ConsoleWindowState): number
+	local n = 0
+	for _, f in self._friends do
+		if self._selectedFriendIds[f.userId] == true then
+			n += 1
+		end
+	end
+	return n
+end
+
+local renderCurrentView: (self: ConsoleWindowState) -> ()
+
+-- =========================================================================
+-- VIEW 1: MY INFO (Exact 1:1 match to image-5.png!)
+-- =========================================================================
+local function renderMyInfo(self: ConsoleWindowState)
+	local lcd = self._lcdContent
+
+	-- Left: Real front-facing Habbo avatar head portrait!
+	renderAvatarHeadPortrait(lcd, "SelfHeadPortrait", 12, 18, self._selfFigure, self._selfGender, 8)
+
+	-- Top-right: Bold white username (e.g. "N3")
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Name = "SelfNameLabel"
+	nameLbl.Size = UDim2.fromOffset(136, 15)
+	nameLbl.Position = UDim2.fromOffset(68, 20)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Font = ClassicTheme.FontBold
+	nameLbl.Text = self._selfName
+	nameLbl.TextSize = 12
+	nameLbl.TextColor3 = LCD_WHITE
+	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	nameLbl:SetAttribute("ZOffset", 8)
+	nameLbl.Parent = lcd
+
+	-- Below username: Crisp 1px white-outlined transparent editable Motto Box (exact image-5.png!)
+	local mottoBoxFrame = createLcdBox(lcd, "MottoInputFrame", 136, 20, UDim2.fromOffset(68, 39), LCD_WHITE, 8)
+	local mottoInput = Instance.new("TextBox")
+	mottoInput.Name = "ConsoleMottoInput"
+	mottoInput.Size = UDim2.fromOffset(128, 16)
+	mottoInput.Position = UDim2.fromOffset(4, 2)
+	mottoInput.BackgroundTransparency = 1
+	mottoInput.BorderSizePixel = 0
+	mottoInput.Font = LCD_FONT
+	mottoInput.Text = self._selfMotto
+	mottoInput.PlaceholderText = ""
+	mottoInput.TextSize = 11
+	mottoInput.TextColor3 = LCD_WHITE
+	mottoInput.ClearTextOnFocus = false
+	mottoInput.TextXAlignment = Enum.TextXAlignment.Left
+	mottoInput:SetAttribute("ZOffset", 9)
+	mottoInput.Parent = mottoBoxFrame
+
+	mottoInput.FocusLost:Connect(function()
+		local cleaned = string.gsub(mottoInput.Text, "^%s*(.-)%s*$", "%1")
+		if cleaned ~= self._selfMotto then
+			self._selfMotto = cleaned
+			if self._callbacks.onUpdateMotto ~= nil then
+				self._callbacks.onUpdateMotto(cleaned)
+			end
+		end
+	end)
+
+	-- Middle: Full-width crisp white dashed divider (`con_dotted_line`)
+	createLcdDivider(lcd, "MyInfoDivider", 206, 10, 94, 8)
+
+	-- Bottom: 3 exact underlined clickable status counters (image-5.png!)
+	local unreadMsgs = countUnreadMessages(self)
+	local reqCount = #self._requests
+	local notifCount = #self._notifications
+
+	createUnderlinedLink(
+		lcd,
+		"NewMessagesLink",
+		string.format("%d New Message(s)", unreadMsgs),
+		68,
+		118,
+		unreadMsgs > 0,
+		function()
+			self._view = "inbox"
+			self._inboxIndex = math.max(1, #self._messages)
+			renderCurrentView(self)
+		end
+	)
+
+	createUnderlinedLink(
+		lcd,
+		"FriendRequestsLink",
+		string.format("%d Friend Request(s)", reqCount),
+		68,
+		138,
+		reqCount > 0,
+		function()
+			self._view = "requests"
+			renderCurrentView(self)
+		end
+	)
+
+	createUnderlinedLink(
+		lcd,
+		"NotificationsLink",
+		string.format("%d Notification(s)", notifCount),
+		68,
+		158,
+		notifCount > 0,
+		function()
+			self._view = "notifications"
+			renderCurrentView(self)
+		end
+	)
+end
+
+-- =========================================================================
+-- VIEW 2: FRIENDS (Exact 1:1 match to image-6.png!)
+-- =========================================================================
+local function renderFriends(self: ConsoleWindowState)
+	local lcd = self._lcdContent
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "FriendsScroll"
+	scroll.Size = UDim2.fromOffset(194, 156)
+	scroll.Position = UDim2.fromOffset(10, 8)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 0
+	scroll.CanvasSize = UDim2.fromOffset(0, 156)
+	scroll:SetAttribute("ZOffset", 7)
+	scroll.Parent = lcd
+
+	local y = 2
+	if #self._friends == 0 then
+		-- Exact classic empty friends text from image-6.png!
+		local emp = Instance.new("TextLabel")
+		emp.Name = "EmptyFriendsText"
+		emp.Size = UDim2.fromOffset(188, 64)
+		emp.Position = UDim2.fromOffset(2, 2)
+		emp.BackgroundTransparency = 1
+		emp.Font = LCD_FONT
+		emp.Text = "You have no Friends on your list.\nYou can send Friend Requests using\nthe 'search' button."
+		emp.TextSize = 11
+		emp.TextColor3 = LCD_WHITE
+		emp.TextWrapped = true
+		emp.TextXAlignment = Enum.TextXAlignment.Left
+		emp.TextYAlignment = Enum.TextYAlignment.Top
+		emp:SetAttribute("ZOffset", 8)
+		emp.Parent = scroll
+		y = 70
+	else
+		for idx, f in self._friends do
+			local fid = f.userId
+			local isChecked = (self._selectedFriendIds[fid] == true)
+
+			-- Authentic `console_check_on` / `console_check_off` (11x11) multi-select checkbox!
+			local chkBtn = Instance.new("TextButton")
+			chkBtn.Name = "Chk_" .. tostring(fid)
+			chkBtn.Size = UDim2.fromOffset(15, 17)
+			chkBtn.Position = UDim2.fromOffset(2, y + 2)
+			chkBtn.BackgroundTransparency = 1
+			chkBtn.Text = ""
+			chkBtn:SetAttribute("ZOffset", 8)
+			chkBtn.Parent = scroll
+
+			local chkImg = Instance.new("ImageLabel")
+			chkImg.Size = UDim2.fromOffset(11, 11)
+			chkImg.Position = UDim2.fromOffset(1, 3)
+			chkImg.BackgroundTransparency = 1
+			chkImg:SetAttribute("ZOffset", 9)
+			RealV7SpriteCache.applySprite(chkImg, "ui_chrome", if isChecked then "console_check_on" else "console_check_off")
+			chkImg.Parent = chkBtn
+
+			chkBtn.MouseButton1Click:Connect(function()
+				self._selectedFriendIds[fid] = not (self._selectedFriendIds[fid] == true)
+				renderCurrentView(self)
+			end)
+
+			-- Real `console_buddy_head` (15x17, dimmed when offline!)
+			local head = Instance.new("ImageLabel")
+			head.Name = "Head_" .. tostring(fid)
+			head.Size = UDim2.fromOffset(15, 17)
+			head.Position = UDim2.fromOffset(18, y + 2)
+			head.BackgroundTransparency = 1
+			head.ImageTransparency = if f.online then 0 else 0.55
+			head:SetAttribute("ZOffset", 8)
+			RealV7SpriteCache.applySprite(head, "ui_chrome", "console_buddy_head")
+			head.Parent = scroll
+
+			-- Name + Online/Room status
+			local nameLbl = Instance.new("TextLabel")
+			nameLbl.Name = "Name_" .. tostring(fid)
+			nameLbl.Size = UDim2.fromOffset(108, 14)
+			nameLbl.Position = UDim2.fromOffset(37, y)
+			nameLbl.BackgroundTransparency = 1
+			nameLbl.Font = ClassicTheme.FontBold
+			nameLbl.Text = f.name
+			nameLbl.TextSize = 11
+			nameLbl.TextColor3 = if f.online then LCD_WHITE else LCD_MUTED
+			nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl:SetAttribute("ZOffset", 8)
+			nameLbl.Parent = scroll
+
+			local statusTxt = if f.online
+				then (if f.roomName ~= nil then ("In: " .. f.roomName) else "Hotel View")
+				else "offline"
+			local locLbl = Instance.new("TextLabel")
+			locLbl.Name = "Loc_" .. tostring(fid)
+			locLbl.Size = UDim2.fromOffset(110, 12)
+			locLbl.Position = UDim2.fromOffset(37, y + 14)
+			locLbl.BackgroundTransparency = 1
+			locLbl.Font = LCD_FONT
+			locLbl.Text = statusTxt
+			locLbl.TextSize = 9
+			locLbl.TextColor3 = if f.online then LCD_GREEN else LCD_MUTED
+			locLbl.TextXAlignment = Enum.TextXAlignment.Left
+			locLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			locLbl:SetAttribute("ZOffset", 8)
+			locLbl.Parent = scroll
+
+			-- Inline Follow pill when online in a room
+			if f.online and f.roomId ~= nil then
+				local goBtn = createLcdPillButton(scroll, "Go_" .. tostring(fid), "Go", 32, 16, UDim2.fromOffset(154, y + 4), true, 8)
+				goBtn.MouseButton1Click:Connect(function()
+					self._callbacks.onFollowFriend(fid)
+				end)
+			end
+
+			y += 30
+			if idx < #self._friends then
+				createLcdDivider(scroll, "Div_" .. tostring(idx), 186, 2, y + 1, 8)
+				y += 6
+			end
+		end
+	end
+
+	scroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 6, 156))
+	attachLcdScrollbar(lcd, scroll, 206, 8, 156, 9)
+
+	-- Bottom action bar matching image-6.png pixel-for-pixel: `[?]`  `[Compose A Message]`  `[Remove]`
+	local helpBox = createLcdBox(lcd, "MiniHelpBox", 15, 16, UDim2.fromOffset(16, 173), LCD_WHITE, 8)
+	local helpBtn = Instance.new("TextButton")
+	helpBtn.Name = "MiniHelp"
+	helpBtn.Size = UDim2.fromScale(1, 1)
+	helpBtn.BackgroundTransparency = 1
+	helpBtn.Font = LCD_FONT
+	helpBtn.Text = "?"
+	helpBtn.TextSize = 11
+	helpBtn.TextColor3 = LCD_WHITE
+	helpBtn:SetAttribute("ZOffset", 9)
+	helpBtn.Parent = helpBox
+	helpBtn.MouseButton1Click:Connect(function()
+		self._activeTab = "help"
+		self._view = "help"
+		renderCurrentView(self)
+	end)
+
+	local selCount = countSelectedFriends(self)
+	local canCompose = (#self._friends > 0)
+	local composeBtn = createLcdPillButton(
+		lcd,
+		"ComposeBtn",
+		"Compose A Message",
+		112,
+		20,
+		UDim2.fromOffset(38, 171),
+		true,
+		8
+	)
+	composeBtn.MouseButton1Click:Connect(function()
+		local targets: { { userId: number, name: string } } = {}
+		for _, f in self._friends do
+			if self._selectedFriendIds[f.userId] == true then
+				table.insert(targets, { userId = f.userId, name = f.name })
+			end
+		end
+		if #targets == 0 and canCompose then
+			table.insert(targets, { userId = self._friends[1].userId, name = self._friends[1].name })
+		end
+		if #targets == 0 then
+			-- No friends yet: guide player to FIND tab seamlessly!
+			self._activeTab = "find"
+			self._view = "find"
+			self._searchFeedback = "Search for a Habbo to add first!"
+			renderCurrentView(self)
+			return
+		end
+		self._composeTargets = targets
+		self._view = "compose"
+		renderCurrentView(self)
+	end)
+
+	local canRemove = (selCount > 0)
+	local removeBtn = createLcdPillButton(
+		lcd,
+		"RemoveBtn",
+		"Remove",
+		52,
+		20,
+		UDim2.fromOffset(162, 171),
+		canRemove,
+		8
+	)
+	if canRemove then
+		removeBtn.MouseButton1Click:Connect(function()
+			for _, f in self._friends do
+				if self._selectedFriendIds[f.userId] == true then
+					self._selectedFriendIds[f.userId] = nil
+					self._callbacks.onRemoveFriend(f.userId)
+				end
+			end
+			renderCurrentView(self)
+		end)
+	end
+end
+
+-- =========================================================================
+-- VIEW 3: FIND (Exact 1:1 match to image-7.png!)
+-- =========================================================================
+local function renderFind(self: ConsoleWindowState)
+	local lcd = self._lcdContent
+
+	-- Top Search Input Box (1px white outline, transparent scanlines!)
+	local searchBoxFrame = createLcdBox(lcd, "SearchInputFrame", 132, 20, UDim2.fromOffset(14, 15), LCD_WHITE, 8)
+	local searchInput = Instance.new("TextBox")
+	searchInput.Name = "ConsoleSearchInput"
+	searchInput.Size = UDim2.fromOffset(124, 16)
+	searchInput.Position = UDim2.fromOffset(4, 2)
+	searchInput.BackgroundTransparency = 1
+	searchInput.BorderSizePixel = 0
+	searchInput.Font = LCD_FONT
+	searchInput.Text = self._searchQuery
+	searchInput.PlaceholderText = ""
+	searchInput.TextSize = 11
+	searchInput.TextColor3 = LCD_WHITE
+	searchInput.ClearTextOnFocus = false
+	searchInput.TextXAlignment = Enum.TextXAlignment.Left
+	searchInput:SetAttribute("ZOffset", 9)
+	searchInput.Parent = searchBoxFrame
+
+	local function runSearch()
+		local q = string.gsub(searchInput.Text, "^%s*(.-)%s*$", "%1")
+		self._searchQuery = q
+		self._searchFeedback = ""
+		if q == "" then
+			self._searchPerformed = false
+			self._searchResults = {}
+			self._selectedSearchUserId = nil
+			renderCurrentView(self)
+			return
+		end
+		self._searchPerformed = true
+		if self._callbacks.onSearchUsers ~= nil then
+			self._callbacks.onSearchUsers(q)
+		end
+	end
+
+	local searchBtn = createLcdPillButton(lcd, "SearchBtn", "Search", 48, 20, UDim2.fromOffset(158, 15), true, 8)
+	searchBtn.MouseButton1Click:Connect(runSearch)
+	searchInput.FocusLost:Connect(function(enterPressed: boolean)
+		self._searchQuery = searchInput.Text
+		if enterPressed then
+			runSearch()
+		end
+	end)
+
+	-- Middle Results Box (194x116 crisp 1px white outline + horizontal dashed divider right across middle, exact image-7.png!)
+	local resBox = createLcdBox(lcd, "SearchResultBox", 194, 114, UDim2.fromOffset(14, 43), LCD_WHITE, 8)
+	createLcdDivider(resBox, "FindSplitDivider", 190, 2, 62, 9)
+
+	-- Find currently selected search match
+	local selectedMatch: SearchMatch? = nil
+	for _, m in self._searchResults do
+		if m.userId == self._selectedSearchUserId then
+			selectedMatch = m
+			break
+		end
+	end
+	if selectedMatch == nil and #self._searchResults > 0 then
+		selectedMatch = self._searchResults[1]
+		self._selectedSearchUserId = selectedMatch.userId
+	end
+
+	if selectedMatch ~= nil then
+		-- Upper half of results frame: real Habbo head portrait + Name + Online/Room status!
+		renderAvatarHeadPortrait(resBox, "FoundHead", 6, 6, selectedMatch.figure, selectedMatch.gender, 9)
+
+		local fName = Instance.new("TextLabel")
+		fName.Name = "FoundName"
+		fName.Size = UDim2.fromOffset(128, 15)
+		fName.Position = UDim2.fromOffset(58, 10)
+		fName.BackgroundTransparency = 1
+		fName.Font = ClassicTheme.FontBold
+		fName.Text = selectedMatch.name
+		fName.TextSize = 11
+		fName.TextColor3 = LCD_WHITE
+		fName.TextXAlignment = Enum.TextXAlignment.Left
+		fName.TextTruncate = Enum.TextTruncate.AtEnd
+		fName:SetAttribute("ZOffset", 9)
+		fName.Parent = resBox
+
+		local statusStr = if selectedMatch.online
+			then (if selectedMatch.roomName ~= nil then ("In: " .. selectedMatch.roomName) else "Online (Hotel View)")
+			else "Offline"
+		local fStatus = Instance.new("TextLabel")
+		fStatus.Name = "FoundStatus"
+		fStatus.Size = UDim2.fromOffset(128, 14)
+		fStatus.Position = UDim2.fromOffset(58, 27)
+		fStatus.BackgroundTransparency = 1
+		fStatus.Font = LCD_FONT
+		fStatus.Text = statusStr
+		fStatus.TextSize = 10
+		fStatus.TextColor3 = if selectedMatch.online then LCD_GREEN else LCD_MUTED
+		fStatus.TextXAlignment = Enum.TextXAlignment.Left
+		fStatus.TextTruncate = Enum.TextTruncate.AtEnd
+		fStatus:SetAttribute("ZOffset", 9)
+		fStatus.Parent = resBox
+
+		local friendNote = if selectedMatch.isFriend then "(Already on Friends list)" else ""
+		if friendNote ~= "" then
+			local fnLbl = Instance.new("TextLabel")
+			fnLbl.Size = UDim2.fromOffset(128, 12)
+			fnLbl.Position = UDim2.fromOffset(58, 43)
+			fnLbl.BackgroundTransparency = 1
+			fnLbl.Font = LCD_FONT
+			fnLbl.Text = friendNote
+			fnLbl.TextSize = 9
+			fnLbl.TextColor3 = LCD_GOLD
+			fnLbl.TextXAlignment = Enum.TextXAlignment.Left
+			fnLbl:SetAttribute("ZOffset", 9)
+			fnLbl.Parent = resBox
+		end
+
+		-- Lower half of results frame: Motto + clickable switcher if multiple matches!
+		local mottoTxt = if selectedMatch.motto ~= "" then selectedMatch.motto else "No motto set."
+		local fMotto = Instance.new("TextLabel")
+		fMotto.Name = "FoundMotto"
+		fMotto.Size = UDim2.fromOffset(182, 24)
+		fMotto.Position = UDim2.fromOffset(6, 67)
+		fMotto.BackgroundTransparency = 1
+		fMotto.Font = LCD_FONT
+		fMotto.Text = mottoTxt
+		fMotto.TextSize = 10
+		fMotto.TextColor3 = LCD_WHITE
+		fMotto.TextWrapped = true
+		fMotto.TextXAlignment = Enum.TextXAlignment.Left
+		fMotto.TextYAlignment = Enum.TextYAlignment.Top
+		fMotto:SetAttribute("ZOffset", 9)
+		fMotto.Parent = resBox
+
+		if #self._searchResults > 1 then
+			local mx = 6
+			for idx, m in self._searchResults do
+				if idx > 3 then
+					break
+				end
+				local active = (m.userId == selectedMatch.userId)
+				local chip = createLcdPillButton(resBox, "Hit_" .. tostring(idx), m.name, 58, 16, UDim2.fromOffset(mx, 93), active, 9)
+				chip.Active = true
+				chip.MouseButton1Click:Connect(function()
+					self._selectedSearchUserId = m.userId
+					renderCurrentView(self)
+				end)
+				mx += 61
+			end
+		elseif self._searchFeedback ~= "" then
+			local fb = Instance.new("TextLabel")
+			fb.Size = UDim2.fromOffset(182, 14)
+			fb.Position = UDim2.fromOffset(6, 94)
+			fb.BackgroundTransparency = 1
+			fb.Font = LCD_FONT
+			fb.Text = self._searchFeedback
+			fb.TextSize = 10
+			fb.TextColor3 = LCD_GOLD
+			fb.TextXAlignment = Enum.TextXAlignment.Left
+			fb:SetAttribute("ZOffset", 9)
+			fb.Parent = resBox
+		end
+	elseif self._searchPerformed then
+		local noRes = Instance.new("TextLabel")
+		noRes.Name = "NoResultsText"
+		noRes.Size = UDim2.fromOffset(180, 40)
+		noRes.Position = UDim2.fromOffset(8, 12)
+		noRes.BackgroundTransparency = 1
+		noRes.Font = LCD_FONT
+		noRes.Text = string.format("No Habbo named '%s' found.", self._searchQuery)
+		noRes.TextSize = 11
+		noRes.TextColor3 = LCD_WHITE
+		noRes.TextWrapped = true
+		noRes.TextXAlignment = Enum.TextXAlignment.Left
+		noRes.TextYAlignment = Enum.TextYAlignment.Top
+		noRes:SetAttribute("ZOffset", 9)
+		noRes.Parent = resBox
+	elseif self._searchFeedback ~= "" then
+		local fb = Instance.new("TextLabel")
+		fb.Size = UDim2.fromOffset(180, 36)
+		fb.Position = UDim2.fromOffset(8, 12)
+		fb.BackgroundTransparency = 1
+		fb.Font = LCD_FONT
+		fb.Text = self._searchFeedback
+		fb.TextSize = 10
+		fb.TextColor3 = LCD_GOLD
+		fb.TextWrapped = true
+		fb.TextXAlignment = Enum.TextXAlignment.Left
+		fb.TextYAlignment = Enum.TextYAlignment.Top
+		fb:SetAttribute("ZOffset", 9)
+		fb.Parent = resBox
+	end
+
+	-- Bottom button: `[Ask To Become A Friend]` (disabled grey until a non-friend Habbo is selected, exact image-7.png!)
+	local canAsk = (selectedMatch ~= nil and not selectedMatch.isFriend)
+	local askBtn = createLcdPillButton(
+		lcd,
+		"AskFriendBtn",
+		"Ask To Become A Friend",
+		136,
+		20,
+		UDim2.fromOffset(14, 166),
+		canAsk,
+		8
+	)
+	if canAsk and selectedMatch ~= nil then
+		local targetId = selectedMatch.userId
+		local targetName = selectedMatch.name
+		askBtn.MouseButton1Click:Connect(function()
+			if self._callbacks.onAddFriend ~= nil then
+				self._callbacks.onAddFriend(targetId, targetName)
+			end
+			self._searchFeedback = "Friend Request sent to " .. targetName .. "!"
+			table.insert(self._notifications, "Sent Friend Request to " .. targetName .. ".")
+			renderCurrentView(self)
+		end)
+	end
+end
+
+-- =========================================================================
+-- VIEW 4: HELP (Exact 1:1 match to image-8.png!)
+-- =========================================================================
+local function renderHelp(self: ConsoleWindowState)
+	local lcd = self._lcdContent
+
+	local hdr = Instance.new("TextLabel")
+	hdr.Name = "HelpHeader"
+	hdr.Size = UDim2.fromOffset(196, 16)
+	hdr.Position = UDim2.fromOffset(14, 14)
+	hdr.BackgroundTransparency = 1
+	hdr.Font = ClassicTheme.FontBold
+	hdr.Text = "Habbo Console Help"
+	hdr.TextSize = 12
+	hdr.TextColor3 = LCD_WHITE
+	hdr.TextXAlignment = Enum.TextXAlignment.Left
+	hdr:SetAttribute("ZOffset", 8)
+	hdr.Parent = lcd
+
+	-- Crisp 1px white-outlined scrollable help box with 13px pixel scrollbar flush on right (exact image-8.png!)
+	local helpBox = createLcdBox(lcd, "HelpTextBox", 196, 140, UDim2.fromOffset(14, 36), LCD_WHITE, 8)
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "HelpScroll"
+	scroll.Size = UDim2.fromOffset(176, 132)
+	scroll.Position = UDim2.fromOffset(5, 4)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 0
+	scroll.CanvasSize = UDim2.fromOffset(0, 270)
+	scroll:SetAttribute("ZOffset", 9)
+	scroll.Parent = helpBox
+
+	local bodyTxt = Instance.new("TextLabel")
+	bodyTxt.Name = "HelpBodyText"
+	bodyTxt.Size = UDim2.fromOffset(172, 260)
+	bodyTxt.Position = UDim2.fromOffset(0, 0)
+	bodyTxt.BackgroundTransparency = 1
+	bodyTxt.Font = LCD_FONT
+	bodyTxt.Text = "You can use the Habbo Console\n"
+		.. "to keep in constant contact with\n"
+		.. "your friends using instant\n"
+		.. "messages.\n\n"
+		.. "MY INFO:\n"
+		.. "Edit your personal motto and\n"
+		.. "read New Messages, Friend\n"
+		.. "Requests and Notifications.\n\n"
+		.. "FRIENDS:\n"
+		.. "Tick friends to Compose A\n"
+		.. "Message, Follow them into\n"
+		.. "rooms, or Remove them.\n\n"
+		.. "FIND:\n"
+		.. "Search for Habbos by name and\n"
+		.. "Ask To Become A Friend."
+	bodyTxt.TextSize = 11
+	bodyTxt.TextColor3 = LCD_WHITE
+	bodyTxt.TextWrapped = true
+	bodyTxt.TextXAlignment = Enum.TextXAlignment.Left
+	bodyTxt.TextYAlignment = Enum.TextYAlignment.Top
+	bodyTxt:SetAttribute("ZOffset", 10)
+	bodyTxt.Parent = scroll
+
+	attachLcdScrollbar(helpBox, scroll, 183, 0, 140, 10)
+end
+
+-- =========================================================================
+-- SUB-VIEW 5: INBOX / READ MESSAGES (from MY INFO -> "N New Message(s)")
+-- =========================================================================
+local function renderInbox(self: ConsoleWindowState)
+	local lcd = self._lcdContent
+
+	local hdr = Instance.new("TextLabel")
+	hdr.Size = UDim2.fromOffset(196, 15)
+	hdr.Position = UDim2.fromOffset(14, 10)
+	hdr.BackgroundTransparency = 1
+	hdr.Font = ClassicTheme.FontBold
+	hdr.Text = string.format("Inbox (%d message%s)", #self._messages, if #self._messages == 1 then "" else "s")
+	hdr.TextSize = 11
+	hdr.TextColor3 = LCD_GOLD
+	hdr.TextXAlignment = Enum.TextXAlignment.Left
+	hdr:SetAttribute("ZOffset", 8)
+	hdr.Parent = lcd
+
+	if #self._messages == 0 then
+		local box = createLcdBox(lcd, "InboxEmptyBox", 196, 126, UDim2.fromOffset(14, 30), LCD_WHITE, 8)
+		local emp = Instance.new("TextLabel")
+		emp.Size = UDim2.fromOffset(184, 60)
+		emp.Position = UDim2.fromOffset(6, 8)
+		emp.BackgroundTransparency = 1
+		emp.Font = LCD_FONT
+		emp.Text = "You have no messages.\n\nGo to FRIENDS and press\n'Compose A Message' to write!"
+		emp.TextSize = 11
+		emp.TextColor3 = LCD_WHITE
+		emp.TextWrapped = true
+		emp.TextXAlignment = Enum.TextXAlignment.Left
+		emp.TextYAlignment = Enum.TextYAlignment.Top
+		emp:SetAttribute("ZOffset", 9)
+		emp.Parent = box
+
+		local backBtn = createLcdPillButton(lcd, "InboxBack", "Back", 54, 20, UDim2.fromOffset(14, 166), true, 8)
+		backBtn.MouseButton1Click:Connect(function()
+			self._view = "myinfo"
+			renderCurrentView(self)
+		end)
+		return
+	end
+
+	local idx = math.clamp(self._inboxIndex, 1, #self._messages)
+	self._inboxIndex = idx
+	local msg = self._messages[idx]
+	msg.read = true
+
+	local fromLbl = Instance.new("TextLabel")
+	fromLbl.Size = UDim2.fromOffset(196, 14)
+	fromLbl.Position = UDim2.fromOffset(14, 27)
+	fromLbl.BackgroundTransparency = 1
+	fromLbl.Font = LCD_FONT
+	fromLbl.Text = string.format("From: %s  (%d/%d)", msg.fromName, idx, #self._messages)
+	fromLbl.TextSize = 10
+	fromLbl.TextColor3 = LCD_WHITE
+	fromLbl.TextXAlignment = Enum.TextXAlignment.Left
+	fromLbl:SetAttribute("ZOffset", 8)
+	fromLbl.Parent = lcd
+
+	local msgBox = createLcdBox(lcd, "InboxMsgBox", 196, 110, UDim2.fromOffset(14, 44), LCD_WHITE, 8)
+	local msgTxt = Instance.new("TextLabel")
+	msgTxt.Size = UDim2.fromOffset(184, 100)
+	msgTxt.Position = UDim2.fromOffset(6, 5)
+	msgTxt.BackgroundTransparency = 1
+	msgTxt.Font = LCD_FONT
+	msgTxt.Text = msg.text
+	msgTxt.TextSize = 11
+	msgTxt.TextColor3 = LCD_WHITE
+	msgTxt.TextWrapped = true
+	msgTxt.TextXAlignment = Enum.TextXAlignment.Left
+	msgTxt.TextYAlignment = Enum.TextYAlignment.Top
+	msgTxt:SetAttribute("ZOffset", 9)
+	msgTxt.Parent = msgBox
+
+	local replyBtn = createLcdPillButton(lcd, "ReplyBtn", "Reply", 46, 20, UDim2.fromOffset(14, 164), true, 8)
+	replyBtn.MouseButton1Click:Connect(function()
+		self._composeTargets = { { userId = msg.fromUserId, name = msg.fromName } }
+		self._view = "compose"
+		renderCurrentView(self)
+	end)
+
+	local delBtn = createLcdPillButton(lcd, "DeleteMsgBtn", "Delete", 48, 20, UDim2.fromOffset(64, 164), true, 8)
+	delBtn.MouseButton1Click:Connect(function()
+		table.remove(self._messages, idx)
+		self._inboxIndex = math.max(1, math.min(idx, #self._messages))
+		renderCurrentView(self)
+	end)
+
+	local prevBtn = createLcdPillButton(lcd, "PrevMsg", "<", 20, 20, UDim2.fromOffset(116, 164), idx > 1, 8)
+	if idx > 1 then
+		prevBtn.MouseButton1Click:Connect(function()
+			self._inboxIndex = idx - 1
+			renderCurrentView(self)
+		end)
+	end
+
+	local nextBtn = createLcdPillButton(lcd, "NextMsg", ">", 20, 20, UDim2.fromOffset(139, 164), idx < #self._messages, 8)
+	if idx < #self._messages then
+		nextBtn.MouseButton1Click:Connect(function()
+			self._inboxIndex = idx + 1
+			renderCurrentView(self)
+		end)
+	end
+
+	local backBtn = createLcdPillButton(lcd, "InboxBack", "Back", 46, 20, UDim2.fromOffset(164, 164), true, 8)
+	backBtn.MouseButton1Click:Connect(function()
+		self._view = "myinfo"
+		renderCurrentView(self)
+	end)
+end
+
+-- =========================================================================
+-- SUB-VIEW 6: COMPOSE MESSAGE (from FRIENDS -> [Compose A Message] or Inbox Reply)
+-- =========================================================================
+local function renderCompose(self: ConsoleWindowState)
+	local lcd = self._lcdContent
+
+	local names: { string } = {}
+	for _, t in self._composeTargets do
+		table.insert(names, t.name)
+	end
+	local toHeader = Instance.new("TextLabel")
+	toHeader.Name = "ComposeToLabel"
+	toHeader.Size = UDim2.fromOffset(196, 16)
+	toHeader.Position = UDim2.fromOffset(14, 12)
+	toHeader.BackgroundTransparency = 1
+	toHeader.Font = ClassicTheme.FontBold
+	toHeader.Text = "To: " .. (if #names > 0 then table.concat(names, ", ") else "(none)")
+	toHeader.TextSize = 11
+	toHeader.TextColor3 = LCD_GOLD
+	toHeader.TextXAlignment = Enum.TextXAlignment.Left
+	toHeader.TextTruncate = Enum.TextTruncate.AtEnd
+	toHeader:SetAttribute("ZOffset", 8)
+	toHeader.Parent = lcd
+
+	local box = createLcdBox(lcd, "ComposeTextBoxFrame", 196, 124, UDim2.fromOffset(14, 32), LCD_WHITE, 8)
+	local input = Instance.new("TextBox")
+	input.Name = "ComposeInput"
+	input.Size = UDim2.fromOffset(186, 114)
+	input.Position = UDim2.fromOffset(5, 5)
+	input.BackgroundTransparency = 1
+	input.BorderSizePixel = 0
+	input.Font = LCD_FONT
+	input.Text = self._composeDraft
+	input.PlaceholderText = "Type your instant message..."
+	input.TextSize = 11
+	input.TextColor3 = LCD_WHITE
+	input.TextWrapped = true
+	input.ClearTextOnFocus = false
+	input.TextXAlignment = Enum.TextXAlignment.Left
+	input.TextYAlignment = Enum.TextYAlignment.Top
+	input:SetAttribute("ZOffset", 9)
+	input.Parent = box
+
+	local function doSend()
+		local txt = string.gsub(input.Text, "^%s*(.-)%s*$", "%1")
+		if txt == "" or #self._composeTargets == 0 then
+			return
+		end
+		for _, t in self._composeTargets do
+			self._callbacks.onSendPM(t.userId, txt)
+		end
+		self._composeDraft = ""
+		table.insert(self._notifications, "Message sent to " .. table.concat(names, ", ") .. ".")
+		self._view = "friends"
+		self._activeTab = "friends"
+		renderCurrentView(self)
+	end
+
+	local sendBtn = createLcdPillButton(lcd, "SendPmBtn", "Send", 64, 20, UDim2.fromOffset(14, 166), #self._composeTargets > 0, 8)
+	if #self._composeTargets > 0 then
+		sendBtn.MouseButton1Click:Connect(doSend)
+	end
+
+	local cancelBtn = createLcdPillButton(lcd, "CancelPmBtn", "Cancel", 64, 20, UDim2.fromOffset(146, 166), true, 8)
+	cancelBtn.MouseButton1Click:Connect(function()
+		self._composeDraft = ""
+		self._view = "friends"
+		self._activeTab = "friends"
+		renderCurrentView(self)
+	end)
+end
+
+-- =========================================================================
+-- SUB-VIEW 7: INCOMING FRIEND REQUESTS (from MY INFO -> "N Friend Request(s)")
+-- =========================================================================
+local function renderRequests(self: ConsoleWindowState)
+	local lcd = self._lcdContent
+
+	local hdr = Instance.new("TextLabel")
+	hdr.Size = UDim2.fromOffset(196, 15)
+	hdr.Position = UDim2.fromOffset(14, 10)
+	hdr.BackgroundTransparency = 1
+	hdr.Font = ClassicTheme.FontBold
+	hdr.Text = string.format("Friend Requests (%d)", #self._requests)
+	hdr.TextSize = 11
+	hdr.TextColor3 = LCD_GOLD
+	hdr.TextXAlignment = Enum.TextXAlignment.Left
+	hdr:SetAttribute("ZOffset", 8)
+	hdr.Parent = lcd
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "RequestsScroll"
+	scroll.Size = UDim2.fromOffset(186, 128)
+	scroll.Position = UDim2.fromOffset(14, 28)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 0
+	scroll:SetAttribute("ZOffset", 8)
+	scroll.Parent = lcd
+
+	local y = 2
+	if #self._requests == 0 then
+		local emp = Instance.new("TextLabel")
+		emp.Size = UDim2.fromOffset(180, 44)
+		emp.Position = UDim2.fromOffset(2, 6)
+		emp.BackgroundTransparency = 1
+		emp.Font = LCD_FONT
+		emp.Text = "You have no pending\nFriend Requests."
+		emp.TextSize = 11
+		emp.TextColor3 = LCD_WHITE
+		emp.TextWrapped = true
+		emp.TextXAlignment = Enum.TextXAlignment.Left
+		emp.TextYAlignment = Enum.TextYAlignment.Top
+		emp:SetAttribute("ZOffset", 9)
+		emp.Parent = scroll
+		y = 50
+	else
+		for idx, req in self._requests do
+			local rid = req.fromUserId
+			local rName = Instance.new("TextLabel")
+			rName.Size = UDim2.fromOffset(180, 14)
+			rName.Position = UDim2.fromOffset(2, y)
+			rName.BackgroundTransparency = 1
+			rName.Font = ClassicTheme.FontBold
+			rName.Text = req.fromName .. " asks to be friends"
+			rName.TextSize = 10
+			rName.TextColor3 = LCD_WHITE
+			rName.TextXAlignment = Enum.TextXAlignment.Left
+			rName.TextTruncate = Enum.TextTruncate.AtEnd
+			rName:SetAttribute("ZOffset", 9)
+			rName.Parent = scroll
+
+			local accBtn = createLcdPillButton(scroll, "Acc_" .. tostring(rid), "Accept", 56, 17, UDim2.fromOffset(2, y + 16), true, 9)
+			accBtn.MouseButton1Click:Connect(function()
+				self._callbacks.onRespondRequest(rid, true)
+			end)
+
+			local decBtn = createLcdPillButton(scroll, "Dec_" .. tostring(rid), "Decline", 56, 17, UDim2.fromOffset(64, y + 16), true, 9)
+			decBtn.MouseButton1Click:Connect(function()
+				self._callbacks.onRespondRequest(rid, false)
+			end)
+
+			y += 38
+			if idx < #self._requests then
+				createLcdDivider(scroll, "ReqDiv_" .. tostring(idx), 180, 2, y, 9)
+				y += 6
+			end
+		end
+	end
+
+	scroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 6, 128))
+	attachLcdScrollbar(lcd, scroll, 204, 28, 128, 9)
+
+	local backBtn = createLcdPillButton(lcd, "ReqBackBtn", "Back", 54, 20, UDim2.fromOffset(14, 166), true, 8)
+	backBtn.MouseButton1Click:Connect(function()
+		self._view = "myinfo"
+		renderCurrentView(self)
+	end)
+end
+
+-- =========================================================================
+-- SUB-VIEW 8: NOTIFICATIONS (from MY INFO -> "N Notification(s)")
+-- =========================================================================
+local function renderNotifications(self: ConsoleWindowState)
+	local lcd = self._lcdContent
+
+	local hdr = Instance.new("TextLabel")
+	hdr.Size = UDim2.fromOffset(196, 15)
+	hdr.Position = UDim2.fromOffset(14, 10)
+	hdr.BackgroundTransparency = 1
+	hdr.Font = ClassicTheme.FontBold
+	hdr.Text = string.format("Notifications (%d)", #self._notifications)
+	hdr.TextSize = 11
+	hdr.TextColor3 = LCD_GOLD
+	hdr.TextXAlignment = Enum.TextXAlignment.Left
+	hdr:SetAttribute("ZOffset", 8)
+	hdr.Parent = lcd
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "NotifScroll"
+	scroll.Size = UDim2.fromOffset(186, 128)
+	scroll.Position = UDim2.fromOffset(14, 28)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 0
+	scroll:SetAttribute("ZOffset", 8)
+	scroll.Parent = lcd
+
+	local y = 2
+	if #self._notifications == 0 then
+		local emp = Instance.new("TextLabel")
+		emp.Size = UDim2.fromOffset(180, 44)
+		emp.Position = UDim2.fromOffset(2, 6)
+		emp.BackgroundTransparency = 1
+		emp.Font = LCD_FONT
+		emp.Text = "No new notifications."
+		emp.TextSize = 11
+		emp.TextColor3 = LCD_WHITE
+		emp.TextXAlignment = Enum.TextXAlignment.Left
+		emp.TextYAlignment = Enum.TextYAlignment.Top
+		emp:SetAttribute("ZOffset", 9)
+		emp.Parent = scroll
+		y = 50
+	else
+		for idx = #self._notifications, 1, -1 do
+			local line = Instance.new("TextLabel")
+			line.Size = UDim2.fromOffset(180, 26)
+			line.Position = UDim2.fromOffset(2, y)
+			line.BackgroundTransparency = 1
+			line.Font = LCD_FONT
+			line.Text = self._notifications[idx]
+			line.TextSize = 10
+			line.TextColor3 = LCD_WHITE
+			line.TextWrapped = true
+			line.TextXAlignment = Enum.TextXAlignment.Left
+			line.TextYAlignment = Enum.TextYAlignment.Top
+			line:SetAttribute("ZOffset", 9)
+			line.Parent = scroll
+			y += 28
+			if idx > 1 then
+				createLcdDivider(scroll, "NDiv_" .. tostring(idx), 180, 2, y, 9)
+				y += 5
+			end
+		end
+	end
+
+	scroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 6, 128))
+	attachLcdScrollbar(lcd, scroll, 204, 28, 128, 9)
+
+	local clearBtn = createLcdPillButton(lcd, "ClearNotifBtn", "Clear", 54, 20, UDim2.fromOffset(14, 166), #self._notifications > 0, 8)
+	if #self._notifications > 0 then
+		clearBtn.MouseButton1Click:Connect(function()
+			self._notifications = {}
+			renderCurrentView(self)
+		end)
+	end
+
+	local backBtn = createLcdPillButton(lcd, "NotifBackBtn", "Back", 54, 20, UDim2.fromOffset(156, 166), true, 8)
+	backBtn.MouseButton1Click:Connect(function()
+		self._view = "myinfo"
+		renderCurrentView(self)
+	end)
+end
+
+renderCurrentView = function(self: ConsoleWindowState)
+	for _, child in self._lcdContent:GetChildren() do
 		child:Destroy()
 	end
 
-	-- Update the 4 real yellow PDA bottom icon buttons (up vs pressed-down state!)
+	-- Update the 4 authentic hardware PDA bottom buttons (up vs pressed-down state!)
 	for tabId, sprites in TAB_SPRITES do
 		local img = self._tabImgs[tabId]
 		if img ~= nil then
@@ -116,273 +1503,41 @@ local function renderActiveTab(self: ConsoleWindowState)
 		end
 	end
 
-	self._reqBadge.Visible = (#self._requests > 0)
-	self._reqBadge.Text = tostring(#self._requests)
-	self._msgBadge.Visible = (self._unread > 0)
-	self._msgBadge.Text = tostring(math.min(99, self._unread))
+	local unreadMsgs = countUnreadMessages(self)
+	local reqCount = #self._requests
+	self._reqBadge.Visible = (reqCount > 0)
+	self._reqBadge.Text = tostring(math.min(99, reqCount))
+	self._msgBadge.Visible = (unreadMsgs > 0)
+	self._msgBadge.Text = tostring(math.min(99, unreadMsgs))
 
-	local isMsg = (self._activeTab == "messages")
-	self._pmBar.Visible = isMsg
-	self._lcdFooter.Visible = (self._activeTab == "friends")
-	self._scroll.Size = if isMsg
-		then UDim2.fromOffset(215, 134)
-		elseif self._activeTab == "friends" then UDim2.fromOffset(215, 162)
-		else UDim2.fromOffset(215, 188)
-
-	local y = 4
-
-	if self._activeTab == "friends" then
-		if #self._friends == 0 then
-			local emp = ClassicTheme.createLabel(
-				self._scroll,
-				"Empty",
-				"Your Friend List is empty.\n\nClick any Habbo in a room and press 'Ask to be a friend' on their Info Stand!",
-				UDim2.new(1, -12, 0, 72),
-				UDim2.fromOffset(6, 10),
-				10,
-				false,
-				ClassicTheme.Colors.ConsoleLcdText
-			)
-			emp.TextWrapped = true
-			emp:SetAttribute("ZOffset", 7)
-		else
-			for idx, f in self._friends do
-				local online = (f.online == true)
-				local fid = tonumber(f.userId) or 0
-				local fname = tostring(f.name or "Habbo")
-
-				-- Real hh_messenger.cst `mes_smallbuddy_head` (15x17)
-				local head = Instance.new("ImageLabel")
-				head.Name = "Head_" .. tostring(fid)
-				head.Size = UDim2.fromOffset(15, 17)
-				head.Position = UDim2.fromOffset(4, y + 2)
-				head.BackgroundTransparency = 1
-				head.ImageTransparency = if online then 0 else 0.55
-				head:SetAttribute("ZOffset", 7)
-				RealV7SpriteCache.applySprite(head, "ui_chrome", "console_buddy_head")
-				head.Parent = self._scroll
-
-				local statusTag = if online then "ONLINE" else "offline"
-				local nameLbl = ClassicTheme.createLabel(
-					self._scroll,
-					"Name_" .. tostring(fid),
-					fname .. "  (" .. statusTag .. ")",
-					UDim2.fromOffset(180, 14),
-					UDim2.fromOffset(23, y),
-					10,
-					true,
-					if online then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(172, 172, 172)
-				)
-				nameLbl:SetAttribute("ZOffset", 7)
-
-				local locText = if online
-					then (if f.roomName ~= nil then ("In: " .. tostring(f.roomName)) else "In Hotel View")
-					else "Last visit: offline"
-				local locLbl = ClassicTheme.createLabel(
-					self._scroll,
-					"Loc_" .. tostring(fid),
-					locText,
-					UDim2.fromOffset(182, 13),
-					UDim2.fromOffset(23, y + 14),
-					9,
-					false,
-					Color3.fromRGB(204, 212, 186)
-				)
-				locLbl:SetAttribute("ZOffset", 7)
-
-				local btnX = 23
-				if online and f.roomId ~= nil then
-					local goBtn = makeLcdButton(self._scroll, "Go_" .. tostring(fid), "Follow", UDim2.fromOffset(46, 15), UDim2.fromOffset(btnX, y + 28))
-					goBtn.MouseButton1Click:Connect(function()
-						self._callbacks.onFollowFriend(fid)
-					end)
-					btnX += 50
-				end
-
-				local msgBtn = makeLcdButton(self._scroll, "Msg_" .. tostring(fid), "Message", UDim2.fromOffset(52, 15), UDim2.fromOffset(btnX, y + 28))
-				msgBtn.MouseButton1Click:Connect(function()
-					self._pmTargetUserId = fid
-					self._pmTargetName = fname
-					self._activeTab = "messages"
-					self._unread = 0
-					self._pmTargetLabel.Text = "To: " .. fname
-					renderActiveTab(self)
-				end)
-				btnX += 56
-
-				local rmBtn = makeLcdButton(self._scroll, "Rm_" .. tostring(fid), "Remove", UDim2.fromOffset(46, 15), UDim2.fromOffset(btnX, y + 28))
-				rmBtn.MouseButton1Click:Connect(function()
-					self._callbacks.onRemoveFriend(fid)
-				end)
-
-				y += 46
-				if idx < #self._friends then
-					addLcdDivider(self._scroll, y)
-					y += 9
-				end
-			end
-		end
-	elseif self._activeTab == "myinfo" then
-		-- MY INFO & Incoming Friend Requests (exact classic Console screen!)
-		local onlineCount = 0
-		for _, f in self._friends do
-			if f.online == true then
-				onlineCount += 1
-			end
-		end
-
-		local hdr = ClassicTheme.createLabel(
-			self._scroll,
-			"MyInfoHdr",
-			"MY HABBO CONSOLE",
-			UDim2.new(1, -10, 0, 14),
-			UDim2.fromOffset(6, y),
-			10,
-			true,
-			Color3.fromRGB(255, 224, 102)
-		)
-		hdr:SetAttribute("ZOffset", 7)
-		y += 16
-
-		local summary = ClassicTheme.createLabel(
-			self._scroll,
-			"Summary",
-			string.format("Friends: %d (%d online)\nRequests: %d   |   Unread PMs: %d", #self._friends, onlineCount, #self._requests, self._unread),
-			UDim2.new(1, -10, 0, 28),
-			UDim2.fromOffset(6, y),
-			9,
-			false,
-			ClassicTheme.Colors.ConsoleLcdText
-		)
-		summary.TextWrapped = true
-		summary:SetAttribute("ZOffset", 7)
-		y += 30
-		addLcdDivider(self._scroll, y)
-		y += 10
-
-		local reqHdr = ClassicTheme.createLabel(
-			self._scroll,
-			"ReqHdr",
-			string.format("Friend Requests (%d):", #self._requests),
-			UDim2.new(1, -10, 0, 14),
-			UDim2.fromOffset(6, y),
-			10,
-			true,
-			Color3.fromRGB(255, 255, 255)
-		)
-		reqHdr:SetAttribute("ZOffset", 7)
-		y += 16
-
-		if #self._requests == 0 then
-			local noneLbl = ClassicTheme.createLabel(
-				self._scroll,
-				"NoReq",
-				"No pending friend requests.",
-				UDim2.new(1, -10, 0, 18),
-				UDim2.fromOffset(6, y),
-				9,
-				false,
-				Color3.fromRGB(182, 182, 182)
-			)
-			noneLbl:SetAttribute("ZOffset", 7)
-			y += 20
-		else
-			for _, req in self._requests do
-				local rid = tonumber(req.userId) or 0
-				local rName = ClassicTheme.createLabel(
-					self._scroll,
-					"ReqName_" .. tostring(rid),
-					tostring(req.name or "Habbo") .. " wants to be friends!",
-					UDim2.new(1, -10, 0, 14),
-					UDim2.fromOffset(6, y),
-					9,
-					true,
-					Color3.fromRGB(255, 255, 255)
-				)
-				rName:SetAttribute("ZOffset", 7)
-
-				local accBtn = makeLcdButton(self._scroll, "Acc_" .. tostring(rid), "Accept", UDim2.fromOffset(54, 16), UDim2.fromOffset(6, y + 15))
-				accBtn.BackgroundColor3 = Color3.fromRGB(64, 128, 56)
-				accBtn.MouseButton1Click:Connect(function()
-					self._callbacks.onRespondRequest(rid, true)
-				end)
-
-				local decBtn = makeLcdButton(self._scroll, "Dec_" .. tostring(rid), "Decline", UDim2.fromOffset(54, 16), UDim2.fromOffset(66, y + 15))
-				decBtn.MouseButton1Click:Connect(function()
-					self._callbacks.onRespondRequest(rid, false)
-				end)
-
-				y += 36
-				addLcdDivider(self._scroll, y)
-				y += 9
-			end
-		end
-	elseif self._activeTab == "messages" then
-		if #self._messages == 0 then
-			local emp = ClassicTheme.createLabel(
-				self._scroll,
-				"EmptyMsg",
-				"No messages yet.\nPick a friend in FRIENDS and press 'Message' to start a Console chat!",
-				UDim2.new(1, -12, 0, 56),
-				UDim2.fromOffset(6, 10),
-				9,
-				false,
-				Color3.fromRGB(210, 210, 210)
-			)
-			emp.TextWrapped = true
-			emp:SetAttribute("ZOffset", 7)
-		else
-			for idx, m in self._messages do
-				local line = ClassicTheme.createLabel(
-					self._scroll,
-					"Msg_" .. tostring(idx),
-					string.format("%s: %s", m.fromName, m.text),
-					UDim2.new(1, -10, 0, 28),
-					UDim2.fromOffset(6, y),
-					9,
-					false,
-					Color3.fromRGB(255, 255, 255)
-				)
-				line.TextWrapped = true
-				line:SetAttribute("ZOffset", 7)
-				y += 30
-				addLcdDivider(self._scroll, y)
-				y += 8
-			end
-		end
-	else
-		-- HELP TAB (exact classic Habbo Console help!)
-		local helpTxt = ClassicTheme.createLabel(
-			self._scroll,
-			"HelpTxt",
-			"HABBO CONSOLE HELP\n\n"
-				.. "- MY INFO: View online count & accept incoming Friend Requests.\n\n"
-				.. "- FRIENDS: See online friends, Follow them into rooms, or send a Console PM.\n\n"
-				.. "- FIND / MSG: Read & send Private Messages.\n\n"
-				.. "Tip: The Console icon on the bottom bar flashes yellow when you have new messages!",
-			UDim2.new(1, -12, 0, 174),
-			UDim2.fromOffset(6, 6),
-			9,
-			false,
-			ClassicTheme.Colors.ConsoleLcdText
-		)
-		helpTxt.TextWrapped = true
-		helpTxt:SetAttribute("ZOffset", 7)
-		y = 180
+	if self._view == "myinfo" then
+		renderMyInfo(self)
+	elseif self._view == "friends" then
+		renderFriends(self)
+	elseif self._view == "find" then
+		renderFind(self)
+	elseif self._view == "help" then
+		renderHelp(self)
+	elseif self._view == "inbox" then
+		renderInbox(self)
+	elseif self._view == "compose" then
+		renderCompose(self)
+	elseif self._view == "requests" then
+		renderRequests(self)
+	elseif self._view == "notifications" then
+		renderNotifications(self)
 	end
-
-	self._scroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 8, 130))
 end
 
 function ConsoleWindow.new(
 	wm: WindowManager.WindowManagerInstance,
 	callbacks: ConsoleCallbacks
 ): ConsoleWindowInstance
-	-- Exact hh_messenger.cst `habbo_messenger.window` + `console_friends.window` size: 256 x 304
-	local win = wm:createCustomWindow("console", 256, 304, 36, 68)
+	-- Exact hh_messenger.cst chassis size matching image-5..8: 256 x 298!
+	local win = wm:createCustomWindow("console", 256, 298, 36, 54)
 	local body = win.body
 
-	-- Authentic +4px 30% rounded drop shadow (`habbo_messenger.window`)
+	-- Authentic +4px 30% rounded drop shadow
 	local shR = Instance.new("Frame")
 	shR.Size = UDim2.new(0, 6, 1, -14)
 	shR.Position = UDim2.new(1, -2, 0, 12)
@@ -416,7 +1571,7 @@ function ConsoleWindow.new(
 		cImg.Parent = body
 	end
 
-	-- TRUE 9-slice stepped-pixel rounded golden-yellow PDA Chassis (`con_win_*`!)
+	-- TRUE 9-slice stepped-pixel rounded golden-yellow PDA chassis (`con_win_*`)
 	local shell = Instance.new("Frame")
 	shell.Name = "YellowChassis"
 	shell.Size = UDim2.fromScale(1, 1)
@@ -455,7 +1610,7 @@ function ConsoleWindow.new(
 	addConSlice("ConBM", "con_win_bm", UDim2.new(1, -22, 0, 12), UDim2.new(0, 11, 1, -12), true)
 	addConSlice("ConBR", "con_win_br", UDim2.fromOffset(11, 11), UDim2.new(1, -11, 1, -11), false)
 
-	-- Yellow Dotted Title Bar (`con_grid_tl/tm/tr` + `"Habbo Console"` in #996600 + `con_close_up`!)
+	-- Yellow Dotted Title Bar (`con_grid_tl/tm/tr` + `"Habbo Console"` + `con_close_up`)
 	local titleBar = Instance.new("Frame")
 	titleBar.Name = "ConsoleTitleBar"
 	titleBar.Size = UDim2.new(1, -2, 0, 22)
@@ -569,83 +1724,25 @@ function ConsoleWindow.new(
 	RealV7SpriteCache.applySprite(scrR, "ui_chrome", "console_screen_r")
 	scrR.Parent = lcdWrap
 
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "LcdScroll"
-	scroll.Size = UDim2.fromOffset(215, 162)
-	scroll.Position = UDim2.fromOffset(10, 9)
-	scroll.BackgroundTransparency = 1
-	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 8
-	scroll.ScrollBarImageColor3 = Color3.fromRGB(220, 220, 220)
-	scroll.CanvasSize = UDim2.fromOffset(0, 0)
-	scroll:SetAttribute("ZOffset", 6)
-	scroll.Parent = lcdWrap
-
-	-- Friends LCD footer (`[?]`, `[Compose a message]`, matching `console_friends.window`!)
-	local lcdFooter = Instance.new("Frame")
-	lcdFooter.Name = "LcdFooter"
-	lcdFooter.Size = UDim2.fromOffset(215, 24)
-	lcdFooter.Position = UDim2.fromOffset(10, 176)
-	lcdFooter.BackgroundTransparency = 1
-	lcdFooter:SetAttribute("ZOffset", 6)
-	lcdFooter.Parent = lcdWrap
-
-	local helpIconBtn = Instance.new("ImageButton")
-	helpIconBtn.Name = "MiniHelp"
-	helpIconBtn.Size = UDim2.fromOffset(13, 13)
-	helpIconBtn.Position = UDim2.fromOffset(4, 3)
-	helpIconBtn.BackgroundTransparency = 1
-	helpIconBtn:SetAttribute("ZOffset", 7)
-	RealV7SpriteCache.applySprite(helpIconBtn, "ui_chrome", "console_help")
-	helpIconBtn.Parent = lcdFooter
-
-	local composeBtn = makeLcdButton(lcdFooter, "ComposeBtn", "Compose a message", UDim2.fromOffset(146, 18), UDim2.fromOffset(24, 1))
-
-	-- PM Composer Bar (inside LCD bottom when Messages tab is open)
-	local pmBar = Instance.new("Frame")
-	pmBar.Name = "PmBar"
-	pmBar.Size = UDim2.fromOffset(215, 52)
-	pmBar.Position = UDim2.fromOffset(10, 148)
-	pmBar.BackgroundColor3 = Color3.fromRGB(44, 44, 44)
-	pmBar.BorderColor3 = Color3.fromRGB(168, 168, 168)
-	pmBar.BorderSizePixel = 1
-	pmBar.Visible = false
-	pmBar:SetAttribute("ZOffset", 7)
-	pmBar.Parent = lcdWrap
-
-	local pmTargetLabel = ClassicTheme.createLabel(
-		pmBar,
-		"PmTarget",
-		"To: (select friend in FRIENDS)",
-		UDim2.new(1, -8, 0, 14),
-		UDim2.fromOffset(4, 2),
-		9,
-		true,
-		Color3.fromRGB(255, 224, 102)
-	)
-	pmTargetLabel:SetAttribute("ZOffset", 8)
-
-	local pmInput = ClassicTheme.createTextBox(
-		pmBar,
-		"PmInput",
-		"Type message...",
-		UDim2.new(1, -56, 0, 22),
-		UDim2.fromOffset(4, 22)
-	)
-	pmInput:SetAttribute("ZOffset", 8)
-
-	local sendPmBtn = makeLcdButton(pmBar, "SendPm", "Send", UDim2.fromOffset(44, 22), UDim2.new(1, -48, 0, 22))
-	sendPmBtn.BackgroundColor3 = Color3.fromRGB(64, 128, 56)
+	-- Inner active LCD canvas (225x198 inside the rounded black bezel!)
+	local lcdContent = Instance.new("Frame")
+	lcdContent.Name = "LcdContent"
+	lcdContent.Size = UDim2.fromOffset(225, 198)
+	lcdContent.Position = UDim2.fromOffset(5, 5)
+	lcdContent.BackgroundTransparency = 1
+	lcdContent.BorderSizePixel = 0
+	lcdContent:SetAttribute("ZOffset", 6)
+	lcdContent.Parent = lcdWrap
 
 	-- =========================================================================
 	-- 4 REAL ICONIC YELLOW PDA BOTTOM TABS (`mes_1_up/down` .. `mes_4_up/down`!)
-	-- Exact `console_friends.window` coordinates: 47..48 x 49 each at bottom!
+	-- Exact layout matching image-5..8: [MY INFO] [FRIENDS] [FIND] [HELP]
 	-- =========================================================================
 	local tabImgs: { [ConsoleTab]: ImageLabel } = {}
 	local tabDefs: { { id: ConsoleTab, x: number, w: number } } = {
 		{ id = "myinfo", x = 31, w = 47 },
 		{ id = "friends", x = 78, w = 48 },
-		{ id = "messages", x = 126, w = 48 },
+		{ id = "find", x = 126, w = 48 },
 		{ id = "help", x = 174, w = 48 },
 	}
 
@@ -655,7 +1752,7 @@ function ConsoleWindow.new(
 		tb.Name = "Tab_" .. td.id
 		tb.Text = ""
 		tb.Size = UDim2.fromOffset(td.w, 49)
-		tb.Position = UDim2.fromOffset(td.x, 244)
+		tb.Position = UDim2.fromOffset(td.x, 242)
 		tb.BackgroundTransparency = 1
 		tb.BorderSizePixel = 0
 		tb:SetAttribute("ZOffset", 5)
@@ -678,11 +1775,11 @@ function ConsoleWindow.new(
 			parent,
 			name,
 			"0",
-			UDim2.fromOffset(16, 12),
-			UDim2.new(1, -17, 0, 2),
+			UDim2.fromOffset(15, 12),
+			UDim2.new(1, -16, 0, 2),
 			9,
 			true,
-			Color3.fromRGB(255, 255, 255),
+			LCD_WHITE,
 			Enum.TextXAlignment.Center
 		)
 		pip.BackgroundColor3 = Color3.fromRGB(204, 42, 36)
@@ -695,88 +1792,168 @@ function ConsoleWindow.new(
 	end
 
 	local reqBadge = makeTabPip(tabButtons.myinfo, "ReqBadge")
-	local msgBadge = makeTabPip(tabButtons.messages, "MsgBadge")
+	local msgBadge = makeTabPip(tabButtons.friends, "MsgBadge")
 
 	local self: ConsoleWindowState = {
 		_win = win,
 		_callbacks = callbacks,
-		_activeTab = "friends",
+		_activeTab = "myinfo",
+		_view = "myinfo",
 		_tabImgs = tabImgs,
 		_reqBadge = reqBadge,
 		_msgBadge = msgBadge,
-		_scroll = scroll,
-		_lcdFooter = lcdFooter,
-		_composeBtn = composeBtn,
-		_pmBar = pmBar,
-		_pmTargetLabel = pmTargetLabel,
-		_pmInput = pmInput,
+		_lcdContent = lcdContent,
+		_selfName = "Habbo",
+		_selfFigure = FigureCodec.DEFAULT_FIGURE_M,
+		_selfGender = "M",
+		_selfMotto = "",
 		_friends = {},
 		_requests = {},
 		_messages = {},
-		_pmTargetUserId = nil,
-		_pmTargetName = "",
-		_unread = 0,
+		_notifications = {},
+		_selectedFriendIds = {},
+		_composeTargets = {},
+		_composeDraft = "",
+		_inboxIndex = 1,
+		_searchQuery = "",
+		_searchPerformed = false,
+		_searchResults = {},
+		_selectedSearchUserId = nil,
+		_searchFeedback = "",
+		_nextMsgId = 1,
 	}
 	setmetatable(self :: any, ConsoleWindow)
 
 	tabButtons.myinfo.MouseButton1Click:Connect(function()
 		self._activeTab = "myinfo"
-		renderActiveTab(self)
+		self._view = "myinfo"
+		renderCurrentView(self)
 	end)
 	tabButtons.friends.MouseButton1Click:Connect(function()
 		self._activeTab = "friends"
-		renderActiveTab(self)
+		self._view = "friends"
+		renderCurrentView(self)
 	end)
-	tabButtons.messages.MouseButton1Click:Connect(function()
-		self._activeTab = "messages"
-		self._unread = 0
-		renderActiveTab(self)
+	tabButtons.find.MouseButton1Click:Connect(function()
+		self._activeTab = "find"
+		self._view = "find"
+		renderCurrentView(self)
 	end)
 	tabButtons.help.MouseButton1Click:Connect(function()
 		self._activeTab = "help"
-		renderActiveTab(self)
-	end)
-	helpIconBtn.MouseButton1Click:Connect(function()
-		self._activeTab = "help"
-		renderActiveTab(self)
-	end)
-	composeBtn.MouseButton1Click:Connect(function()
-		if self._pmTargetUserId == nil and #self._friends > 0 then
-			self._pmTargetUserId = tonumber(self._friends[1].userId) or 0
-			self._pmTargetName = tostring(self._friends[1].name or "Habbo")
-			self._pmTargetLabel.Text = "To: " .. self._pmTargetName
-		end
-		self._activeTab = "messages"
-		self._unread = 0
-		renderActiveTab(self)
+		self._view = "help"
+		renderCurrentView(self)
 	end)
 
-	local function dispatchPM()
-		local tid = self._pmTargetUserId
-		local txt = string.match(self._pmInput.Text, "^%s*(.-)%s*$") or ""
-		if tid ~= nil and tid ~= 0 and txt ~= "" then
-			self._callbacks.onSendPM(tid, txt)
-			self._pmInput.Text = ""
-		end
-	end
-	sendPmBtn.MouseButton1Click:Connect(dispatchPM)
-	pmInput.FocusLost:Connect(function(enterPressed: boolean)
-		if enterPressed then
-			dispatchPM()
-		end
-	end)
-
-	renderActiveTab(self)
+	renderCurrentView(self)
 	return (self :: any) :: ConsoleWindowInstance
+end
+
+function ConsoleWindow.setSelfProfile(
+	self: ConsoleWindowState,
+	name: string,
+	figure: string?,
+	gender: ("M" | "F")?,
+	motto: string?
+)
+	if name ~= "" then
+		self._selfName = name
+	end
+	if figure ~= nil and figure ~= "" then
+		self._selfFigure = figure
+	end
+	if gender == "M" or gender == "F" then
+		self._selfGender = gender
+	end
+	if motto ~= nil then
+		self._selfMotto = motto
+	end
+	if self._view == "myinfo" then
+		renderCurrentView(self)
+	end
 end
 
 function ConsoleWindow.updateSnapshot(self: ConsoleWindowState, packet: any)
 	if type(packet) ~= "table" then
 		return
 	end
-	self._friends = if type(packet.friends) == "table" then packet.friends else {}
-	self._requests = if type(packet.requests) == "table" then packet.requests else {}
-	renderActiveTab(self)
+
+	local friendsOut: { FriendEntry } = {}
+	if type(packet.friends) == "table" then
+		for _, f in packet.friends do
+			if type(f) == "table" then
+				table.insert(friendsOut, {
+					userId = tonumber(f.userId) or 0,
+					name = tostring(f.name or "Habbo"),
+					motto = tostring(f.motto or ""),
+					online = (f.online == true),
+					roomId = if type(f.roomId) == "string" then f.roomId else nil,
+					roomName = if type(f.roomName) == "string" then f.roomName else nil,
+				})
+			end
+		end
+	end
+	self._friends = friendsOut
+
+	-- Read BOTH canonical `incomingRequests` (`fromUserId`/`fromName`) and legacy `requests` cleanly!
+	local rawReqs = if type(packet.incomingRequests) == "table"
+		then packet.incomingRequests
+		elseif type(packet.requests) == "table" then packet.requests
+		else {}
+	local reqsOut: { IncomingRequest } = {}
+	for _, r in rawReqs do
+		if type(r) == "table" then
+			table.insert(reqsOut, {
+				fromUserId = tonumber(r.fromUserId) or tonumber(r.userId) or 0,
+				fromName = tostring(r.fromName or r.name or "Habbo"),
+			})
+		end
+	end
+	self._requests = reqsOut
+
+	-- Prune stale checked friend selections
+	local validIds: { [number]: boolean } = {}
+	for _, f in friendsOut do
+		validIds[f.userId] = true
+	end
+	for fid in self._selectedFriendIds do
+		if not validIds[fid] then
+			self._selectedFriendIds[fid] = nil
+		end
+	end
+
+	renderCurrentView(self)
+end
+
+function ConsoleWindow.updateSearchResults(self: ConsoleWindowState, packet: any)
+	if type(packet) ~= "table" then
+		return
+	end
+	if type(packet.query) == "string" then
+		self._searchQuery = packet.query
+	end
+	self._searchPerformed = true
+	self._searchFeedback = ""
+	local out: { SearchMatch } = {}
+	if type(packet.results) == "table" then
+		for _, m in packet.results do
+			if type(m) == "table" then
+				table.insert(out, {
+					userId = tonumber(m.userId) or 0,
+					name = tostring(m.name or "Habbo"),
+					motto = tostring(m.motto or ""),
+					figure = tostring(m.figure or FigureCodec.DEFAULT_FIGURE_M),
+					gender = if m.gender == "F" then "F" else "M",
+					online = (m.online == true),
+					roomName = if type(m.roomName) == "string" then m.roomName else nil,
+					isFriend = (m.isFriend == true),
+				})
+			end
+		end
+	end
+	self._searchResults = out
+	self._selectedSearchUserId = if #out > 0 then out[1].userId else nil
+	renderCurrentView(self)
 end
 
 function ConsoleWindow.receivePM(self: ConsoleWindowState, packet: any)
@@ -784,50 +1961,59 @@ function ConsoleWindow.receivePM(self: ConsoleWindowState, packet: any)
 		return
 	end
 	local msg: InboxMessage = {
+		id = self._nextMsgId,
 		fromUserId = tonumber(packet.fromUserId) or 0,
 		fromName = tostring(packet.fromName or "Habbo"),
 		toUserId = tonumber(packet.toUserId) or 0,
 		text = tostring(packet.text or ""),
+		read = (self._win:isVisible() and self._view == "inbox"),
 	}
+	self._nextMsgId += 1
 	table.insert(self._messages, msg)
 	if #self._messages > 40 then
 		table.remove(self._messages, 1)
 	end
-	if self._pmTargetUserId == nil and msg.fromUserId ~= 0 then
-		self._pmTargetUserId = msg.fromUserId
-		self._pmTargetName = msg.fromName
-		self._pmTargetLabel.Text = "To: " .. msg.fromName
+	self._inboxIndex = #self._messages
+	renderCurrentView(self)
+end
+
+function ConsoleWindow.addNotification(self: ConsoleWindowState, text: string)
+	if text == "" then
+		return
 	end
-	if not self._win:isVisible() or self._activeTab ~= "messages" then
-		self._unread += 1
+	table.insert(self._notifications, text)
+	if #self._notifications > 25 then
+		table.remove(self._notifications, 1)
 	end
-	renderActiveTab(self)
+	renderCurrentView(self)
 end
 
 function ConsoleWindow.openPMTo(self: ConsoleWindowState, targetUserId: number, targetName: string)
-	self._pmTargetUserId = targetUserId
-	self._pmTargetName = targetName
-	self._pmTargetLabel.Text = "To: " .. targetName
-	self._activeTab = "messages"
-	self._unread = 0
+	self._composeTargets = { { userId = targetUserId, name = targetName } }
+	self._activeTab = "friends"
+	self._view = "compose"
 	self._win:show()
-	renderActiveTab(self)
+	renderCurrentView(self)
+end
+
+function ConsoleWindow.getCounts(self: ConsoleWindowState): (number, number, number)
+	return countUnreadMessages(self), #self._requests, #self._notifications
 end
 
 function ConsoleWindow.getUnreadCount(self: ConsoleWindowState): number
-	return self._unread + #self._requests
+	return countUnreadMessages(self) + #self._requests
 end
 
 function ConsoleWindow.toggle(self: ConsoleWindowState)
 	self._win:toggle()
-	if self._win:isVisible() and self._activeTab == "messages" then
-		self._unread = 0
-		renderActiveTab(self)
+	if self._win:isVisible() then
+		renderCurrentView(self)
 	end
 end
 
 function ConsoleWindow.open(self: ConsoleWindowState)
 	self._win:show()
+	renderCurrentView(self)
 end
 
 function ConsoleWindow.close(self: ConsoleWindowState)

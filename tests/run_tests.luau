@@ -2049,6 +2049,75 @@ t:suite("30. Pathing & Walking Regression Hardening", function()
 	end)
 end)
 
+-- =========================================================================
+-- 31. Habbo Console Search, Profile & Social Flows
+-- =========================================================================
+t:suite("31. Habbo Console Search & Social Overhaul", function()
+	t:test("handleConsoleSearch finds online Habbos & Staff NPCs, marks isFriend, excludes self & handles empty queries", function()
+		local received: { { uid: number, ev: string, payload: any } } = {}
+		local mgr = RoomManager.new({
+			Constants = Constants, RoomModels = RoomModels, RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord, HeightmapParser = HeightmapParser, OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder, FigureCodec = FigureCodec, AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog, FurniCatalog = FurniCatalog, FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function(uid, ev, p)
+				table.insert(received, { uid = uid, ev = ev, payload = p })
+			end,
+			broadcastToUsers = function() end,
+		})
+
+		mgr:onPlayerAdded(901, "HabboOne")
+		mgr:onPlayerAdded(902, "AliceStar")
+		mgr:joinRoom(901, "pub_welcome_lounge")
+		mgr:joinRoom(902, "pub_cafe_ole")
+
+		local function lastSearchResult(): any
+			for i = #received, 1, -1 do
+				if received[i].ev == PacketSchemas.RemoteNames.ConsoleSearchResult then
+					return received[i].payload
+				end
+			end
+			return nil
+		end
+
+		-- Search for online player by case-insensitive substring
+		mgr:handleConsoleSearch(901, "alice", 10.0)
+		local res1 = lastSearchResult()
+		t:assertTrue(res1 ~= nil and res1.query == "alice", "received ConsoleSearchResult for 'alice'")
+		t:assertEqual(#res1.results, 1, "found 1 matching Habbo")
+		t:assertEqual(res1.results[1].userId, 902, "matched AliceStar userId")
+		t:assertEqual(res1.results[1].online, true, "AliceStar reported online")
+		t:assertEqual(res1.results[1].roomName, "Cafe Ole", "AliceStar roomName populated")
+		t:assertEqual(res1.results[1].isFriend, false, "AliceStar not yet a friend")
+
+		-- Search for self returns 0 matches (self excluded)
+		mgr:handleConsoleSearch(901, "HabboOne", 11.0)
+		local resSelf = lastSearchResult()
+		t:assertEqual(#resSelf.results, 0, "self excluded from Console FIND results")
+
+		-- Search for classic Hotel Staff NPC ("Frank") returns Welcome Lounge Frank!
+		mgr:handleConsoleSearch(901, "frank", 12.0)
+		local resNpc = lastSearchResult()
+		t:assertTrue(#resNpc.results >= 1, "Hotel Staff NPC 'Frank' discoverable via FIND")
+		t:assertEqual(resNpc.results[1].name, "Frank", "matched Frank NPC cleanly")
+
+		-- Empty / whitespace query returns empty list safely
+		mgr:handleConsoleSearch(901, "   ", 13.0)
+		local resEmpty = lastSearchResult()
+		t:assertEqual(#resEmpty.results, 0, "whitespace query returns empty results")
+
+		-- Become friends -> re-searching AliceStar reflects isFriend = true
+		mgr:handleFriendAdd(901, 902, 14.0)
+		mgr:handleFriendRespond(902, 901, true, 15.0)
+		mgr:handleConsoleSearch(901, "AliceStar", 16.0)
+		local resFriend = lastSearchResult()
+		t:assertEqual(#resFriend.results, 1, "found AliceStar after friending")
+		t:assertEqual(resFriend.results[1].isFriend, true, "isFriend flipped to true after accepting request")
+	end)
+end)
+
 local _, failed = t:summary()
 if failed > 0 then
 	error("Automated test suite failed!")

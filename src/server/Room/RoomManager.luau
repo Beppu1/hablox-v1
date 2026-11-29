@@ -100,7 +100,7 @@ export type RoomManagerInstance = {
 	getPlayerRoomId: (self: RoomManagerInstance, userId: number) -> string?,
 	getPlayerInventory: (self: RoomManagerInstance, userId: number) -> { HandItem },
 	getRoomSummaries: (self: RoomManagerInstance) -> { any },
-	onPlayerAdded: (self: RoomManagerInstance, userId: number, name: string) -> (),
+	onPlayerAdded: (self: RoomManagerInstance, userId: number, name: string, startInHotelView: boolean?) -> (),
 	onPlayerRemoving: (self: RoomManagerInstance, userId: number) -> (),
 	joinRoom: (self: RoomManagerInstance, userId: number, roomId: string, passwordAttempt: string?) -> boolean,
 	leaveRoom: (self: RoomManagerInstance, userId: number) -> boolean,
@@ -980,6 +980,19 @@ function RoomManager.joinRoom(
 	return true
 end
 
+local function buildSelfProfilePayload(session: PlayerSession): { [string]: any }
+	return {
+		userId = session.userId,
+		name = session.name,
+		figure = session.figure,
+		gender = session.gender,
+		motto = session.motto,
+		badgeCode = session.badgeCode,
+		badgeVisible = session.badgeVisible,
+		ownedBadges = session.ownedBadges,
+	}
+end
+
 function RoomManager.leaveRoom(self: RoomManagerState, userId: number): boolean
 	local session = self._players[userId]
 	if session == nil then
@@ -991,12 +1004,18 @@ function RoomManager.leaveRoom(self: RoomManagerState, userId: number): boolean
 	end
 	self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.LeftRoom, {
 		availableRooms = RoomManager.getRoomSummaries(self),
+		selfProfile = buildSelfProfilePayload(session),
 	})
 	self._friends:notifyPresenceChanged(userId)
 	return true
 end
 
-function RoomManager.onPlayerAdded(self: RoomManagerState, userId: number, name: string)
+function RoomManager.onPlayerAdded(
+	self: RoomManagerState,
+	userId: number,
+	name: string,
+	startInHotelView: boolean?
+)
 	local nowSec = os.clock()
 	local defFigure, defGender = self._deps.FigureCodec.defaultForUserId(userId)
 	local starterBadges = self._deps.BadgeCatalog.DefaultStarterBadges
@@ -1072,7 +1091,14 @@ function RoomManager.onPlayerAdded(self: RoomManagerState, userId: number, name:
 	self._economy:registerAccount(userId, credits, lastDaily, redeemedVouchers)
 	self._friends:registerUser(userId, name, savedFriends, savedIncoming)
 
-	RoomManager.joinRoom(self, userId, self._defaultRoomId)
+	if startInHotelView == true then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.LeftRoom, {
+			availableRooms = RoomManager.getRoomSummaries(self),
+			selfProfile = buildSelfProfilePayload(session),
+		})
+	else
+		RoomManager.joinRoom(self, userId, self._defaultRoomId)
+	end
 	sendInventory(self, session)
 	sendPurse(self, userId, nowSec)
 	self._friends:pushSnapshot(userId)
@@ -1249,6 +1275,12 @@ function RoomManager.handleUpdateLookRequest(
 		if room ~= nil then
 			room:updateAvatarLook(userId, cleanFig, cleanGender)
 		end
+	else
+		self._transport.sendToUser(
+			userId,
+			self._deps.PacketSchemas.RemoteNames.AvatarUpdated,
+			buildSelfProfilePayload(session)
+		)
 	end
 	return true
 end
@@ -1282,6 +1314,12 @@ function RoomManager.handleUpdateMottoRequest(
 		if room ~= nil then
 			room:updateAvatarMotto(userId, filtered)
 		end
+	else
+		self._transport.sendToUser(
+			userId,
+			self._deps.PacketSchemas.RemoteNames.AvatarUpdated,
+			buildSelfProfilePayload(session)
+		)
 	end
 	return true
 end
@@ -1324,6 +1362,12 @@ function RoomManager.handleSetBadgeRequest(
 		if room ~= nil then
 			room:setAvatarBadge(userId, cleanCode, cleanVis)
 		end
+	else
+		self._transport.sendToUser(
+			userId,
+			self._deps.PacketSchemas.RemoteNames.AvatarUpdated,
+			buildSelfProfilePayload(session)
+		)
 	end
 	return true
 end
@@ -1389,6 +1433,7 @@ function RoomManager.handleSnapshotRequest(self: RoomManagerState, userId: numbe
 	if session.roomId == nil then
 		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.LeftRoom, {
 			availableRooms = RoomManager.getRoomSummaries(self),
+			selfProfile = buildSelfProfilePayload(session),
 		})
 		return true
 	end

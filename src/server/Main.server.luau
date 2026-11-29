@@ -475,7 +475,8 @@ remoteEvents[names.RequestDoorbellResponse].OnServerEvent:Connect(
 
 local function registerPlayer(player: Player)
 	playersById[player.UserId] = player
-	manager:onPlayerAdded(player.UserId, player.Name)
+	-- Boot straight into the classic Habbo Hotel View (player chooses a room from the open Navigator!)
+	manager:onPlayerAdded(player.UserId, player.Name, true)
 end
 
 Players.PlayerAdded:Connect(registerPlayer)

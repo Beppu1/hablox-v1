@@ -203,14 +203,18 @@ function VolterText.attach(guiObj: TextLabel | TextButton)
 	container.BorderSizePixel = 0
 	container.ClipsDescendants = true
 	container.Active = false
-	container.ZIndex = guiObj.ZIndex
-	local parentZOff = guiObj:GetAttribute("ZOffset")
-	if type(parentZOff) == "number" then
-		container:SetAttribute("ZOffset", parentZOff)
-	end
+	container.ZIndex = guiObj.ZIndex or 1
 	container.Parent = guiObj
 
 	local pool: { ImageLabel } = {}
+
+	local function syncZ()
+		local zIdx = guiObj.ZIndex or 1
+		container.ZIndex = zIdx
+		for _, img in pool do
+			img.ZIndex = zIdx
+		end
+	end
 
 	local function render()
 		local txt = guiObj.Text
@@ -234,12 +238,8 @@ function VolterText.attach(guiObj: TextLabel | TextButton)
 		local truncate = (guiObj.TextTruncate == Enum.TextTruncate.AtEnd)
 		local tint = guiObj.TextColor3 or Color3.fromRGB(0, 0, 0)
 		local zIdx = guiObj.ZIndex or 1
-		local zOffAttr = guiObj:GetAttribute("ZOffset")
 
 		container.ZIndex = zIdx
-		if type(zOffAttr) == "number" then
-			container:SetAttribute("ZOffset", zOffAttr)
-		end
 
 		local lines = layoutLines(txt, tbl, scale, boxW, wrapped, truncate)
 		local pitch = (LINE_HEIGHT + LINE_SPACING) * scale
@@ -284,9 +284,6 @@ function VolterText.attach(guiObj: TextLabel | TextButton)
 					img.Size = UDim2.fromOffset(g.w * scale, g.h * scale)
 					img.Position = UDim2.fromOffset(curX, lineY)
 					img.ZIndex = zIdx
-					if type(zOffAttr) == "number" then
-						img:SetAttribute("ZOffset", zOffAttr)
-					end
 					img.Visible = true
 				end
 				curX += g.adv * scale
@@ -302,7 +299,8 @@ function VolterText.attach(guiObj: TextLabel | TextButton)
 	guiObj:GetPropertyChangedSignal("TextColor3"):Connect(render)
 	guiObj:GetPropertyChangedSignal("Font"):Connect(render)
 	guiObj:GetPropertyChangedSignal("Size"):Connect(render)
-	guiObj:GetPropertyChangedSignal("ZIndex"):Connect(render)
+	guiObj:GetPropertyChangedSignal("AbsoluteSize"):Connect(render)
+	guiObj:GetPropertyChangedSignal("ZIndex"):Connect(syncZ)
 	guiObj:GetPropertyChangedSignal("TextXAlignment"):Connect(render)
 	guiObj:GetPropertyChangedSignal("TextYAlignment"):Connect(render)
 	guiObj:GetPropertyChangedSignal("TextWrapped"):Connect(render)

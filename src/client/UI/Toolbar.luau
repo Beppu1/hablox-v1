@@ -122,7 +122,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	roomOverlay.Position = UDim2.new(0, 15, 1, -(BAR_H + 37))
 	roomOverlay.BackgroundTransparency = 1
 	roomOverlay.BorderSizePixel = 0
-	roomOverlay.ZIndex = 90
+	roomOverlay.ZIndex = 880090
 	roomOverlay.Visible = false
 	roomOverlay.Parent = parent
 
@@ -132,7 +132,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	infoBtn.Position = UDim2.fromOffset(0, 0)
 	infoBtn.BackgroundTransparency = 1
 	infoBtn.Text = ""
-	infoBtn.ZIndex = 91
+	infoBtn.ZIndex = 880091
 	infoBtn.Parent = roomOverlay
 
 	local roomNameLabel = ClassicTheme.createLabel(
@@ -147,7 +147,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		Enum.TextXAlignment.Left
 	)
 	roomNameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	roomNameLabel.ZIndex = 92
+	roomNameLabel.ZIndex = 880092
 	infoBtn.MouseButton1Click:Connect(function()
 		callbacks.onToggleRoomInfo()
 	end)
@@ -158,7 +158,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	settingsBtn.Position = UDim2.fromOffset(0, 11)
 	settingsBtn.BackgroundTransparency = 1
 	settingsBtn.Text = ""
-	settingsBtn.ZIndex = 91
+	settingsBtn.ZIndex = 880091
 	settingsBtn.Parent = roomOverlay
 
 	local roomOwnerLabel = ClassicTheme.createLabel(
@@ -173,7 +173,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		Enum.TextXAlignment.Left
 	)
 	roomOwnerLabel.TextTruncate = Enum.TextTruncate.AtEnd
-	roomOwnerLabel.ZIndex = 92
+	roomOwnerLabel.ZIndex = 880092
 	settingsBtn.MouseButton1Click:Connect(function()
 		callbacks.onToggleRoomSettings()
 	end)
@@ -188,7 +188,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	bar.Position = UDim2.new(0, 0, 1, -BAR_H)
 	bar.BackgroundColor3 = Color3.fromRGB(85, 85, 85) -- #555555 exact!
 	bar.BorderSizePixel = 0
-	bar.ZIndex = 100
+	bar.ZIndex = 880100
 	bar.Parent = parent
 
 	local topHighlight = Instance.new("Frame")
@@ -197,7 +197,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	topHighlight.Position = UDim2.fromOffset(0, 0)
 	topHighlight.BackgroundColor3 = Color3.fromRGB(140, 140, 140) -- #8C8C8C exact!
 	topHighlight.BorderSizePixel = 0
-	topHighlight.ZIndex = 101
+	topHighlight.ZIndex = 880101
 	topHighlight.Parent = bar
 
 	local topBevel = Instance.new("Frame")
@@ -206,7 +206,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	topBevel.Position = UDim2.fromOffset(0, 1)
 	topBevel.BackgroundColor3 = Color3.fromRGB(102, 102, 102) -- #666666 exact!
 	topBevel.BorderSizePixel = 0
-	topBevel.ZIndex = 101
+	topBevel.ZIndex = 880101
 	topBevel.Parent = bar
 
 	-- Subtle status/toast line directly above the toolbar center
@@ -224,7 +224,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	noticeLabel.BackgroundColor3 = Color3.fromRGB(20, 26, 36)
 	noticeLabel.BackgroundTransparency = 0.2
 	noticeLabel.Visible = false
-	noticeLabel.ZIndex = 120
+	noticeLabel.ZIndex = 880120
 
 	-- =========================================================================
 	-- 3. LEFT: EXACT 80x17 WHITE `Say ▾` DROPDOWN PILL (x=12, y=14)
@@ -235,7 +235,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	modePillFrame.Position = UDim2.fromOffset(12, 14)
 	modePillFrame.BackgroundColor3 = Color3.fromRGB(239, 239, 239) -- #EFEFEF exact!
 	modePillFrame.BorderSizePixel = 0
-	modePillFrame.ZIndex = 103
+	modePillFrame.ZIndex = 880103
 	addCorner(modePillFrame, 6)
 	addBorderStroke(modePillFrame, Color3.fromRGB(0, 0, 0))
 	modePillFrame.Parent = bar
@@ -248,7 +248,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	modeBtn.BorderSizePixel = 0
 	modeBtn.Text = ""
 	modeBtn.AutoButtonColor = false
-	modeBtn.ZIndex = 104
+	modeBtn.ZIndex = 880104
 	modeBtn.Parent = modePillFrame
 
 	local modeText = ClassicTheme.createLabel(
@@ -262,7 +262,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Left
 	)
-	modeText.ZIndex = 105
+	modeText.ZIndex = 880105
 
 	local modeDivider = Instance.new("Frame")
 	modeDivider.Name = "Divider"
@@ -270,7 +270,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	modeDivider.Position = UDim2.fromOffset(62, 1)
 	modeDivider.BackgroundColor3 = Color3.fromRGB(160, 160, 160)
 	modeDivider.BorderSizePixel = 0
-	modeDivider.ZIndex = 104
+	modeDivider.ZIndex = 880104
 	modeDivider.Parent = modePillFrame
 
 	local dropArrow = ClassicTheme.createLabel(
@@ -284,7 +284,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Center
 	)
-	dropArrow.ZIndex = 105
+	dropArrow.ZIndex = 880105
 
 	-- Authentic upward popup dropdown menu (Say / Shout)
 	local modeMenu = Instance.new("Frame")
@@ -294,7 +294,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	modeMenu.BackgroundColor3 = Color3.fromRGB(239, 239, 239)
 	modeMenu.BorderSizePixel = 0
 	modeMenu.Visible = false
-	modeMenu.ZIndex = 130
+	modeMenu.ZIndex = 880130
 	addCorner(modeMenu, 4)
 	addBorderStroke(modeMenu, Color3.fromRGB(0, 0, 0))
 	modeMenu.Parent = bar
@@ -310,7 +310,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	optSay.TextColor3 = Color3.fromRGB(0, 0, 0)
 	optSay.TextXAlignment = Enum.TextXAlignment.Left
 	optSay.Text = "  Say"
-	optSay.ZIndex = 131
+	optSay.ZIndex = 880131
 	optSay.Parent = modeMenu
 
 	local optShout = Instance.new("TextButton")
@@ -324,7 +324,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	optShout.TextColor3 = Color3.fromRGB(0, 0, 0)
 	optShout.TextXAlignment = Enum.TextXAlignment.Left
 	optShout.Text = "  Shout"
-	optShout.ZIndex = 131
+	optShout.ZIndex = 880131
 	optShout.Parent = modeMenu
 
 	local whisperChip = Instance.new("TextButton")
@@ -340,7 +340,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	whisperChip.TextColor3 = Color3.fromRGB(20, 20, 20)
 	whisperChip.TextTruncate = Enum.TextTruncate.AtEnd
 	whisperChip.Visible = false
-	whisperChip.ZIndex = 104
+	whisperChip.ZIndex = 880104
 	whisperChip.Parent = bar
 
 	-- =========================================================================
@@ -350,7 +350,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	chatWrap.Name = "ChatWrap"
 	chatWrap.Size = UDim2.fromScale(1, 1)
 	chatWrap.BackgroundTransparency = 1
-	chatWrap.ZIndex = 102
+	chatWrap.ZIndex = 880102
 	chatWrap.Parent = bar
 
 	local chatPill = Instance.new("Frame")
@@ -359,7 +359,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	chatPill.Position = UDim2.fromOffset(100, 14)
 	chatPill.BackgroundColor3 = Color3.fromRGB(239, 239, 239) -- #EFEFEF exact!
 	chatPill.BorderSizePixel = 0
-	chatPill.ZIndex = 103
+	chatPill.ZIndex = 880103
 	addCorner(chatPill, 8)
 	addBorderStroke(chatPill, Color3.fromRGB(0, 0, 0))
 	chatPill.Parent = chatWrap
@@ -377,7 +377,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	chatInput.Text = ""
 	chatInput.ClearTextOnFocus = false
 	chatInput.TextXAlignment = Enum.TextXAlignment.Left
-	chatInput.ZIndex = 105
+	chatInput.ZIndex = 880105
 	chatInput.Parent = chatPill
 
 	local tooltipLabel = ClassicTheme.createLabel(
@@ -391,7 +391,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		Color3.fromRGB(216, 216, 216),
 		Enum.TextXAlignment.Left
 	)
-	tooltipLabel.ZIndex = 103
+	tooltipLabel.ZIndex = 880103
 
 	-- =========================================================================
 	-- 5. RIGHT: EXACT 7 AUTHENTIC 2005 HABBO BOTTOM BAR ICONS (Exact image-13.png x-offsets!)
@@ -402,7 +402,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	rightDock.Size = UDim2.fromOffset(RIGHT_DOCK_W, BAR_H)
 	rightDock.Position = UDim2.new(1, -RIGHT_DOCK_W, 0, 0)
 	rightDock.BackgroundTransparency = 1
-	rightDock.ZIndex = 103
+	rightDock.ZIndex = 880103
 	rightDock.Parent = bar
 
 	local function makeDockIcon(
@@ -424,7 +424,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		btn.Position = UDim2.fromOffset(xOff - 2, 3)
 		btn.BackgroundTransparency = 1
 		btn.Text = ""
-		btn.ZIndex = 104
+		btn.ZIndex = 880104
 		btn.Parent = rightDock
 
 		if shadowKey ~= nil then
@@ -439,7 +439,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 				)
 				sd.BackgroundTransparency = 1
 				sd.ImageTransparency = 0.72
-				sd.ZIndex = 104
+				sd.ZIndex = 880104
 				RealV7SpriteCache.applySprite(sd, "ui_chrome", shadowKey)
 				sd.Parent = btn
 			end
@@ -450,7 +450,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		ico.Size = UDim2.fromOffset(iw, ih)
 		ico.Position = UDim2.fromOffset(math.floor((btnW - iw) * 0.5), math.floor((44 - ih) * 0.5))
 		ico.BackgroundTransparency = 1
-		ico.ZIndex = 105
+		ico.ZIndex = 880105
 		RealV7SpriteCache.applySprite(ico, "ui_chrome", spriteKey)
 		ico.Parent = btn
 
@@ -528,7 +528,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	consoleBadge.TextSize = 9
 	consoleBadge.TextColor3 = Color3.fromRGB(255, 255, 255)
 	consoleBadge.Visible = false
-	consoleBadge.ZIndex = 107
+	consoleBadge.ZIndex = 880107
 	consoleBadge.Parent = consoleBtn
 
 	local self: ToolbarState = {

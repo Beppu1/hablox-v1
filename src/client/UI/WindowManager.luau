@@ -93,16 +93,29 @@ WindowManager.__index = WindowManager
 local TITLE_BAR_H = 24
 local FRAME_PAD = 6
 
-local function applyRecursiveZ(root: Instance, baseZ: number)
+local function resolveZOffset(inst: Instance, stopRoot: Instance): number
+	local cur: Instance? = inst
+	while cur ~= nil do
+		local off = cur:GetAttribute("ZOffset")
+		if type(off) == "number" then
+			return off
+		end
+		if cur == stopRoot then
+			break
+		end
+		cur = cur.Parent
+	end
+	return 2
+end
+
+local function applyRecursiveZ(root: Instance, baseZ: number, stopRoot: Instance?)
+	local boundRoot = stopRoot or root
 	if root:IsA("GuiObject") then
-		local rootOff = root:GetAttribute("ZOffset")
-		root.ZIndex = baseZ + (if type(rootOff) == "number" then rootOff else 0)
+		root.ZIndex = baseZ + resolveZOffset(root, boundRoot)
 	end
 	for _, desc in root:GetDescendants() do
 		if desc:IsA("GuiObject") then
-			local offset = desc:GetAttribute("ZOffset")
-			local add = if type(offset) == "number" then offset else 2
-			desc.ZIndex = baseZ + add
+			desc.ZIndex = baseZ + resolveZOffset(desc, boundRoot)
 		end
 	end
 end
@@ -220,6 +233,26 @@ local function buildHandle(self: ManagerState, managed: InternalWindow): WindowH
 			end
 		end)
 	end
+
+	local function getBaseZ(): number
+		local rect = self._layout:getWindow(id)
+		return if rect ~= nil then rect.zBase else 601000
+	end
+
+	local function bindDescendantZ(desc: Instance)
+		if desc:IsA("GuiObject") then
+			applyRecursiveZ(desc, getBaseZ(), root)
+			desc:GetAttributeChangedSignal("ZOffset"):Connect(function()
+				applyRecursiveZ(desc, getBaseZ(), root)
+			end)
+		end
+	end
+
+	for _, existing in root:GetDescendants() do
+		bindDescendantZ(existing)
+	end
+	root.DescendantAdded:Connect(bindDescendantZ)
+	applyRecursiveZ(root, getBaseZ(), root)
 
 	root.InputBegan:Connect(function(input: InputObject)
 		if
@@ -385,20 +418,27 @@ function WindowManager.createWindow(
 	RealV7SpriteCache.applySprite(gridL, "ui_chrome", "grid_tl")
 	gridL.Parent = titleBar
 
+	-- Pixel-perfect 1:1 tiled white dot grille (`grid_tm_tile`, NEVER stretched!)
+	local rawMidW = math.max(2, width - 45)
+	local evenMidW = rawMidW - (rawMidW % 2)
+	local tileRect = RealV7SpriteCache.getRect("ui_chrome", "grid_tm_tile")
 	local gridM = Instance.new("ImageLabel")
 	gridM.Name = "GridMid"
-	gridM.Size = UDim2.new(1, -36, 0, 17)
+	gridM.Size = UDim2.fromOffset(evenMidW, 17)
 	gridM.Position = UDim2.fromOffset(18, 3)
 	gridM.BackgroundTransparency = 1
 	gridM:SetAttribute("ZOffset", 3)
-	RealV7SpriteCache.applySprite(gridM, "ui_chrome", "grid_tm")
-	gridM.ScaleType = Enum.ScaleType.Stretch
+	if tileRect ~= nil then
+		RealV7SpriteCache.applyAtlasRect(gridM, "ui_chrome", tileRect.x, tileRect.y, math.min(evenMidW, tileRect.w), 17)
+	else
+		RealV7SpriteCache.applySprite(gridM, "ui_chrome", "grid_tm")
+	end
 	gridM.Parent = titleBar
 
 	local gridR = Instance.new("ImageLabel")
 	gridR.Name = "GridRight"
 	gridR.Size = UDim2.fromOffset(17, 17)
-	gridR.Position = UDim2.new(1, -19, 0, 3)
+	gridR.Position = UDim2.fromOffset(18 + evenMidW, 3)
 	gridR.BackgroundTransparency = 1
 	gridR:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gridR, "ui_chrome", "grid_tr")

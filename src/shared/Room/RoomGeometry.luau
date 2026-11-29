@@ -18,6 +18,10 @@ export type FloorTileDesc = {
 	placeable: boolean,
 	stageX: number,
 	stageY: number,
+	-- Whether this tile is a 4-step staircase descending from an upper back neighbor (z + 1)
+	-- "x": climbs up toward (x-1, y), descends down-right (+X) -> uses `stair_left`
+	-- "y": climbs up toward (x, y-1), descends down-left (+Y)  -> uses `stair_right`
+	stairDir: "none" | "x" | "y",
 	-- Whether exposed vertical floor slab edges should be drawn on SE (+Y) / SW (+X) sides
 	drawLeftEdge: boolean, -- Exposed +Y (bottom-left) edge
 	drawRightEdge: boolean, -- Exposed +X (bottom-right) edge
@@ -110,6 +114,21 @@ function RoomGeometry.build(
 
 				local southZ = heightmap:getHeight(x, y + 1) -- +Y is down-left
 				local eastZ = heightmap:getHeight(x + 1, y) -- +X is down-right
+				local westZ = heightmap:getHeight(x - 1, y) -- -X (behind top-left edge)
+				local northZ = heightmap:getHeight(x, y - 1) -- -Y (behind top-right edge)
+
+				local stairDir: "none" | "x" | "y" = "none"
+				if not isDoor then
+					local climbsWest = (westZ ~= nil and westZ == z + 1)
+					local climbsNorth = (northZ ~= nil and northZ == z + 1)
+					if climbsWest and not climbsNorth then
+						stairDir = "x"
+					elseif climbsNorth and not climbsWest then
+						stairDir = "y"
+					elseif climbsWest and climbsNorth then
+						stairDir = "x"
+					end
+				end
 
 				local drawLeftEdge = (southZ == nil) or (southZ < z)
 				local drawRightEdge = (eastZ == nil) or (eastZ < z)
@@ -124,6 +143,7 @@ function RoomGeometry.build(
 					placeable = heightmap:isPlaceable(x, y) and not isDoor,
 					stageX = sx,
 					stageY = sy,
+					stairDir = stairDir,
 					drawLeftEdge = drawLeftEdge,
 					drawRightEdge = drawRightEdge,
 					leftDropHeight = leftDrop,
@@ -136,8 +156,6 @@ function RoomGeometry.build(
 				-- Wall detection along the two back edges (-X = top-left wall, -Y = top-right wall)
 				-- Never generate exterior walls on the recessed door tile itself.
 				if not isDoor then
-					local westZ = heightmap:getHeight(x - 1, y) -- -X (behind top-left edge)
-					local northZ = heightmap:getHeight(x, y - 1) -- -Y (behind top-right edge)
 					local westIsDoor = ((x - 1) == doorX and y == doorY)
 					local northIsDoor = (x == doorX and (y - 1) == doorY)
 

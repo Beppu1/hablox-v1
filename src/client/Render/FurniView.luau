@@ -218,10 +218,44 @@ function FurniView.hitTestStage(self: FurniViewState, stageX: number, stageY: nu
 	if not self._visible or self._isGhost then
 		return false
 	end
-	return stageX >= self._hitLeft
-		and stageX <= self._hitRight
-		and stageY >= self._hitTop
-		and stageY <= self._hitBottom
+
+	local def = self._def
+	local rotW, rotL = IsoCoord.rotateFootprint(def.width, def.length, self.dir)
+
+	-- Floor-flat rugs / walkable carpets: exact isometric footprint parallelogram test (zero corner bleed onto adjacent floor tiles!)
+	if def.isRug or (def.canWalk and def.stackHeight <= 0.1) then
+		local gx, gy = IsoCoord.stageToGridPlane(stageX, stageY, self.z)
+		return gx >= (self.x - 0.5)
+			and gx <= (self.x + rotW - 0.5)
+			and gy >= (self.y - 0.5)
+			and gy <= (self.y + rotL - 0.5)
+	end
+
+	-- 3D furniture: must fall inside BOTH the sprite bounds AND the exact 2D hexagonal projection of its 3D isometric volume!
+	if
+		stageX < self._hitLeft
+		or stageX > self._hitRight
+		or stageY < self._hitTop
+		or stageY > self._hitBottom
+	then
+		return false
+	end
+
+	local minX = self.x - 0.48
+	local maxX = self.x + rotW - 0.52
+	local minY = self.y - 0.48
+	local maxY = self.y + rotL - 0.52
+	local u = stageX / 32
+	if u < (minX - maxY) or u > (maxX - minY) then
+		return false
+	end
+
+	local minSum = math.max(2 * minX - u, 2 * minY + u)
+	local maxSum = math.min(2 * maxX - u, 2 * maxY + u)
+	local visualH = math.max(def.stackHeight, 0.45)
+	local minStageY = minSum * 16 - (self.z + visualH) * 32
+	local maxStageY = maxSum * 16 - self.z * 32
+	return stageY >= minStageY and stageY <= maxStageY
 end
 
 function FurniView.render(self: FurniViewState, zoom: number, baseZIndex: number)

@@ -104,7 +104,7 @@ RoomModels["model_c"] = table.freeze({
 	}, "\n"),
 })
 
--- Classic Model D: Split-level room with stairs ('C' = z=2 non-placeable doorway)
+-- Classic Model D: Split-level room with clean dual-flight stairs ('C' = z=2 non-placeable doorway)
 RoomModels["model_d"] = table.freeze({
 	id = "model_d",
 	displayName = "Model D (Split-Level Stairs)",
@@ -122,15 +122,15 @@ RoomModels["model_d"] = table.freeze({
 		"x2222210000",
 		"C2222210000",
 		"x2222210000",
-		"x22222x0000",
-		"x22222x0000",
-		"x1111100000",
+		"x2222210000",
+		"x2222210000",
+		"x1111110000",
 		"x0000000000",
 		"x0000000000",
 	}, "\n"),
 })
 
--- Classic Public Space 1: Welcome Lounge (grand foyer with raised mezzanine)
+-- Classic Public Space 1: Welcome Lounge (grand foyer with raised mezzanine & full-width stairs)
 RoomModels["public_welcome_lounge"] = table.freeze({
 	id = "public_welcome_lounge",
 	displayName = "Welcome Lounge",
@@ -146,7 +146,7 @@ RoomModels["public_welcome_lounge"] = table.freeze({
 		"xxxxxxxxxxxxxxx",
 		"x11111111111111",
 		"x11111111111111",
-		"x11111100111111",
+		"x00000000000000",
 		"x00000000000000",
 		"x00000000000000",
 		"y00000000000000",
@@ -158,25 +158,25 @@ RoomModels["public_welcome_lounge"] = table.freeze({
 	}, "\n"),
 })
 
--- Classic Public Space 2: Cafe Ole (cozy stepped espresso lounge)
+-- Classic Public Space 2: Cafe Ole (cozy stepped espresso lounge with raised barista bar)
 RoomModels["public_cafe"] = table.freeze({
 	id = "public_cafe",
 	displayName = "Cafe Ole",
 	roomType = "public" :: "public",
 	clubOnly = false,
 	doorX = 0,
-	doorY = 4,
+	doorY = 5,
 	doorZ = 0,
 	doorDir = 2,
 	defaultFloorId = "104",
 	defaultWallId = "206",
 	heightmap = table.concat({
 		"xxxxxxxxxxxxx",
-		"x000000111111",
-		"x000000111111",
-		"x000000001111",
-		"y000000001111",
+		"x111111111111",
+		"x111111111111",
 		"x000000000000",
+		"x000000000000",
+		"y000000000000",
 		"x000000000000",
 		"x000000000000",
 		"x000000000000",
@@ -184,7 +184,7 @@ RoomModels["public_cafe"] = table.freeze({
 	}, "\n"),
 })
 
--- Classic Public Space 3: Habbo Lido (multi-tier poolside deck)
+-- Classic Public Space 3: Habbo Lido (clean 3-tier descending poolside sun terrace)
 RoomModels["public_terrace"] = table.freeze({
 	id = "public_terrace",
 	displayName = "Habbo Lido",
@@ -198,15 +198,15 @@ RoomModels["public_terrace"] = table.freeze({
 	defaultWallId = "204",
 	heightmap = table.concat({
 		"xxxxxxxxxxxxxx",
-		"x2222110000000",
-		"x2222110000000",
-		"x2222110000000",
-		"x2222110000000",
-		"C2222110000000",
-		"x2222110000000",
-		"x1111110000000",
-		"x0000000000000",
-		"x0000000000000",
+		"x2222111000000",
+		"x2222111000000",
+		"x2222111000000",
+		"x2222111000000",
+		"C2222111000000",
+		"x2222111000000",
+		"x2222111000000",
+		"x2222111000000",
+		"x2222111000000",
 	}, "\n"),
 })
 

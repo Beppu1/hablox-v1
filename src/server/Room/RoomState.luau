@@ -1108,9 +1108,19 @@ function RoomState.requestWalk(
 
 	if avatar.isMoving and nowSec < avatar.nextStepAt then
 		if self.occupancy:isWalkable(goalX, goalY, true, userId) then
-			avatar.pendingGoalX = goalX
-			avatar.pendingGoalY = goalY
-			return true
+			local candidatePath = self._deps.Pathfinder.findPath(
+				self.occupancy,
+				avatar.x,
+				avatar.y,
+				goalX,
+				goalY,
+				{ ignoreUserId = userId }
+			)
+			if candidatePath ~= nil and #candidatePath > 0 then
+				avatar.pendingGoalX = goalX
+				avatar.pendingGoalY = goalY
+				return true
+			end
 		end
 		return false
 	end

@@ -268,17 +268,35 @@ local function rebuildVisuals(self: FloorWallViewState)
 					wallLeftColor
 				)
 				-- If doorway sits below room maxZ (multi-level rooms), extend header flush up to maxZ
+				-- Clipped strictly above the door opening (y = -102) so it covers the old top molding without blocking the doorway!
 				if dropLevels >= 1 then
-					placeArchSprite(
-						self._wallLayer,
-						string.format("WallDoorTop_%d_%d", wall.x, wall.y),
-						leftNormalKey,
-						wall.stageX,
-						wall.stageY - dropLevels * 32,
-						zoom,
-						zIdx,
-						wallLeftColor
-					)
+					local topY = wall.stageY - 132 - dropLevels * 32
+					local clipH = (wall.stageY - 102) - topY
+					local clip = Instance.new("Frame")
+					clip.Name = string.format("WallDoorTopClip_%d_%d", wall.x, wall.y)
+					clip.BackgroundTransparency = 1
+					clip.BorderSizePixel = 0
+					clip.ClipsDescendants = true
+					clip.Position = UDim2.fromOffset(math.round((wall.stageX - 32) * zoom), math.round(topY * zoom))
+					clip.Size = UDim2.fromOffset(math.round(33 * zoom), math.round(clipH * zoom))
+					clip.ZIndex = zIdx + 4
+					clip.Parent = self._wallLayer
+
+					local hdr = Instance.new("ImageLabel")
+					hdr.Name = string.format("WallDoorTop_%d_%d", wall.x, wall.y)
+					hdr.BackgroundTransparency = 1
+					hdr.BorderSizePixel = 0
+					hdr.ScaleType = Enum.ScaleType.Stretch
+					hdr.ResampleMode = Enum.ResamplerMode.Pixelated
+					hdr.ZIndex = zIdx + 4
+					local hRect = RealV7SpriteCache.applySprite(hdr, "room_arch", leftNormalKey, wallLeftColor)
+					if hRect ~= nil then
+						hdr.Position = UDim2.fromOffset(0, 0)
+						hdr.Size = UDim2.fromOffset(math.round(33 * zoom), math.round(hRect.h * zoom))
+						hdr.Parent = clip
+					else
+						clip:Destroy()
+					end
 				end
 			else
 				local key = if dropLevels >= 1 then leftTallKey else leftNormalKey
@@ -293,17 +311,35 @@ local function rebuildVisuals(self: FloorWallViewState)
 					wallLeftColor
 				)
 				-- For deep drops (dropLevels >= 2, e.g. 2-level lido/stairs), seamlessly extend top to match maxZ!
+				-- Clipped above its bottom baseboard so it covers the lower piece's top trim bar with ZERO mid-wall dark seam!
 				if dropLevels >= 2 then
-					placeArchSprite(
-						self._wallLayer,
-						string.format("WallLHi_%d_%d", wall.x, wall.y),
-						leftNormalKey,
-						wall.stageX,
-						wall.stageY - (dropLevels - 1) * 32,
-						zoom,
-						zIdx - 1,
-						wallLeftColor
-					)
+					local topY = wall.stageY - 132 - dropLevels * 32
+					local clipH = (dropLevels - 1) * 32 + 40
+					local clip = Instance.new("Frame")
+					clip.Name = string.format("WallLHiClip_%d_%d", wall.x, wall.y)
+					clip.BackgroundTransparency = 1
+					clip.BorderSizePixel = 0
+					clip.ClipsDescendants = true
+					clip.Position = UDim2.fromOffset(math.round((wall.stageX - 32) * zoom), math.round(topY * zoom))
+					clip.Size = UDim2.fromOffset(math.round(32 * zoom), math.round(clipH * zoom))
+					clip.ZIndex = zIdx + 1
+					clip.Parent = self._wallLayer
+
+					local hi = Instance.new("ImageLabel")
+					hi.Name = string.format("WallLHi_%d_%d", wall.x, wall.y)
+					hi.BackgroundTransparency = 1
+					hi.BorderSizePixel = 0
+					hi.ScaleType = Enum.ScaleType.Stretch
+					hi.ResampleMode = Enum.ResamplerMode.Pixelated
+					hi.ZIndex = zIdx + 1
+					local hRect = RealV7SpriteCache.applySprite(hi, "room_arch", leftNormalKey, wallLeftColor)
+					if hRect ~= nil then
+						hi.Position = UDim2.fromOffset(0, 0)
+						hi.Size = UDim2.fromOffset(math.round(hRect.w * zoom), math.round(hRect.h * zoom))
+						hi.Parent = clip
+					else
+						clip:Destroy()
+					end
 				end
 			end
 
@@ -321,6 +357,18 @@ local function rebuildVisuals(self: FloorWallViewState)
 					zIdx + 4,
 					nil
 				)
+				if dropLevels >= 2 then
+					placeArchSprite(
+						self._wallLayer,
+						string.format("WallEndLHi_%d_%d", wall.x, wall.y),
+						"wall_end_left",
+						wall.stageX,
+						wall.stageY - dropLevels * 32,
+						zoom,
+						zIdx + 5,
+						nil
+					)
+				end
 			end
 		elseif wall.side == "right" then
 			local key = if dropLevels >= 1 then rightTallKey else rightNormalKey
@@ -335,16 +383,33 @@ local function rebuildVisuals(self: FloorWallViewState)
 				wallRightColor
 			)
 			if dropLevels >= 2 then
-				placeArchSprite(
-					self._wallLayer,
-					string.format("WallRHi_%d_%d", wall.x, wall.y),
-					rightNormalKey,
-					wall.stageX,
-					wall.stageY - (dropLevels - 1) * 32,
-					zoom,
-					zIdx - 1,
-					wallRightColor
-				)
+				local topY = wall.stageY - 133 - dropLevels * 32
+				local clipH = (dropLevels - 1) * 32 + 40
+				local clip = Instance.new("Frame")
+				clip.Name = string.format("WallRHiClip_%d_%d", wall.x, wall.y)
+				clip.BackgroundTransparency = 1
+				clip.BorderSizePixel = 0
+				clip.ClipsDescendants = true
+				clip.Position = UDim2.fromOffset(math.round(wall.stageX * zoom), math.round(topY * zoom))
+				clip.Size = UDim2.fromOffset(math.round(32 * zoom), math.round(clipH * zoom))
+				clip.ZIndex = zIdx + 1
+				clip.Parent = self._wallLayer
+
+				local hi = Instance.new("ImageLabel")
+				hi.Name = string.format("WallRHi_%d_%d", wall.x, wall.y)
+				hi.BackgroundTransparency = 1
+				hi.BorderSizePixel = 0
+				hi.ScaleType = Enum.ScaleType.Stretch
+				hi.ResampleMode = Enum.ResamplerMode.Pixelated
+				hi.ZIndex = zIdx + 1
+				local hRect = RealV7SpriteCache.applySprite(hi, "room_arch", rightNormalKey, wallRightColor)
+				if hRect ~= nil then
+					hi.Position = UDim2.fromOffset(0, 0)
+					hi.Size = UDim2.fromOffset(math.round(hRect.w * zoom), math.round(hRect.h * zoom))
+					hi.Parent = clip
+				else
+					clip:Destroy()
+				end
 			end
 
 			-- Flush right wall end-cap whenever there is no adjacent right-wall continuation at (x+1, y)
@@ -361,6 +426,18 @@ local function rebuildVisuals(self: FloorWallViewState)
 					zIdx + 4,
 					nil
 				)
+				if dropLevels >= 2 then
+					placeArchSprite(
+						self._wallLayer,
+						string.format("WallEndRHi_%d_%d", wall.x, wall.y),
+						"wall_end_right",
+						wall.stageX,
+						wall.stageY - dropLevels * 32,
+						zoom,
+						zIdx + 5,
+						nil
+					)
+				end
 			end
 		end
 	end
@@ -411,7 +488,10 @@ local function rebuildVisuals(self: FloorWallViewState)
 			continue
 		end
 
-		local zIdx = DepthSortEngine.floorZIndex(tile.x, tile.y, tile.z)
+		-- Elevate floor ZIndex per elevation tier (+1000 per Z level, strictly < WALL_MIN=20000) so upper floors
+		-- cleanly meet and clip the top edge of lower-tier stair sprites along a razor-sharp 2:1 isometric line!
+		local zTier = math.clamp(math.floor(tile.z + 0.5), 0, 8)
+		local zIdx = DepthSortEngine.floorZIndex(tile.x, tile.y, 0) + zTier * 1000
 		local useAlt = ((tile.x + tile.y) % 2 == 1)
 		local tileTint = if useAlt then topColorB else topColorA
 
@@ -427,59 +507,58 @@ local function rebuildVisuals(self: FloorWallViewState)
 			tileTint
 		)
 
-		-- Exposed 3D beveled slab edges ONLY on outer perimeter / cliff drop-offs!
+		-- Real 4-step Shockwave staircase rendered cleanly on the stair tile bridging from back neighbor (z + 1) down to z!
+		-- `stair_left` descends down-right (+X, climbs toward x-1); `stair_right` descends down-left (+Y, climbs toward y-1).
+		-- Offset -8px vertically and layered below the upper (z+1) floor (+1000) & front (z) floor (+16) for zero seams!
+		if tile.stairDir == "x" then
+			placeArchSprite(
+				self._floorLayer,
+				string.format("StairX_%d_%d", tile.x, tile.y),
+				"stair_left",
+				tile.stageX,
+				tile.stageY - 8,
+				zoom,
+				zIdx + 3,
+				topColorA
+			)
+		elseif tile.stairDir == "y" then
+			placeArchSprite(
+				self._floorLayer,
+				string.format("StairY_%d_%d", tile.x, tile.y),
+				"stair_right",
+				tile.stageX,
+				tile.stageY - 8,
+				zoom,
+				zIdx + 3,
+				topColorA
+			)
+		end
+
+		-- Exposed 3D beveled slab edges on outer perimeter & elevation drops (seals upper-tier floor edge cleanly into stairs!)
 		if tile.drawLeftEdge then
-			if tile.leftDropHeight >= 1 then
-				-- Real 4-step Shockwave staircase descending down-left (+Y)
-				placeArchSprite(
-					self._floorLayer,
-					string.format("StairL_%d_%d", tile.x, tile.y),
-					"stair_left",
-					tile.stageX - 16,
-					tile.stageY + 24,
-					zoom,
-					zIdx + 2,
-					slabTint
-				)
-			else
-				placeArchSprite(
-					self._floorLayer,
-					string.format("SlabL_%d_%d", tile.x, tile.y),
-					"floor_slab_left",
-					tile.stageX,
-					tile.stageY,
-					zoom,
-					zIdx + 1,
-					slabTint
-				)
-			end
+			placeArchSprite(
+				self._floorLayer,
+				string.format("SlabL_%d_%d", tile.x, tile.y),
+				"floor_slab_left",
+				tile.stageX,
+				tile.stageY,
+				zoom,
+				zIdx + 1,
+				slabTint
+			)
 		end
 
 		if tile.drawRightEdge then
-			if tile.rightDropHeight >= 1 then
-				-- Real 4-step Shockwave staircase descending down-right (+X)
-				placeArchSprite(
-					self._floorLayer,
-					string.format("StairR_%d_%d", tile.x, tile.y),
-					"stair_right",
-					tile.stageX + 16,
-					tile.stageY + 24,
-					zoom,
-					zIdx + 2,
-					slabTint
-				)
-			else
-				placeArchSprite(
-					self._floorLayer,
-					string.format("SlabR_%d_%d", tile.x, tile.y),
-					"floor_slab_right",
-					tile.stageX,
-					tile.stageY,
-					zoom,
-					zIdx + 1,
-					slabTint
-				)
-			end
+			placeArchSprite(
+				self._floorLayer,
+				string.format("SlabR_%d_%d", tile.x, tile.y),
+				"floor_slab_right",
+				tile.stageX,
+				tile.stageY,
+				zoom,
+				zIdx + 1,
+				slabTint
+			)
 		end
 	end
 

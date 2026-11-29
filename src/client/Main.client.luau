@@ -22,6 +22,7 @@ local ChatLogic = require(Shared.Social.ChatLogic)
 
 local CameraController = require(script.Parent.Render.CameraController)
 local RealV7SpriteCache = require(script.Parent.Render.RealV7SpriteCache)
+local VolterText = require(script.Parent.Render.VolterText)
 local RoomRenderer = require(script.Parent.Render.RoomRenderer)
 local RoomInputController = require(script.Parent.Input.RoomInputController)
 local ClientNet = require(script.Parent.Net.ClientNet)
@@ -82,13 +83,16 @@ local currentRoomMeta: any = nil
 local cachedRooms: { any } = {}
 local ignoreList = ChatLogic.newIgnoreList()
 
--- Pre-hydrate all 5 1:1 authentic 2005-2006 Habbo Shockwave atlases (hotel_view, room_arch, ui_chrome, furni, avatars)
+-- Pre-hydrate all 6 1:1 authentic 2005-2006 Habbo Shockwave atlases (hotel_view, room_arch, ui_chrome, furni, avatars, volter_font)
 local preloadOk, loadedAtlases = pcall(function()
 	return RealV7SpriteCache.preloadAll()
 end)
 if not preloadOk then
 	warn("[Hablox] Atlas preload warning: " .. tostring(loadedAtlases))
 end
+
+-- Enable game-wide 1:1 Volter (Goldfish) pixel bitmap typography across every UI window, button, label & chat balloon!
+VolterText.enableGlobalHook(viewport)
 
 local camera = CameraController.new()
 local renderer = RoomRenderer.new(viewport, camera)
@@ -268,6 +272,13 @@ navigator = NavigatorWindow.new(windowManager, {
 	end,
 	onCreateRoom = function(name: string, description: string, modelId: string, maxUsers: number)
 		net:sendCreateRoom(name, description, modelId, maxUsers)
+	end,
+	onHotelView = function()
+		if currentRoomId ~= nil then
+			net:sendLeaveRoom()
+		else
+			enterHotelView()
+		end
 	end,
 	onModifyRoom = function(roomId: string)
 		if currentRoomId == roomId and currentRoomMeta ~= nil then
@@ -543,6 +554,11 @@ toolbar = Toolbar.new(viewport, {
 	onToggleZoom = function()
 		local nextZoom = renderer:toggleZoom()
 		toolbar:setZoomLabel(nextZoom)
+	end,
+	onToggleSound = function(): boolean
+		local muted = sfx:toggleMute()
+		toolbar:showNotice(if muted then "Sound effects muted" else "Sound effects enabled")
+		return muted
 	end,
 	onSendChat = function(text: string, mode: "CHAT" | "SHOUT" | "WHISPER", whisperTargetUserId: number?)
 		if currentRoomId ~= nil then

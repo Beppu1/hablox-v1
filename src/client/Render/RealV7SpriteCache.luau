@@ -20,6 +20,7 @@ local PackRoomArch = require(Shared.Assets.RealV7Pack_RoomArch)
 local PackUIChrome = require(Shared.Assets.RealV7Pack_UIChrome)
 local PackFurni = require(Shared.Assets.RealV7Pack_Furni)
 local PackAvatars = require(Shared.Assets.RealV7Pack_Avatars)
+local PackVolterFont = require(Shared.Assets.RealV7Pack_VolterFont)
 
 type AtlasPack = {
 	read name: string,
@@ -34,6 +35,7 @@ local PACK_DATA: { [string]: AtlasPack } = {
 	ui_chrome = PackUIChrome,
 	furni = PackFurni,
 	avatars = PackAvatars,
+	volter_font = PackVolterFont,
 }
 
 type CachedAtlas = {
@@ -148,6 +150,34 @@ function RealV7SpriteCache.applySprite(
 	imgLabel.ImageRectSize = Vector2.new(rect.w, rect.h)
 	imgLabel.ImageColor3 = tint or Color3.fromRGB(255, 255, 255)
 	return rect
+end
+
+function RealV7SpriteCache.applyAtlasRect(
+	imgLabel: ImageLabel,
+	atlasName: string,
+	rx: number,
+	ry: number,
+	rw: number,
+	rh: number,
+	tint: Color3?
+): boolean
+	local atlas = loadAtlas(atlasName)
+	if atlas == nil then
+		return false
+	end
+	imgLabel.BackgroundTransparency = 1
+	imgLabel.BorderSizePixel = 0
+	imgLabel.ResampleMode = Enum.ResamplerMode.Pixelated
+	imgLabel.ScaleType = Enum.ScaleType.Stretch
+	if atlas.content ~= nil then
+		imgLabel.ImageContent = atlas.content
+	elseif atlas.assetId ~= nil then
+		imgLabel.Image = atlas.assetId
+	end
+	imgLabel.ImageRectOffset = Vector2.new(rx, ry)
+	imgLabel.ImageRectSize = Vector2.new(rw, rh)
+	imgLabel.ImageColor3 = tint or Color3.fromRGB(255, 255, 255)
+	return true
 end
 
 function RealV7SpriteCache.createSpriteLabel(

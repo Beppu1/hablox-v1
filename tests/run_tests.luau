@@ -2126,8 +2126,11 @@ t:suite("31. Habbo Console Search & Social Overhaul", function()
 		t:assertTrue(ui.hand_btn_next ~= nil and ui.hand_btn_next.w == 29 and ui.hand_btn_next.h == 17, "hand_btn_next 29x17 exists")
 	end)
 
-	t:test("1:1 Hotel Navigator sprites (tabs, sub-tabs, roomomatic, bellhop, doors, locks, scrollbar) exist inside ui_chrome", function()
+	t:test("1:1 Hotel Navigator, Bottom Bar & Volter (Goldfish) font sprites & atlas decode cleanly", function()
 		local AtlasMeta = require("../src/shared/Assets/RealV7AtlasMeta")
+		local SpriteCodec = require("../src/shared/Assets/SpriteCodec")
+		local PackVolter = require("../src/shared/Assets/RealV7Pack_VolterFont")
+		local VolterMeta = require("../src/shared/Assets/VolterFontMeta")
 		local ui = AtlasMeta.Atlases.ui_chrome
 		local required = {
 			"nav_ico_act_pr",
@@ -2135,10 +2138,15 @@ t:suite("31. Habbo Console Search & Social Overhaul", function()
 			"nav_ico_act_gr",
 			"nav_ico_gr",
 			"nav_ico_act_sr",
+			"nav_ico_sr",
 			"nav_ico_act_or",
+			"nav_ico_or",
 			"nav_ico_act_fv",
+			"nav_ico_fv",
 			"nav_ico_roomomatic",
 			"nav_bellhop",
+			"nav_guest_couple",
+			"icon_sound",
 			"door_open",
 			"door_closed",
 			"door_password",
@@ -2150,10 +2158,25 @@ t:suite("31. Habbo Console Search & Social Overhaul", function()
 		}
 		for _, key in required do
 			local r = ui[key]
-			t:assertTrue(r ~= nil and r.w > 0 and r.h > 0, "ui_chrome missing navigator sprite: " .. key)
+			t:assertTrue(r ~= nil and r.w > 0 and r.h > 0, "ui_chrome missing sprite: " .. key)
 		end
 		t:assertEqual(ui.nav_bellhop.w, 49, "nav_bellhop width")
 		t:assertEqual(ui.nav_bellhop.h, 70, "nav_bellhop height")
+		t:assertEqual(ui.nav_guest_couple.w, 55, "nav_guest_couple width")
+		t:assertEqual(ui.nav_guest_couple.h, 57, "nav_guest_couple height")
+		t:assertEqual(ui.icon_sound.w, 23, "icon_sound width")
+		t:assertEqual(ui.icon_sound.h, 21, "icon_sound height")
+
+		-- Verify Volter (Goldfish) 256x128 Regular + Bold pixel bitmap font atlas
+		local decoded = SpriteCodec.decodeAtlas(PackVolter.dataB64)
+		t:assertEqual(decoded.width, 256, "volter_font atlas width")
+		t:assertEqual(decoded.height, 128, "volter_font atlas height")
+		t:assertEqual(VolterMeta.LineHeight, 9, "Volter (Goldfish) exact 9px line height")
+		for code = 32, 126 do
+			local ch = string.char(code)
+			t:assertTrue(VolterMeta.Regular[ch] ~= nil, "Volter Regular missing ASCII " .. tostring(code))
+			t:assertTrue(VolterMeta.Bold[ch] ~= nil, "Volter Bold missing ASCII " .. tostring(code))
+		end
 	end)
 end)
 

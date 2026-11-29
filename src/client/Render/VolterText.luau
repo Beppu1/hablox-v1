@@ -1,0 +1,345 @@
+--!strict
+--[[
+	VolterText.luau
+	Game-wide 1:1 Authentic Habbo Hotel `Volter (Goldfish)` 9px Regular & Bold pixel bitmap text renderer.
+	- Backed by a single 256x128 white-on-transparent `EditableImage` atlas (`volter_font`).
+	- Attaches non-invasively to any Roblox `TextLabel` or `TextButton`: sets `TextTransparency = 1`
+	  so native blurry fonts disappear while `.Text`, `.TextColor3`, `.Font`, alignment, wrapping,
+	  truncation, and all automated tests continue working identically.
+	- Pools `ImageLabel` glyph slices inside `_VolterGlyphs` (zero GC churn on live text updates).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+
+local VolterFontMeta = require(Shared.Assets.VolterFontMeta)
+local RealV7SpriteCache = require(script.Parent.RealV7SpriteCache)
+
+local VolterText = {}
+
+local LINE_HEIGHT = VolterFontMeta.LineHeight -- 9px authentic Volter (Goldfish)
+local LINE_SPACING = 2 -- 11px total line pitch matching Sulake Shockwave
+
+local function isBoldFont(guiObj: TextLabel | TextButton): boolean
+	if guiObj:GetAttribute("VolterBold") == true then
+		return true
+	end
+	local f = guiObj.Font
+	return f == Enum.Font.GothamBold or f == Enum.Font.SourceSansBold
+end
+
+local function getScale(guiObj: TextLabel | TextButton): number
+	local attrScale = guiObj:GetAttribute("VolterScale")
+	if type(attrScale) == "number" and attrScale >= 1 then
+		return math.floor(attrScale)
+	end
+	if (guiObj.TextSize or 11) >= 18 then
+		return 2
+	end
+	return 1
+end
+
+local function splitUtf8Chars(str: string): { string }
+	local out: { string } = {}
+	local len = #str
+	local i = 1
+	while i <= len do
+		local b = string.byte(str, i)
+		local charLen = 1
+		if b >= 240 then
+			charLen = 4
+		elseif b >= 224 then
+			charLen = 3
+		elseif b >= 192 then
+			charLen = 2
+		end
+		table.insert(out, string.sub(str, i, math.min(len, i + charLen - 1)))
+		i += charLen
+	end
+	return out
+end
+
+local function getGlyph(tbl: { [string]: VolterFontMeta.GlyphRect }, ch: string): VolterFontMeta.GlyphRect
+	local g = tbl[ch]
+	if g ~= nil then
+		return g
+	end
+	return tbl["?"] or tbl[" "]
+end
+
+function VolterText.measureText(text: string, bold: boolean?, scale: number?): (number, number)
+	local tbl = if bold then VolterFontMeta.Bold else VolterFontMeta.Regular
+	local sc = scale or 1
+	local maxW = 0
+	local curW = 0
+	local lines = 1
+	local chars = splitUtf8Chars(text)
+	for _, ch in chars do
+		if ch == "\n" then
+			if curW > maxW then
+				maxW = curW
+			end
+			curW = 0
+			lines += 1
+		elseif ch ~= "\r" then
+			local g = getGlyph(tbl, ch)
+			curW += g.adv * sc
+		end
+	end
+	if curW > maxW then
+		maxW = curW
+	end
+	local totalH = (lines * LINE_HEIGHT + math.max(0, lines - 1) * LINE_SPACING) * sc
+	return maxW, totalH
+end
+
+local function layoutLines(
+	text: string,
+	tbl: { [string]: VolterFontMeta.GlyphRect },
+	scale: number,
+	maxWidth: number,
+	wrapped: boolean,
+	truncate: boolean
+): { { chars: { string }, width: number } }
+	local result: { { chars: { string }, width: number } } = {}
+	local rawLines = string.split(text, "\n")
+
+	for _, rawLine in rawLines do
+		local cleaned = string.gsub(rawLine, "\r", "")
+		if not wrapped or maxWidth <= 0 then
+			local chars = splitUtf8Chars(cleaned)
+			local w = 0
+			local kept: { string } = {}
+			local ellG = getGlyph(tbl, ".")
+			local ellW = ellG.adv * 3 * scale
+
+			for idx, ch in chars do
+				local g = getGlyph(tbl, ch)
+				local cw = g.adv * scale
+				if truncate and maxWidth > ellW and (w + cw) > maxWidth then
+					-- Trim back to fit "..."
+					while #kept > 0 and (w + ellW) > maxWidth do
+						local popped = table.remove(kept) :: string
+						w -= getGlyph(tbl, popped).adv * scale
+					end
+					table.insert(kept, ".")
+					table.insert(kept, ".")
+					table.insert(kept, ".")
+					w += ellW
+					break
+				end
+				table.insert(kept, ch)
+				w += cw
+			end
+			table.insert(result, { chars = kept, width = w })
+		else
+			-- Word wrap cleanly at space boundaries
+			local words = string.split(cleaned, " ")
+			local curChars: { string } = {}
+			local curW = 0
+			local spaceG = getGlyph(tbl, " ")
+			local spaceW = spaceG.adv * scale
+
+			for wIdx, word in words do
+				local wChars = splitUtf8Chars(word)
+				local wordW = 0
+				for _, ch in wChars do
+					wordW += getGlyph(tbl, ch).adv * scale
+				end
+
+				local addSpace = (#curChars > 0)
+				local needed = (if addSpace then spaceW else 0) + wordW
+				if #curChars > 0 and (curW + needed) > maxWidth then
+					table.insert(result, { chars = curChars, width = curW })
+					curChars = {}
+					curW = 0
+					addSpace = false
+				end
+
+				if addSpace then
+					table.insert(curChars, " ")
+					curW += spaceW
+				end
+				for _, ch in wChars do
+					local g = getGlyph(tbl, ch)
+					local cw = g.adv * scale
+					if #curChars > 0 and (curW + cw) > maxWidth then
+						table.insert(result, { chars = curChars, width = curW })
+						curChars = {}
+						curW = 0
+					end
+					table.insert(curChars, ch)
+					curW += cw
+				end
+			end
+			table.insert(result, { chars = curChars, width = curW })
+		end
+	end
+
+	return result
+end
+
+local function getBoxSize(guiObj: TextLabel | TextButton): (number, number)
+	local abs = guiObj.AbsoluteSize
+	local bw = if abs ~= nil and abs.X > 0 then abs.X else guiObj.Size.X.Offset
+	local bh = if abs ~= nil and abs.Y > 0 then abs.Y else guiObj.Size.Y.Offset
+	return bw, bh
+end
+
+function VolterText.attach(guiObj: TextLabel | TextButton)
+	if guiObj:GetAttribute("_VolterAttached") == true then
+		return
+	end
+	if guiObj:GetAttribute("DisableVolter") == true then
+		return
+	end
+	guiObj:SetAttribute("_VolterAttached", true)
+
+	local container = Instance.new("Frame")
+	container.Name = "_VolterGlyphs"
+	container.Size = UDim2.fromScale(1, 1)
+	container.Position = UDim2.fromOffset(0, 0)
+	container.BackgroundTransparency = 1
+	container.BorderSizePixel = 0
+	container.ClipsDescendants = true
+	container.Active = false
+	container.ZIndex = guiObj.ZIndex
+	local parentZOff = guiObj:GetAttribute("ZOffset")
+	if type(parentZOff) == "number" then
+		container:SetAttribute("ZOffset", parentZOff)
+	end
+	container.Parent = guiObj
+
+	local pool: { ImageLabel } = {}
+
+	local function render()
+		local txt = guiObj.Text
+		if txt == nil or txt == "" then
+			for _, img in pool do
+				img.Visible = false
+			end
+			return
+		end
+
+		-- Hide native blurry Roblox text while preserving .Text for logic & tests
+		if (guiObj.TextTransparency or 0) < 1 then
+			guiObj.TextTransparency = 1
+		end
+
+		local bold = isBoldFont(guiObj)
+		local tbl = if bold then VolterFontMeta.Bold else VolterFontMeta.Regular
+		local scale = getScale(guiObj)
+		local boxW, boxH = getBoxSize(guiObj)
+		local wrapped = guiObj.TextWrapped == true
+		local truncate = (guiObj.TextTruncate == Enum.TextTruncate.AtEnd)
+		local tint = guiObj.TextColor3 or Color3.fromRGB(0, 0, 0)
+		local zIdx = guiObj.ZIndex or 1
+		local zOffAttr = guiObj:GetAttribute("ZOffset")
+
+		container.ZIndex = zIdx
+		if type(zOffAttr) == "number" then
+			container:SetAttribute("ZOffset", zOffAttr)
+		end
+
+		local lines = layoutLines(txt, tbl, scale, boxW, wrapped, truncate)
+		local pitch = (LINE_HEIGHT + LINE_SPACING) * scale
+		local totalH = (#lines * LINE_HEIGHT + math.max(0, #lines - 1) * LINE_SPACING) * scale
+
+		local startY = 0
+		if guiObj.TextYAlignment == Enum.TextYAlignment.Center then
+			startY = math.floor((boxH - totalH) * 0.5)
+		elseif guiObj.TextYAlignment == Enum.TextYAlignment.Bottom then
+			startY = math.floor(boxH - totalH)
+		end
+		if boxH <= 0 then
+			startY = 0
+		end
+
+		local used = 0
+		for lineIdx, line in lines do
+			local lineY = startY + (lineIdx - 1) * pitch
+			local startX = 0
+			if guiObj.TextXAlignment == Enum.TextXAlignment.Center and boxW > 0 then
+				startX = math.floor((boxW - line.width) * 0.5)
+			elseif guiObj.TextXAlignment == Enum.TextXAlignment.Right and boxW > 0 then
+				startX = math.floor(boxW - line.width)
+			end
+
+			local curX = startX
+			for _, ch in line.chars do
+				local g = getGlyph(tbl, ch)
+				if g.w > 0 and g.h > 0 then
+					used += 1
+					local img = pool[used]
+					if img == nil then
+						img = Instance.new("ImageLabel")
+						img.Name = "G" .. tostring(used)
+						img.BackgroundTransparency = 1
+						img.BorderSizePixel = 0
+						img.Active = false
+						img.Parent = container
+						pool[used] = img
+					end
+					RealV7SpriteCache.applyAtlasRect(img, "volter_font", g.x, g.y, g.w, g.h, tint)
+					img.Size = UDim2.fromOffset(g.w * scale, g.h * scale)
+					img.Position = UDim2.fromOffset(curX, lineY)
+					img.ZIndex = zIdx
+					if type(zOffAttr) == "number" then
+						img:SetAttribute("ZOffset", zOffAttr)
+					end
+					img.Visible = true
+				end
+				curX += g.adv * scale
+			end
+		end
+
+		for i = used + 1, #pool do
+			pool[i].Visible = false
+		end
+	end
+
+	guiObj:GetPropertyChangedSignal("Text"):Connect(render)
+	guiObj:GetPropertyChangedSignal("TextColor3"):Connect(render)
+	guiObj:GetPropertyChangedSignal("Font"):Connect(render)
+	guiObj:GetPropertyChangedSignal("Size"):Connect(render)
+	guiObj:GetPropertyChangedSignal("ZIndex"):Connect(render)
+	guiObj:GetPropertyChangedSignal("TextXAlignment"):Connect(render)
+	guiObj:GetPropertyChangedSignal("TextYAlignment"):Connect(render)
+	guiObj:GetPropertyChangedSignal("TextWrapped"):Connect(render)
+
+	render()
+end
+
+local function maybeAttach(inst: Instance)
+	if inst:IsA("TextLabel") or inst:IsA("TextButton") then
+		if inst:GetAttribute("_VolterAttached") == true or inst:GetAttribute("DisableVolter") == true then
+			return
+		end
+		if inst.Text ~= "" then
+			VolterText.attach(inst)
+		else
+			-- Lazy-attach if text is set later (zero overhead for pure icon buttons!)
+			local conn: RBXScriptConnection? = nil
+			conn = inst:GetPropertyChangedSignal("Text"):Connect(function()
+				if inst.Text ~= "" then
+					if conn ~= nil then
+						conn:Disconnect()
+						conn = nil
+					end
+					VolterText.attach(inst)
+				end
+			end)
+		end
+	end
+end
+
+function VolterText.enableGlobalHook(root: Instance)
+	for _, desc in root:GetDescendants() do
+		maybeAttach(desc)
+	end
+	root.DescendantAdded:Connect(function(desc: Instance)
+		maybeAttach(desc)
+	end)
+end
+
+return VolterText

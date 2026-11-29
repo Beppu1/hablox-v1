@@ -2,16 +2,19 @@
 --[[
 	InfoStand.luau
 	100% Authentic 1:1 2005-2006 Habbo Hotel Shockwave V7 Floating InfoStand
-	(exact hh_room.cst `info_stand.window` + `object_interface.window`):
-	- Floating isometric stone tile (`info_plate`, native 94x50 — zero stretching)
-	- Real layered V7 Habbo avatar (with decoded hair/shirt/legs/shoes/gender models + drop shadow `sd`)
-	  facing front-left (dir=4) squarely centered on `info_plate` via `AvatarAnimator.getV7LayerOrder`
-	- Equipped classic pixel-art badge floating top-right of the avatar tile
-	- Native 162x19 `info_name_bg` black rounded pill with crisp 1px white outline + centered Volter Bold name
-	- Native 160x36 `info_stand_txt_bg` translucent dark motto box with centered crisp white Volter text
-	  (click-to-edit dark inline editor for self so the motto box stays authentic!)
-	- Authentic crisp white beveled Habbo detached action buttons (`Wave`, `Dance`, `Sit`, `Change Look`,
-	  `Badges` for self; `Whisper`, `Add Friend`, `Trade`, `Ignore` for other Habbos)
+	(pixel-matched to reference `image-19.png` without Home Page):
+	- Right-aligned isometric stone tile (`info_plate`, native 94x50 at x=102, y=74)
+	- Real layered V7 Habbo avatar (with decoded hair/shirt/legs/shoes/gender models + `sd` shadow)
+	  facing front-left (dir=4) standing squarely on `info_plate`
+	- Equipped classic pixel-art badge floating top-right beside the avatar (x=162, y=30)
+	- Exact 162x19 translucent #555555 rounded capsule NamePill with crisp 1px #FFFFFF border
+	  overlapping the front corner of `info_plate`, with centered #EEEEEE Volter Regular username
+	- Transparent motto area directly below with RIGHT-ALIGNED #EEEEEE Volter Regular motto text
+	  (click-to-edit inline motto box for self)
+	- Single bottom right-aligned row of authentic crisp white rounded capsule pills (h=16, r=8,
+	  #F0F0F0 fill, 1px #000000 border, bold black Volter text):
+	    Self:  [Dance] [Wave] [Badge]
+	    Other: [Trade] [Whisper] [Ignore] [Friend]
 	- Rendered cleanly at ZIndex = 580000+ (always above RoomStage entities, below floating windows & bars)
 ]]
 
@@ -73,7 +76,6 @@ type InfoStandState = {
 	_selectedName: string,
 	_isSelf: boolean,
 	_isEditingMotto: boolean,
-	_isSitting: boolean,
 	_danceIndex: number,
 	_nameLabel: TextLabel,
 	_avatarLayers: { [string]: ImageLabel },
@@ -86,7 +88,6 @@ type InfoStandState = {
 	_mottoSaveBtn: TextButton,
 	_selfRow: Frame,
 	_otherRow: Frame,
-	_sitBtn: TextButton,
 	_danceBtn: TextButton,
 	_ignoreBtn: TextButton,
 }
@@ -106,7 +107,7 @@ local LEG_F = { "200", "201" }
 local SHOE_ALL = { "001", "002" }
 
 local FOOT_X = 47
-local FOOT_Y = 77 -- Centers avatar shoes + drop shadow squarely on `info_plate`!
+local FOOT_Y = 84 -- Centers avatar shoes + `sd` drop shadow squarely on `info_plate` (`image-19.png`)!
 
 local function rgbColor(t: { number }): Color3
 	return Color3.fromRGB(t[1], t[2], t[3])
@@ -142,7 +143,7 @@ local function decodeAppearance(figure: string, gender: ("M" | "F")?)
 	return palette, models
 end
 
-local function setActionBtnText(btn: TextButton, txt: string)
+local function setCapsuleText(btn: TextButton, txt: string)
 	local lbl = btn:FindFirstChild("Label")
 	if lbl ~= nil and lbl:IsA("TextLabel") then
 		lbl.Text = txt
@@ -151,8 +152,8 @@ local function setActionBtnText(btn: TextButton, txt: string)
 	end
 end
 
--- Authentic 2005-2006 Habbo Shockwave crisp white-bevel rounded action button (`object_interface.window`)
-local function makeClassicActionBtn(
+-- Exact 1:1 `image-19.png` white rounded capsule pill button (h=16, r=8, #F0F0F0, 1px #000000 border)
+local function makeCapsulePillBtn(
 	parent: Instance,
 	name: string,
 	labelText: string,
@@ -160,49 +161,27 @@ local function makeClassicActionBtn(
 	pos: UDim2,
 	iconKey: string?
 ): TextButton
-	local h = 18
-	local shadow = Instance.new("Frame")
-	shadow.Name = name .. "_Sh"
-	shadow.Size = UDim2.fromOffset(w, h)
-	shadow.Position = UDim2.fromOffset(pos.X.Offset + 1, pos.Y.Offset + 1)
-	shadow.BackgroundColor3 = Color3.fromRGB(48, 48, 48)
-	shadow.BackgroundTransparency = 0.25
-	shadow.BorderSizePixel = 0
-	shadow.ZIndex = Z_BASE + 22
-	local shC = Instance.new("UICorner")
-	shC.CornerRadius = UDim.new(0, 4)
-	shC.Parent = shadow
-	shadow.Parent = parent
-
+	local h = 16
 	local btn = Instance.new("TextButton")
 	btn.Name = name
 	btn.Text = ""
 	btn.AutoButtonColor = false
 	btn.Size = UDim2.fromOffset(w, h)
 	btn.Position = pos
-	btn.BackgroundColor3 = Color3.fromRGB(232, 232, 232)
+	btn.BackgroundColor3 = Color3.fromRGB(240, 240, 240)
 	btn.BorderSizePixel = 0
 	btn.ZIndex = Z_BASE + 23
 	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, 4)
+	corner.CornerRadius = UDim.new(0, 8)
 	corner.Parent = btn
 	btn.Parent = parent
 
-	-- Crisp 1px top highlight + 1px bottom bevel + 1px black border overlay
-	local hi = Instance.new("Frame")
-	hi.Name = "Hi"
-	hi.Size = UDim2.new(1, -4, 0, 1)
-	hi.Position = UDim2.fromOffset(2, 1)
-	hi.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	hi.BorderSizePixel = 0
-	hi.ZIndex = Z_BASE + 24
-	hi.Parent = btn
-
+	-- Subtle 1px #BDBDBD inner bottom edge matching `image-19.png` y=182
 	local lo = Instance.new("Frame")
 	lo.Name = "Lo"
-	lo.Size = UDim2.new(1, -4, 0, 1)
-	lo.Position = UDim2.new(0, 2, 1, -2)
-	lo.BackgroundColor3 = Color3.fromRGB(184, 184, 184)
+	lo.Size = UDim2.new(1, -10, 0, 1)
+	lo.Position = UDim2.new(0, 5, 1, -2)
+	lo.BackgroundColor3 = Color3.fromRGB(189, 189, 189)
 	lo.BorderSizePixel = 0
 	lo.ZIndex = Z_BASE + 24
 	lo.Parent = btn
@@ -214,7 +193,7 @@ local function makeClassicActionBtn(
 	borderOverlay.BorderSizePixel = 0
 	borderOverlay.ZIndex = Z_BASE + 25
 	local bCorner = Instance.new("UICorner")
-	bCorner.CornerRadius = UDim.new(0, 4)
+	bCorner.CornerRadius = UDim.new(0, 8)
 	bCorner.Parent = borderOverlay
 	local bStroke = Instance.new("UIStroke")
 	bStroke.Color = Color3.fromRGB(0, 0, 0)
@@ -231,8 +210,8 @@ local function makeClassicActionBtn(
 		local rect = RealV7SpriteCache.applySprite(ico, "ui_chrome", iconKey)
 		if rect ~= nil then
 			ico.Size = UDim2.fromOffset(rect.w, rect.h)
-			ico.Position = UDim2.fromOffset(5, math.floor((h - rect.h) * 0.5))
-			textOffX = 8 + rect.w
+			ico.Position = UDim2.fromOffset(6, math.floor((h - rect.h) * 0.5))
+			textOffX = 10 + rect.w
 		end
 		ico.Parent = btn
 	end
@@ -241,7 +220,7 @@ local function makeClassicActionBtn(
 		btn,
 		"Label",
 		labelText,
-		UDim2.new(1, -(textOffX + 3), 1, 0),
+		UDim2.new(1, -(textOffX + 4), 1, 0),
 		UDim2.fromOffset(textOffX, 0),
 		10,
 		true,
@@ -251,10 +230,10 @@ local function makeClassicActionBtn(
 	lbl.ZIndex = Z_BASE + 26
 
 	btn.MouseButton1Down:Connect(function()
-		btn.BackgroundColor3 = Color3.fromRGB(206, 206, 206)
+		btn.BackgroundColor3 = Color3.fromRGB(212, 212, 212)
 	end)
 	local function resetBg()
-		btn.BackgroundColor3 = Color3.fromRGB(232, 232, 232)
+		btn.BackgroundColor3 = Color3.fromRGB(240, 240, 240)
 	end
 	btn.MouseButton1Up:Connect(resetBg)
 	btn.MouseLeave:Connect(resetBg)
@@ -263,11 +242,11 @@ local function makeClassicActionBtn(
 end
 
 function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoStandInstance
-	-- Floating transparent InfoStand anchored cleanly bottom-right above the 50px room bar!
+	-- Exact 1:1 `image-19.png` floating InfoStand anchored bottom-right above the 50px room bar!
 	local root = Instance.new("Frame")
 	root.Name = "InfoStand"
-	root.Size = UDim2.fromOffset(174, 212)
-	root.Position = UDim2.new(1, -184, 1, -266)
+	root.Size = UDim2.fromOffset(204, 190)
+	root.Position = UDim2.new(1, -210, 1, -242)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
 	root.ZIndex = Z_BASE
@@ -275,22 +254,22 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	root.Parent = parent
 
 	-- =========================================================================
-	-- FLOATING ISOMETRIC STONE TILE (`info_plate`, exact 94x50 from hh_room.cst!)
+	-- RIGHT-ALIGNED ISOMETRIC STONE TILE (`info_plate`, native 94x50 at x=102, y=74)
 	-- =========================================================================
 	local plateImg = Instance.new("ImageLabel")
 	plateImg.Name = "InfoPlate"
 	plateImg.Size = UDim2.fromOffset(94, 50)
-	plateImg.Position = UDim2.fromOffset(40, 54)
+	plateImg.Position = UDim2.fromOffset(102, 76)
 	plateImg.BackgroundTransparency = 1
 	plateImg.ZIndex = Z_BASE + 1
 	RealV7SpriteCache.applySprite(plateImg, "ui_chrome", "info_plate")
 	plateImg.Parent = root
 
-	-- Real layered V7 Habbo avatar standing squarely centered on `info_plate`!
+	-- Real layered V7 Habbo avatar standing squarely on `info_plate`!
 	local avatarStage = Instance.new("Frame")
 	avatarStage.Name = "AvatarStage"
 	avatarStage.Size = UDim2.fromOffset(94, 108)
-	avatarStage.Position = UDim2.fromOffset(40, 0)
+	avatarStage.Position = UDim2.fromOffset(102, 16)
 	avatarStage.BackgroundTransparency = 1
 	avatarStage.ZIndex = Z_BASE + 2
 	avatarStage.Parent = root
@@ -308,11 +287,11 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		avatarLayers[part] = img
 	end
 
-	-- Equipped classic V7 pixel-art badge floating top-right of the avatar tile!
+	-- Equipped classic V7 pixel-art badge floating top-right beside the avatar (x=162, y=30)
 	local badgeBox = Instance.new("Frame")
 	badgeBox.Name = "BadgeBox"
 	badgeBox.Size = UDim2.fromOffset(38, 42)
-	badgeBox.Position = UDim2.fromOffset(132, 22)
+	badgeBox.Position = UDim2.fromOffset(162, 34)
 	badgeBox.BackgroundColor3 = ClassicTheme.Colors.GoldAccent
 	badgeBox.BackgroundTransparency = 1
 	badgeBox.BorderColor3 = Color3.fromRGB(0, 0, 0)
@@ -344,40 +323,40 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	badgeText.ZIndex = Z_BASE + 19
 
 	-- =========================================================================
-	-- NATIVE 162x19 `info_name_bg` (crisp black rounded pill + 1px white outline!)
+	-- EXACT 1:1 `image-19.png` NAME PILL (x=37, y=111, 162x19):
+	-- Translucent #555555 fill + crisp 1px #FFFFFF rounded capsule border + #EEEEEE Volter Regular name!
 	-- =========================================================================
 	local namePill = Instance.new("Frame")
 	namePill.Name = "NamePill"
 	namePill.Size = UDim2.fromOffset(162, 19)
-	namePill.Position = UDim2.fromOffset(6, 100)
-	namePill.BackgroundTransparency = 1
+	namePill.Position = UDim2.fromOffset(37, 111)
+	namePill.BackgroundColor3 = Color3.fromRGB(85, 85, 85)
+	namePill.BackgroundTransparency = 0.22
+	namePill.BorderSizePixel = 0
 	namePill.ZIndex = Z_BASE + 20
+	local pillCorner = Instance.new("UICorner")
+	pillCorner.CornerRadius = UDim.new(0, 9)
+	pillCorner.Parent = namePill
+	local pillStroke = Instance.new("UIStroke")
+	pillStroke.Color = Color3.fromRGB(255, 255, 255)
+	pillStroke.Thickness = 1
+	pillStroke.Parent = namePill
 	namePill.Parent = root
-
-	local nameBg = Instance.new("ImageLabel")
-	nameBg.Name = "NameBg"
-	nameBg.Size = UDim2.fromOffset(162, 19)
-	nameBg.Position = UDim2.fromOffset(0, 0)
-	nameBg.BackgroundTransparency = 1
-	nameBg.ImageTransparency = 0
-	nameBg.ZIndex = Z_BASE + 20
-	RealV7SpriteCache.applySprite(nameBg, "ui_chrome", "info_name_bg")
-	nameBg.Parent = namePill
 
 	local nameLabel = ClassicTheme.createLabel(
 		namePill,
 		"AvatarName",
 		"Habbo",
-		UDim2.new(1, -24, 1, 0),
-		UDim2.fromOffset(12, 0),
+		UDim2.new(1, -20, 1, 0),
+		UDim2.fromOffset(10, 0),
 		11,
-		true,
-		Color3.fromRGB(255, 255, 255),
+		false,
+		Color3.fromRGB(238, 238, 238),
 		Enum.TextXAlignment.Center
 	)
 	nameLabel.ZIndex = Z_BASE + 21
 
-	-- Clean right-edge dismiss target on the name pill (hover-revealed subtle x)
+	-- Invisible right-edge dismiss target (no visible X cluttering the 1:1 pill)
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "Close"
 	closeBtn.Text = ""
@@ -387,62 +366,31 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	closeBtn.ZIndex = Z_BASE + 22
 	closeBtn.Parent = namePill
 
-	local closeLbl = ClassicTheme.createLabel(
-		closeBtn,
-		"CloseTxt",
-		"x",
-		UDim2.fromScale(1, 1),
-		UDim2.fromOffset(0, 0),
-		10,
-		true,
-		Color3.fromRGB(165, 165, 165),
-		Enum.TextXAlignment.Center
-	)
-	closeLbl.ZIndex = Z_BASE + 23
-	closeLbl.Visible = false
-	closeBtn.MouseEnter:Connect(function()
-		closeLbl.Visible = true
-	end)
-	closeBtn.MouseLeave:Connect(function()
-		closeLbl.Visible = false
-	end)
-
 	-- =========================================================================
-	-- NATIVE 160x36 `info_stand_txt_bg` (translucent dark motto area, centered white text!)
+	-- TRANSPARENT RIGHT-ALIGNED MOTTO DIRECTLY BELOW NAME PILL (`image-19.png` exact!)
 	-- =========================================================================
 	local mottoWrap = Instance.new("Frame")
 	mottoWrap.Name = "MottoWrap"
-	mottoWrap.Size = UDim2.fromOffset(160, 36)
-	mottoWrap.Position = UDim2.fromOffset(7, 121)
+	mottoWrap.Size = UDim2.fromOffset(162, 30)
+	mottoWrap.Position = UDim2.fromOffset(37, 133)
 	mottoWrap.BackgroundTransparency = 1
 	mottoWrap.ZIndex = Z_BASE + 20
 	mottoWrap.Parent = root
-
-	local mottoBg = Instance.new("ImageLabel")
-	mottoBg.Name = "MottoBg"
-	mottoBg.Size = UDim2.fromOffset(160, 36)
-	mottoBg.Position = UDim2.fromOffset(0, 0)
-	mottoBg.BackgroundTransparency = 1
-	mottoBg.ImageTransparency = 0.48
-	mottoBg.ZIndex = Z_BASE + 20
-	RealV7SpriteCache.applySprite(mottoBg, "ui_chrome", "info_stand_txt_bg")
-	mottoBg.Parent = mottoWrap
 
 	local mottoLabel = ClassicTheme.createLabel(
 		mottoWrap,
 		"MottoText",
 		"",
-		UDim2.new(1, -12, 1, -6),
-		UDim2.fromOffset(6, 3),
-		10,
+		UDim2.new(1, -4, 1, -2),
+		UDim2.fromOffset(2, 1),
+		11,
 		false,
-		Color3.fromRGB(255, 255, 255),
-		Enum.TextXAlignment.Center
+		Color3.fromRGB(238, 238, 238),
+		Enum.TextXAlignment.Right
 	)
 	mottoLabel.TextWrapped = true
 	mottoLabel.ZIndex = Z_BASE + 21
 
-	-- Click motto text when viewing self to edit inline in authentic dark Habbo style!
 	local mottoClickBtn = Instance.new("TextButton")
 	mottoClickBtn.Name = "MottoClickEdit"
 	mottoClickBtn.Text = ""
@@ -457,8 +405,8 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	mottoBox.Text = ""
 	mottoBox.PlaceholderText = "Click to set motto..."
 	mottoBox.PlaceholderColor3 = Color3.fromRGB(170, 170, 170)
-	mottoBox.Size = UDim2.fromOffset(120, 22)
-	mottoBox.Position = UDim2.fromOffset(5, 7)
+	mottoBox.Size = UDim2.fromOffset(124, 20)
+	mottoBox.Position = UDim2.fromOffset(2, 4)
 	mottoBox.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
 	mottoBox.BorderColor3 = Color3.fromRGB(160, 160, 160)
 	mottoBox.BorderSizePixel = 1
@@ -471,44 +419,37 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	mottoBox.ZIndex = Z_BASE + 23
 	mottoBox.Parent = mottoWrap
 
-	local mottoSaveBtn = makeClassicActionBtn(mottoWrap, "MottoSave", "OK", 28, UDim2.fromOffset(128, 9), nil)
+	local mottoSaveBtn = makeCapsulePillBtn(mottoWrap, "MottoSave", "OK", 30, UDim2.fromOffset(130, 6), nil)
 	mottoSaveBtn.Visible = false
-	local saveSh = mottoWrap:FindFirstChild("MottoSave_Sh")
-	if saveSh ~= nil and saveSh:IsA("GuiObject") then
-		saveSh.Visible = false
-	end
 
 	-- =========================================================================
-	-- AUTHENTIC CLASSIC WHITE BEVEL ACTION BUTTONS (`object_interface.window`)
+	-- SINGLE BOTTOM ROW OF WHITE ROUNDED CAPSULE PILLS (1:1 `image-19.png` WITHOUT Home Page!)
 	-- =========================================================================
 	local selfRow = Instance.new("Frame")
 	selfRow.Name = "SelfActions"
-	selfRow.Size = UDim2.fromOffset(164, 42)
-	selfRow.Position = UDim2.fromOffset(5, 161)
+	selfRow.Size = UDim2.fromOffset(200, 18)
+	selfRow.Position = UDim2.fromOffset(0, 168)
 	selfRow.BackgroundTransparency = 1
 	selfRow.ZIndex = Z_BASE + 20
 	selfRow.Parent = root
 
-	local waveBtn = makeClassicActionBtn(selfRow, "Wave", "Wave", 56, UDim2.fromOffset(0, 0), "act_wave")
-	local danceBtn = makeClassicActionBtn(selfRow, "Dance", "Dance", 60, UDim2.fromOffset(59, 0), "act_dance")
-	local sitBtn = makeClassicActionBtn(selfRow, "Sit", "Sit", 42, UDim2.fromOffset(122, 0), nil)
-
-	local lookBtn = makeClassicActionBtn(selfRow, "Look", "Change Look", 92, UDim2.fromOffset(0, 22), nil)
-	local badgeBtn = makeClassicActionBtn(selfRow, "Badges", "Badges", 68, UDim2.fromOffset(96, 22), nil)
+	local danceBtn = makeCapsulePillBtn(selfRow, "Dance", "Dance", 62, UDim2.fromOffset(22, 0), "act_dance")
+	local waveBtn = makeCapsulePillBtn(selfRow, "Wave", "Wave", 58, UDim2.fromOffset(89, 0), "act_wave")
+	local badgeBtn = makeCapsulePillBtn(selfRow, "Badges", "Badge", 47, UDim2.fromOffset(152, 0), nil)
 
 	local otherRow = Instance.new("Frame")
 	otherRow.Name = "OtherActions"
-	otherRow.Size = UDim2.fromOffset(164, 42)
-	otherRow.Position = UDim2.fromOffset(5, 161)
+	otherRow.Size = UDim2.fromOffset(200, 18)
+	otherRow.Position = UDim2.fromOffset(0, 168)
 	otherRow.BackgroundTransparency = 1
 	otherRow.Visible = false
 	otherRow.ZIndex = Z_BASE + 20
 	otherRow.Parent = root
 
-	local whisperBtn = makeClassicActionBtn(otherRow, "Whisper", "Whisper", 78, UDim2.fromOffset(0, 0), nil)
-	local friendBtn = makeClassicActionBtn(otherRow, "AddFriend", "Add Friend", 82, UDim2.fromOffset(82, 0), nil)
-	local tradeBtn = makeClassicActionBtn(otherRow, "Trade", "Trade", 78, UDim2.fromOffset(0, 22), nil)
-	local ignoreBtn = makeClassicActionBtn(otherRow, "Ignore", "Ignore", 82, UDim2.fromOffset(82, 22), nil)
+	local tradeBtn = makeCapsulePillBtn(otherRow, "Trade", "Trade", 42, UDim2.fromOffset(2, 0), nil)
+	local whisperBtn = makeCapsulePillBtn(otherRow, "Whisper", "Whisper", 52, UDim2.fromOffset(48, 0), nil)
+	local ignoreBtn = makeCapsulePillBtn(otherRow, "Ignore", "Ignore", 44, UDim2.fromOffset(104, 0), nil)
+	local friendBtn = makeCapsulePillBtn(otherRow, "AddFriend", "Friend", 47, UDim2.fromOffset(152, 0), nil)
 
 	local self: InfoStandState = {
 		_root = root,
@@ -517,7 +458,6 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		_selectedName = "",
 		_isSelf = false,
 		_isEditingMotto = false,
-		_isSitting = false,
 		_danceIndex = 0,
 		_nameLabel = nameLabel,
 		_avatarLayers = avatarLayers,
@@ -530,7 +470,6 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		_mottoSaveBtn = mottoSaveBtn,
 		_selfRow = selfRow,
 		_otherRow = otherRow,
-		_sitBtn = sitBtn,
 		_danceBtn = danceBtn,
 		_ignoreBtn = ignoreBtn,
 	}
@@ -541,9 +480,6 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		self._mottoClickBtn.Visible = self._isSelf and not self._isEditingMotto
 		self._mottoBox.Visible = self._isEditingMotto
 		self._mottoSaveBtn.Visible = self._isEditingMotto
-		if saveSh ~= nil and saveSh:IsA("GuiObject") then
-			saveSh.Visible = self._isEditingMotto
-		end
 	end
 
 	closeBtn.MouseButton1Click:Connect(function()
@@ -564,7 +500,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	local function commitMotto()
 		if self._isSelf then
 			callbacks.onUpdateMotto(mottoBox.Text)
-			self._mottoLabel.Text = if mottoBox.Text ~= "" then mottoBox.Text else "(Click to set motto)"
+			self._mottoLabel.Text = mottoBox.Text
 			setMottoEditMode(false)
 		end
 	end
@@ -579,14 +515,6 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		callbacks.onAction("wave", nil)
 	end)
 
-	sitBtn.MouseButton1Click:Connect(function()
-		if self._isSitting then
-			callbacks.onAction("stand", nil)
-		else
-			callbacks.onAction("sit", nil)
-		end
-	end)
-
 	danceBtn.MouseButton1Click:Connect(function()
 		if self._danceIndex >= 4 then
 			self._danceIndex = 0
@@ -597,9 +525,6 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 		end
 	end)
 
-	lookBtn.MouseButton1Click:Connect(function()
-		callbacks.onOpenWardrobe()
-	end)
 	badgeBtn.MouseButton1Click:Connect(function()
 		callbacks.onOpenBadges()
 	end)
@@ -625,7 +550,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	ignoreBtn.MouseButton1Click:Connect(function()
 		if self._selectedUserId ~= nil then
 			local nowIgnored = callbacks.onToggleIgnore(self._selectedUserId, self._selectedName)
-			setActionBtnText(ignoreBtn, if nowIgnored then "Unignore" else "Ignore")
+			setCapsuleText(ignoreBtn, if nowIgnored then "Unignore" else "Ignore")
 		end
 	end)
 
@@ -655,7 +580,6 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 	self._selectedUserId = data.userId
 	self._selectedName = data.name
 	self._isSelf = isSelf
-	self._isSitting = (data.action == "sit")
 	self._danceIndex = if data.action == "dance" then math.max(1, data.danceStyle) else 0
 
 	self._nameLabel.Text = data.name
@@ -739,7 +663,7 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 		end
 	end
 
-	-- Motto display: crisp centered white text inside `info_stand_txt_bg` (click to edit for self!)
+	-- Motto display: right-aligned crisp #EEEEEE Volter Regular text (click to edit for self!)
 	if switchedTarget or not isSelf then
 		self._isEditingMotto = false
 	end
@@ -748,28 +672,19 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 	self._mottoClickBtn.Visible = isSelf and not showEdit
 	self._mottoBox.Visible = showEdit
 	self._mottoSaveBtn.Visible = showEdit
-	local saveSh = self._mottoBox.Parent and self._mottoBox.Parent:FindFirstChild("MottoSave_Sh")
-	if saveSh ~= nil and saveSh:IsA("GuiObject") then
-		saveSh.Visible = showEdit
-	end
 
 	if not self._mottoBox:IsFocused() then
 		self._mottoBox.Text = data.motto
 	end
-	if data.motto ~= "" then
-		self._mottoLabel.Text = data.motto
-	else
-		self._mottoLabel.Text = if isSelf then "(Click to set motto)" else ""
-	end
+	self._mottoLabel.Text = data.motto
 
 	self._selfRow.Visible = isSelf
 	self._otherRow.Visible = not isSelf
 	if isSelf then
-		setActionBtnText(self._sitBtn, if self._isSitting then "Stand" else "Sit")
-		setActionBtnText(self._danceBtn, if self._danceIndex > 0 then string.format("Dance %d", self._danceIndex) else "Dance")
+		setCapsuleText(self._danceBtn, if self._danceIndex > 0 then string.format("Dance %d", self._danceIndex) else "Dance")
 	else
 		local ignored = self._callbacks.isIgnored(data.userId)
-		setActionBtnText(self._ignoreBtn, if ignored then "Unignore" else "Ignore")
+		setCapsuleText(self._ignoreBtn, if ignored then "Unignore" else "Ignore")
 	end
 end
 

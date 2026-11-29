@@ -171,6 +171,7 @@ local function enterHotelView(rooms: { any }?)
 	inputController:setEnabled(false)
 	infoStand:hide()
 	furniStand:hide()
+	handWindow:hide()
 	roomInfo.window:hide()
 	roomSettingsWindow:close()
 	chatBubbles:clear()
@@ -280,7 +281,7 @@ badgeWindow = BadgeWindow.new(windowManager, {
 	end,
 })
 
-handWindow = HandWindow.new(windowManager, {
+handWindow = HandWindow.new(viewport, {
 	onStartPlace = function(itemId: string, defId: string)
 		if currentRoomId == nil then
 			toolbar:showNotice("Enter a Guest Room first to place furniture!")
@@ -299,6 +300,9 @@ handWindow = HandWindow.new(windowManager, {
 	end,
 	onOpenCatalog = function()
 		catalogWindow:show()
+	end,
+	onVisibilityChanged = function(isOpen: boolean)
+		topHeader:setHandOpen(isOpen)
 	end,
 })
 
@@ -830,6 +834,7 @@ RunService.RenderStepped:Connect(function(dt: number)
 		renderer:updateAndRender(now, dt)
 	end
 	hotelView:update(dt)
+	handWindow:update(dt)
 	roomTransition:update(dt)
 	chatBubbles:update(now, dt)
 	tradeWindow:step(now)

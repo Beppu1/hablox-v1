@@ -11,6 +11,7 @@
 ]]
 
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
+local VolterText = require(script.Parent.Parent.Render.VolterText)
 
 local ClassicTheme = {}
 
@@ -464,6 +465,7 @@ function ClassicTheme.createButton(
 	btn.TextColor3 = textColor or ClassicTheme.Colors.TextDark
 	btn.AutoButtonColor = true
 	btn.Parent = parent
+	VolterText.attach(btn)
 
 	-- Crisp 1px white top highlight + 2px bottom bevel shadow (classic Habbo button.a look)
 	local hi = Instance.new("Frame")
@@ -510,6 +512,7 @@ function ClassicTheme.createLabel(
 	lbl.TextXAlignment = xAlign or Enum.TextXAlignment.Left
 	lbl.TextTruncate = Enum.TextTruncate.AtEnd
 	lbl.Parent = parent
+	VolterText.attach(lbl)
 	return lbl
 end
 

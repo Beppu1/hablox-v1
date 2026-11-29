@@ -269,6 +269,14 @@ function InstanceMT:__newindex(key, value)
 		props.Parent = value
 		if value ~= nil then
 			table.insert(rawget(value, "_children"), self)
+			local anc = value
+			while anc ~= nil do
+				local da = rawget(anc, "_props").DescendantAdded
+				if da ~= nil then
+					da:_fire(self)
+				end
+				anc = rawget(anc, "_props").Parent
+			end
 		end
 		return
 	end
@@ -351,6 +359,7 @@ local function newInst(cls, name)
 		ImageContent = nil,
 		ImageRectOffset = Vector2.zero,
 		ImageRectSize = Vector2.zero,
+		DescendantAdded = makeSignal(),
 	}
 	if cls == "TextButton" or cls == "ImageButton" then
 		props.MouseButton1Click = makeSignal()
@@ -611,8 +620,8 @@ print("OK: Client Main booted cleanly!")
 for _, fn in _scheduledTasks do fn() end
 table.clear(_scheduledTasks)
 
--- Verify EditableImages were created & written!
-assert(_editableImagesCreated == 5, "Expected 5 EditableImages, got " .. tostring(_editableImagesCreated))
+-- Verify EditableImages were created & written (5 Shockwave atlases + Volter Goldfish pixel font atlas = 6)!
+assert(_editableImagesCreated == 6, "Expected 6 EditableImages, got " .. tostring(_editableImagesCreated))
 assert(_editablePixelsWritten > 1500000, "Expected >1.5M pixels written, got " .. tostring(_editablePixelsWritten))
 print(string.format("OK: Hydrated all %d EditableImage atlases (%d total RGBA pixels written)!", _editableImagesCreated, _editablePixelsWritten))
 
@@ -662,10 +671,24 @@ clickBtn("HandBtn")
 clickBtn("CatalogBtn")
 clickBtn("PurseBtn")
 clickBtn("ConsoleBtn")
+clickBtn("SoundBtn")
+clickBtn("SoundBtn")
 clickBtn("HelpBtn")
-clickBtn("BadgeBtn")
 clickBtn("InfoBtn")
 clickBtn("SettingsBtn")
+-- Verify 1:1 Bottom Room Bar Say/Shout upward dropdown menu & Volter Goldfish glyphs!
+local modeBtn = toolbar:FindFirstChild("ModeBtn", true)
+local optShout = toolbar:FindFirstChild("OptShout", true)
+local optSay = toolbar:FindFirstChild("OptSay", true)
+local modeTxt = toolbar:FindFirstChild("ModeText", true)
+assert(modeBtn ~= nil and optShout ~= nil and optSay ~= nil and modeTxt ~= nil, "Bottom bar Say/Shout dropdown missing!")
+modeBtn.MouseButton1Click:_fire()
+optShout.MouseButton1Click:_fire()
+assert(modeTxt.Text == "Shout", "Mode dropdown did not switch to Shout!")
+modeBtn.MouseButton1Click:_fire()
+optSay.MouseButton1Click:_fire()
+assert(modeTxt.Text == "Say", "Mode dropdown did not switch back to Say!")
+assert(modeTxt:FindFirstChild("_VolterGlyphs") ~= nil, "Volter (Goldfish) glyph renderer did not attach to bottom bar ModeText!")
 local topHdrCtrl = vp:FindFirstChild("TopHeaderBar")
 assert(topHdrCtrl ~= nil, "TopHeaderBar corner utility cluster missing!")
 local zoomBtn = topHdrCtrl:FindFirstChild("HeaderZoomBtn", true)
@@ -675,24 +698,26 @@ for _ = 1, 5 do renderSteppedSig:_fire(1 / 60) end
 zoomBtn.MouseButton1Click:_fire()
 
 -- Milestone 4 Live Verification: Purse starting 200c -> Daily +50c -> Voucher HABLOX2005 (+100c) -> 350c!
-local pursePip = toolbar:FindFirstChild("CreditsPip", true)
-assert(pursePip ~= nil and pursePip.Text == "200", "Expected starting Purse pip 200, got " .. tostring(pursePip and pursePip.Text))
 local purseWin = vp:FindFirstChild("Win_purse")
 assert(purseWin ~= nil, "Habbo Purse window missing!")
+local purseVal = purseWin:FindFirstChild("CreditsVal", true)
+assert(purseVal ~= nil and purseVal.Text == "200", "Expected starting Purse CreditsVal 200, got " .. tostring(purseVal and purseVal.Text))
 local claimDailyBtn = purseWin:FindFirstChild("ClaimDaily", true)
 assert(claimDailyBtn ~= nil, "Purse ClaimDaily button missing!")
 claimDailyBtn.MouseButton1Click:_fire()
-assert(pursePip.Text == "250", "Expected Purse pip 250 after Daily Bonus, got " .. tostring(pursePip.Text))
+assert(purseVal.Text == "250", "Expected Purse CreditsVal 250 after Daily Bonus, got " .. tostring(purseVal.Text))
 local voucherInput = purseWin:FindFirstChild("VoucherInput", true)
 local redeemBtn = purseWin:FindFirstChild("RedeemBtn", true)
 assert(voucherInput ~= nil and redeemBtn ~= nil, "Purse voucher controls missing!")
 voucherInput.Text = "HABLOX2005"
 redeemBtn.MouseButton1Click:_fire()
-assert(pursePip.Text == "350", "Expected Purse pip 350 after HABLOX2005 voucher, got " .. tostring(pursePip.Text))
+assert(purseVal.Text == "350", "Expected Purse CreditsVal 350 after HABLOX2005 voucher, got " .. tostring(purseVal.Text))
 print("OK: Milestone 4 Leather Purse (200c -> Daily +50c -> Voucher HABLOX2005 +100c = 350c), Yellow Console PDA, Spiral Catalogue, Giant Hand & Room Settings verified live!")
 
--- Simulate returning to Hotel View & verify HabboUKBackdrop is visible with real EditableImage!
-clickBtn("HotelBtn")
+-- Simulate returning to Hotel View via Navigator's authentic `<< Hotel view` button & verify HabboUKBackdrop!
+local navHotelViewBtn = vp:FindFirstChild("PubHotelViewBtn", true)
+assert(navHotelViewBtn ~= nil, "Navigator PubHotelViewBtn missing!")
+navHotelViewBtn.MouseButton1Click:_fire()
 for _ = 1, 3 do renderSteppedSig:_fire(1 / 60) end
 local hv = vp:FindFirstChild("HotelView")
 assert(hv ~= nil and hv.Visible == true, "HotelView did not become visible after clicking Hotel button!")
@@ -857,9 +882,13 @@ navWin:FindFirstChild("HideFullRoomsBtn", true).MouseButton1Click:_fire()
 navWin:FindFirstChild("PubRoom_pub_theatredrome", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("InfoTitle", true).Text == "Theatredrome", "Navigator selecting Theatredrome did not update bottom info card!")
 navWin:FindFirstChild("InfoFavBtn", true).MouseButton1Click:_fire()
--- Switch to Rooms tab -> Own Room(s), Search, Favourites & Room-o-Matic
+-- Switch to Guest Rooms tab -> Categories view (image-13.png), then Own Room(s), Room-o-Matic, Favourites & Search!
 navWin:FindFirstChild("TabRooms", true).MouseButton1Click:_fire()
-assert(navWin:FindFirstChild("SubTabSearch", true) ~= nil and navWin:FindFirstChild("SubTabOwn", true) ~= nil and navWin:FindFirstChild("SubTabFav", true) ~= nil, "Navigator Rooms 3 sub-tabs missing!")
+assert(navWin:FindFirstChild("SubTabSearch", true) ~= nil and navWin:FindFirstChild("SubTabOwn", true) ~= nil and navWin:FindFirstChild("SubTabFav", true) ~= nil, "Navigator Guest Rooms 3 sub-tabs missing!")
+assert(navWin:FindFirstChild("GuestCat_chill", true) ~= nil and navWin:FindFirstChild("GuestCat_trade", true) ~= nil, "Navigator Guest Rooms 9 collapsible category pills missing!")
+assert(navWin:FindFirstChild("RoomsHotelViewBtn", true) ~= nil, "Navigator Guest Rooms << Hotel view link missing!")
+assert(navWin:FindFirstChild("InfoTitle", true).Text == "Guest Rooms", "Navigator Guest Rooms default bottom info card title mismatch!")
+navWin:FindFirstChild("SubTabOwn", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("RoomOMaticIcon", true) ~= nil and navWin:FindFirstChild("CreateOwnRoomBtn", true) ~= nil, "Navigator Own Room(s) Create Own Room banner + teleporter missing!")
 navWin:FindFirstChild("CreateOwnRoomBtn", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("CreatePanel", true).Visible == true, "Navigator Create Own Room did not open Room-o-Matic panel!")
@@ -870,7 +899,9 @@ assert(navWin:FindFirstChild("GuestRoom_pub_theatredrome", true) ~= nil, "Naviga
 navWin:FindFirstChild("SubTabSearch", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("SearchBox", true) ~= nil, "Navigator Search sub-tab SearchBox missing!")
 navWin:FindFirstChild("TabPublicSpaces", true).MouseButton1Click:_fire()
-print("OK: 1:1 Authentic Habbo Shockwave Overhaul live checks (Hotel Navigator, CornerRibbon, HotelBlackBar, Spinning Arrow, Animated Top-Right Giant Hand, Catalogue, Console PDA, Badges, Wardrobe) verified!")
+-- Verify Volter (Goldfish) bitmap glyphs rendered on Navigator labels & Chat balloons!
+assert(navWin:FindFirstChild("_VolterGlyphs", true) ~= nil, "Volter (Goldfish) glyphs missing inside Hotel Navigator!")
+print("OK: 1:1 Authentic Habbo Shockwave Overhaul live checks (Hotel Navigator, 50px 7-Icon Bottom Bar, Volter Goldfish Font, CornerRibbon, HotelBlackBar, Spinning Arrow, Animated Top-Right Giant Hand, Catalogue, Console PDA, Badges, Wardrobe) verified!")
 
 -- Milestone 6 live checks: Area 22 (20 consecutive room changes memory/pool stability) + Area 24/25 (4K & Mobile resize + Touch tap-vs-pan)!
 local m6Rooms = { "pub_welcome_lounge", "pub_cafe_ole", "pub_sun_terrace", "pub_club_massiva", "pub_theatredrome" }

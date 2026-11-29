@@ -16,6 +16,7 @@ local Constants = require(Shared.Config.Constants)
 local ChatLogic = require(Shared.Social.ChatLogic)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
+local VolterText = require(script.Parent.Parent.Render.VolterText)
 
 export type BubbleEntry = {
 	frame: Frame,
@@ -114,7 +115,8 @@ function ChatBubbles.pushMessage(
 
 	local prefix = if isWhisper then "[Whisper] " else ""
 	local fullText = string.format("%s%s: %s", prefix, speakerName, messageText)
-	local estWidth = math.clamp(#fullText * 7 + 26, 96, 460)
+	local measuredW = VolterText.measureText(fullText, isShout, 1)
+	local estWidth = math.clamp(measuredW + 22, 84, 460)
 
 	local vpW = math.max(self._container.AbsoluteSize.X, 480)
 	local clampedX = math.clamp(math.floor(speakerScreenX - estWidth * 0.5), 10, math.max(10, vpW - estWidth - 10))
@@ -181,6 +183,7 @@ function ChatBubbles.pushMessage(
 	label.Text = fullText
 	label.ZIndex = 500007
 	label.Parent = frame
+	VolterText.attach(label)
 
 	table.insert(self._bubbles, {
 		frame = frame,

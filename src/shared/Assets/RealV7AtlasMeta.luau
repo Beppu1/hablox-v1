@@ -237,6 +237,7 @@ local Atlases: { [string]: { [string]: SpriteRect } } = {
 		["hand_btn_close"] = r(830, 643, 42, 17, 0, 0),
 		["hand_btn_prev"] = r(876, 643, 29, 17, 0, 0),
 		["hand_btn_next"] = r(909, 643, 29, 17, 0, 0),
+		["nav_bellhop"] = r(944, 643, 49, 70, 0, 0),
 		["balloon_left"] = r(291, 39, 6, 19, 0, 0),
 		["balloon_right"] = r(280, 80, 6, 19, 0, 0),
 		["balloon_middle"] = r(391, 51, 1, 19, 0, 0),

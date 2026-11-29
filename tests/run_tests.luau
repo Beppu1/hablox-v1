@@ -2125,6 +2125,36 @@ t:suite("31. Habbo Console Search & Social Overhaul", function()
 		t:assertTrue(ui.hand_btn_prev ~= nil and ui.hand_btn_prev.w == 29 and ui.hand_btn_prev.h == 17, "hand_btn_prev 29x17 exists")
 		t:assertTrue(ui.hand_btn_next ~= nil and ui.hand_btn_next.w == 29 and ui.hand_btn_next.h == 17, "hand_btn_next 29x17 exists")
 	end)
+
+	t:test("1:1 Hotel Navigator sprites (tabs, sub-tabs, roomomatic, bellhop, doors, locks, scrollbar) exist inside ui_chrome", function()
+		local AtlasMeta = require("../src/shared/Assets/RealV7AtlasMeta")
+		local ui = AtlasMeta.Atlases.ui_chrome
+		local required = {
+			"nav_ico_act_pr",
+			"nav_ico_pr",
+			"nav_ico_act_gr",
+			"nav_ico_gr",
+			"nav_ico_act_sr",
+			"nav_ico_act_or",
+			"nav_ico_act_fv",
+			"nav_ico_roomomatic",
+			"nav_bellhop",
+			"door_open",
+			"door_closed",
+			"door_password",
+			"lock_doorbell",
+			"lock_password",
+			"scroll_up",
+			"scroll_down",
+			"scroll_lift",
+		}
+		for _, key in required do
+			local r = ui[key]
+			t:assertTrue(r ~= nil and r.w > 0 and r.h > 0, "ui_chrome missing navigator sprite: " .. key)
+		end
+		t:assertEqual(ui.nav_bellhop.w, 49, "nav_bellhop width")
+		t:assertEqual(ui.nav_bellhop.h, 70, "nav_bellhop height")
+	end)
 end)
 
 local _, failed = t:summary()

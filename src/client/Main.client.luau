@@ -255,7 +255,11 @@ hotelView:setPlayerInfo(localPlayer.Name, "Classic 2005 Habbo!", 200, 0)
 -- Show the authentic 2005 Habbo Hotel View immediately on launch (zero black screen while connecting!)
 hotelView:setVisible(true)
 
+local pendingModifyRoomId: string? = nil
+
 navigator = NavigatorWindow.new(windowManager, {
+	localUserId = localPlayer.UserId,
+	localUserName = localPlayer.Name,
 	onEnterRoom = function(roomId: string)
 		net:sendSwitchRoom(roomId)
 	end,
@@ -264,6 +268,16 @@ navigator = NavigatorWindow.new(windowManager, {
 	end,
 	onCreateRoom = function(name: string, description: string, modelId: string, maxUsers: number)
 		net:sendCreateRoom(name, description, modelId, maxUsers)
+	end,
+	onModifyRoom = function(roomId: string)
+		if currentRoomId == roomId and currentRoomMeta ~= nil then
+			refreshRoomSettings()
+			roomSettingsWindow:open()
+		else
+			pendingModifyRoomId = roomId
+			net:sendSwitchRoom(roomId)
+			toolbar:showNotice("Opening room settings...")
+		end
 	end,
 })
 
@@ -635,6 +649,10 @@ net = ClientNet.new({
 		toolbar:setInRoom(true, snapshot.name, snapshot.ownerName)
 		refreshCurrentRoomInfo()
 		refreshRoomSettings()
+		if pendingModifyRoomId ~= nil and pendingModifyRoomId == currentRoomId then
+			pendingModifyRoomId = nil
+			roomSettingsWindow:open()
+		end
 		roomTransition:complete()
 
 		if type(snapshot.availableRooms) == "table" then

@@ -2155,6 +2155,8 @@ t:suite("31. Habbo Console Search & Social Overhaul", function()
 			"scroll_up",
 			"scroll_down",
 			"scroll_lift",
+			"grid_tm_tile",
+			"con_grid_tm_tile",
 		}
 		for _, key in required do
 			local r = ui[key]

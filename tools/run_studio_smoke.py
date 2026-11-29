@@ -328,8 +328,19 @@ function InstanceMT:IsA(cls)
 	end
 	return false
 end
-function InstanceMT:SetAttribute(k, v) rawget(self, "_attrs")[k] = v end
+function InstanceMT:SetAttribute(k, v)
+	rawget(self, "_attrs")[k] = v
+	local asigs = rawget(self, "_attrSignals")
+	if asigs ~= nil and asigs[k] ~= nil then
+		asigs[k]:_fire()
+	end
+end
 function InstanceMT:GetAttribute(k) return rawget(self, "_attrs")[k] end
+function InstanceMT:GetAttributeChangedSignal(attr)
+	local asigs = rawget(self, "_attrSignals")
+	if asigs[attr] == nil then asigs[attr] = makeSignal() end
+	return asigs[attr]
+end
 function InstanceMT:GetPropertyChangedSignal(prop)
 	local sigs = rawget(self, "_propSignals")
 	if sigs[prop] == nil then sigs[prop] = makeSignal() end
@@ -421,6 +432,7 @@ local function newInst(cls, name)
 		_children = {},
 		_attrs = {},
 		_propSignals = {},
+		_attrSignals = {},
 	}, InstanceMT)
 	table.insert(_allInstances, obj)
 	return obj
@@ -827,8 +839,11 @@ assert(conWin:FindFirstChild("FoundHead", true) ~= nil, "Console FIND avatar hea
 conWin:FindFirstChild("Tab_help", true).MouseButton1Click:_fire()
 local helpHdr = conWin:FindFirstChild("HelpHeader", true)
 assert(helpHdr ~= nil and helpHdr.Text == "Habbo Console Help", "Console HELP header missing!")
+assert(helpHdr.ZIndex >= 601000, string.format("Console HELP header ZIndex stuck below window chrome (%d)!", helpHdr.ZIndex))
 assert(conWin:FindFirstChild("HelpBodyText", true) ~= nil and conWin:FindFirstChild("LcdScrollbar", true) ~= nil, "Console HELP body/scrollbar missing!")
 conWin:FindFirstChild("Tab_myinfo", true).MouseButton1Click:_fire()
+local myMottoAfterClick = conWin:FindFirstChild("ConsoleMottoInput", true)
+assert(myMottoAfterClick ~= nil and myMottoAfterClick.ZIndex >= 601000, "Console MY INFO rebuilt child ZIndex dropped behind window!")
 local badgeWin = vp:FindFirstChild("Win_badges", true)
 assert(badgeWin ~= nil and badgeWin:FindFirstChild("EmblemViewer", true) ~= nil, "1:1 Badge char_part_viewer missing!")
 local wardWin = vp:FindFirstChild("Win_wardrobe", true)
@@ -875,7 +890,19 @@ assert(navWin:FindFirstChild("PublicRoomsHeader", true) ~= nil and navWin:FindFi
 local entCat = navWin:FindFirstChild("Cat_entertainment", true)
 assert(entCat ~= nil, "Navigator Entertainment category pill missing!")
 entCat.MouseButton1Click:_fire()
-assert(navWin:FindFirstChild("PubRoom_pub_theatredrome", true) ~= nil, "Navigator expanding Entertainment did not reveal Theatredrome!")
+local theatreRow = navWin:FindFirstChild("PubRoom_pub_theatredrome", true)
+assert(theatreRow ~= nil, "Navigator expanding Entertainment did not reveal Theatredrome!")
+assert(theatreRow.ZIndex >= 601000, string.format("Navigator expanded room row ZIndex dropped behind window (%d)!", theatreRow.ZIndex))
+local navGridMid = navWin:FindFirstChild("GridMid", true)
+assert(navGridMid ~= nil and navGridMid.ImageRectSize.X >= 100, "WindowManager GridMid titlebar dots must use tiled sprite, not stretched 2px!")
+-- Verify 1:1 InfoStand (ZIndex >= 580000, native 162x19 NameBg, drop shadow Part_sd, AddFriend/Trade buttons)
+assert(infoStand.ZIndex >= 580000, string.format("InfoStand ZIndex must be >= 580000 above RoomStage (got %d)!", infoStand.ZIndex))
+assert(infoStand:FindFirstChild("Part_sd", true) ~= nil, "InfoStand missing real V7 avatar drop shadow Part_sd!")
+assert(infoStand:FindFirstChild("AddFriend", true) ~= nil and infoStand:FindFirstChild("Trade", true) ~= nil, "InfoStand missing AddFriend/Trade action buttons!")
+-- Verify 1:1 Habbo Purse (332x251, UpperFlap tan leather lining, Game Tickets + Film for Camera, Vouchers + Buy Credits)
+assert(purseWin:FindFirstChild("UpperFlap", true) ~= nil, "Habbo Purse missing #CDB98C UpperFlap inner leather lining!")
+assert(purseWin:FindFirstChild("TicketsInfo", true) ~= nil and purseWin:FindFirstChild("FilmInfo", true) ~= nil, "Habbo Purse missing Game Tickets / Film for Camera strip!")
+assert(purseWin:FindFirstChild("VoucherTabBtn", true) ~= nil and purseWin:FindFirstChild("BuyCreditsBtn", true) ~= nil, "Habbo Purse missing Vouchers / Buy Credits buttons!")
 navWin:FindFirstChild("HideFullRoomsBtn", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("HideFullRoomsBtn", true).Text == "Show Full Rooms", "Navigator Hide Full Rooms toggle failed!")
 navWin:FindFirstChild("HideFullRoomsBtn", true).MouseButton1Click:_fire()

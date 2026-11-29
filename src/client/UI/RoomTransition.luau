@@ -51,7 +51,7 @@ function RoomTransition.new(parent: Instance): RoomTransitionInstance
 	card.ZIndex = 650002
 
 	local gL = Instance.new("ImageLabel")
-	gL.Size = UDim2.fromOffset(17, 17)
+	gL.Size = UDim2.fromOffset(16, 17)
 	gL.Position = UDim2.fromOffset(4, 3)
 	gL.BackgroundTransparency = 1
 	gL.ZIndex = 650003
@@ -59,17 +59,21 @@ function RoomTransition.new(parent: Instance): RoomTransitionInstance
 	gL.Parent = card
 
 	local gM = Instance.new("ImageLabel")
-	gM.Size = UDim2.new(1, -42, 0, 17)
-	gM.Position = UDim2.fromOffset(21, 3)
+	gM.Size = UDim2.fromOffset(210, 17)
+	gM.Position = UDim2.fromOffset(20, 3)
 	gM.BackgroundTransparency = 1
 	gM.ZIndex = 650003
-	RealV7SpriteCache.applySprite(gM, "ui_chrome", "grid_tm")
-	gM.ScaleType = Enum.ScaleType.Stretch
+	local rtTile = RealV7SpriteCache.getRect("ui_chrome", "grid_tm_tile")
+	if rtTile ~= nil then
+		RealV7SpriteCache.applyAtlasRect(gM, "ui_chrome", rtTile.x, rtTile.y, 210, 17)
+	else
+		RealV7SpriteCache.applySprite(gM, "ui_chrome", "grid_tm")
+	end
 	gM.Parent = card
 
 	local gR = Instance.new("ImageLabel")
 	gR.Size = UDim2.fromOffset(17, 17)
-	gR.Position = UDim2.new(1, -21, 0, 3)
+	gR.Position = UDim2.fromOffset(230, 3)
 	gR.BackgroundTransparency = 1
 	gR.ZIndex = 650003
 	RealV7SpriteCache.applySprite(gR, "ui_chrome", "grid_tr")

@@ -1630,17 +1630,21 @@ function ConsoleWindow.new(
 	gL.Parent = titleBar
 
 	local gM = Instance.new("ImageLabel")
-	gM.Size = UDim2.new(1, -38, 0, 17)
+	gM.Size = UDim2.fromOffset(216, 17)
 	gM.Position = UDim2.fromOffset(19, 2)
 	gM.BackgroundTransparency = 1
 	gM:SetAttribute("ZOffset", 3)
-	RealV7SpriteCache.applySprite(gM, "ui_chrome", "con_grid_tm")
-	gM.ScaleType = Enum.ScaleType.Stretch
+	local conTile = RealV7SpriteCache.getRect("ui_chrome", "con_grid_tm_tile")
+	if conTile ~= nil then
+		RealV7SpriteCache.applyAtlasRect(gM, "ui_chrome", conTile.x, conTile.y, 216, 17)
+	else
+		RealV7SpriteCache.applySprite(gM, "ui_chrome", "con_grid_tm")
+	end
 	gM.Parent = titleBar
 
 	local gR = Instance.new("ImageLabel")
 	gR.Size = UDim2.fromOffset(17, 17)
-	gR.Position = UDim2.new(1, -20, 0, 2)
+	gR.Position = UDim2.fromOffset(235, 2)
 	gR.BackgroundTransparency = 1
 	gR:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gR, "ui_chrome", "con_grid_tr")

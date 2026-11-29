@@ -57,6 +57,8 @@ local function setPillText(btn: TextButton, txt: string)
 	end
 end
 
+local Z_BASE = 580000
+
 local function makeActionBtn(
 	parent: Instance,
 	name: string,
@@ -74,31 +76,31 @@ local function makeActionBtn(
 		size.X.Offset,
 		pos,
 		iconKey,
-		108
+		Z_BASE + 22
 	)
 	btn.Size = size
 	return btn
 end
 
 function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): FurniStandInstance
-	-- Floating transparent container in bottom-right above the 54px bottom bar
+	-- Floating transparent container in bottom-right above the 50px bottom bar
 	local frame = Instance.new("Frame")
 	frame.Name = "FurniInfoStand"
-	frame.Size = UDim2.fromOffset(192, 224)
-	frame.Position = UDim2.new(1, -200, 1, -284)
+	frame.Size = UDim2.fromOffset(174, 212)
+	frame.Position = UDim2.new(1, -184, 1, -266)
 	frame.BackgroundTransparency = 1
 	frame.BorderSizePixel = 0
 	frame.Visible = false
-	frame.ZIndex = 100
+	frame.ZIndex = Z_BASE
 	frame.Parent = parent
 
-	-- Floating isometric stone tile (`info_plate`, 94x50)
+	-- Floating isometric stone tile (`info_plate`, native 94x50)
 	local plateImg = Instance.new("ImageLabel")
 	plateImg.Name = "InfoPlate"
 	plateImg.Size = UDim2.fromOffset(94, 50)
-	plateImg.Position = UDim2.fromOffset(50, 62)
+	plateImg.Position = UDim2.fromOffset(40, 54)
 	plateImg.BackgroundTransparency = 1
-	plateImg.ZIndex = 101
+	plateImg.ZIndex = Z_BASE + 1
 	RealV7SpriteCache.applySprite(plateImg, "ui_chrome", "info_plate")
 	plateImg.Parent = frame
 
@@ -106,31 +108,31 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	local spriteStage = Instance.new("Frame")
 	spriteStage.Name = "FurniStage"
 	spriteStage.Size = UDim2.fromOffset(112, 92)
-	spriteStage.Position = UDim2.fromOffset(40, 12)
+	spriteStage.Position = UDim2.fromOffset(31, 6)
 	spriteStage.BackgroundTransparency = 1
-	spriteStage.ZIndex = 102
+	spriteStage.ZIndex = Z_BASE + 2
 	spriteStage.Parent = frame
 
 	local furniSprite = Instance.new("ImageLabel")
 	furniSprite.Name = "FurniSprite"
 	furniSprite.BackgroundTransparency = 1
-	furniSprite.ZIndex = 103
+	furniSprite.ZIndex = Z_BASE + 3
 	furniSprite.Parent = spriteStage
 
-	-- Real `info_name_bg` (translucent dark rounded name pill)
+	-- Native 162x19 `info_name_bg` (crisp black rounded pill + 1px white outline)
 	local namePill = Instance.new("Frame")
 	namePill.Name = "NamePill"
-	namePill.Size = UDim2.fromOffset(180, 20)
-	namePill.Position = UDim2.fromOffset(6, 102)
+	namePill.Size = UDim2.fromOffset(162, 19)
+	namePill.Position = UDim2.fromOffset(6, 100)
 	namePill.BackgroundTransparency = 1
-	namePill.ZIndex = 111
+	namePill.ZIndex = Z_BASE + 11
 	namePill.Parent = frame
 
 	local nameBg = Instance.new("ImageLabel")
-	nameBg.Size = UDim2.fromScale(1, 1)
+	nameBg.Size = UDim2.fromOffset(162, 19)
 	nameBg.BackgroundTransparency = 1
-	nameBg.ImageTransparency = 0.28
-	nameBg.ZIndex = 111
+	nameBg.ImageTransparency = 0
+	nameBg.ZIndex = Z_BASE + 11
 	RealV7SpriteCache.applySprite(nameBg, "ui_chrome", "info_name_bg")
 	nameBg.Parent = namePill
 
@@ -139,13 +141,13 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 		"FurniTitle",
 		"Furniture",
 		UDim2.new(1, -24, 1, 0),
-		UDim2.fromOffset(10, 0),
+		UDim2.fromOffset(12, 0),
 		11,
 		true,
-		Color3.fromRGB(238, 238, 238),
+		Color3.fromRGB(255, 255, 255),
 		Enum.TextXAlignment.Center
 	)
-	titleLabel.ZIndex = 112
+	titleLabel.ZIndex = Z_BASE + 12
 
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "Close"
@@ -156,23 +158,23 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	closeBtn.Font = ClassicTheme.FontBold
 	closeBtn.TextSize = 13
 	closeBtn.TextColor3 = Color3.fromRGB(220, 220, 220)
-	closeBtn.ZIndex = 113
+	closeBtn.ZIndex = Z_BASE + 13
 	closeBtn.Parent = namePill
 
-	-- Real `info_stand_txt_bg` (translucent dark info & state box)
+	-- Native 160x36 `info_stand_txt_bg` (translucent dark info & state box)
 	local descWrap = Instance.new("Frame")
 	descWrap.Name = "DescWrap"
-	descWrap.Size = UDim2.fromOffset(178, 38)
-	descWrap.Position = UDim2.fromOffset(7, 124)
+	descWrap.Size = UDim2.fromOffset(160, 36)
+	descWrap.Position = UDim2.fromOffset(7, 121)
 	descWrap.BackgroundTransparency = 1
-	descWrap.ZIndex = 111
+	descWrap.ZIndex = Z_BASE + 11
 	descWrap.Parent = frame
 
 	local descBg = Instance.new("ImageLabel")
-	descBg.Size = UDim2.fromScale(1, 1)
+	descBg.Size = UDim2.fromOffset(160, 36)
 	descBg.BackgroundTransparency = 1
-	descBg.ImageTransparency = 0.78
-	descBg.ZIndex = 111
+	descBg.ImageTransparency = 0.48
+	descBg.ZIndex = Z_BASE + 11
 	RealV7SpriteCache.applySprite(descBg, "ui_chrome", "info_stand_txt_bg")
 	descBg.Parent = descWrap
 
@@ -180,33 +182,33 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 		descWrap,
 		"Desc",
 		"",
-		UDim2.new(1, -10, 0, 22),
+		UDim2.new(1, -10, 0, 20),
 		UDim2.fromOffset(5, 2),
 		9,
 		false,
-		Color3.fromRGB(236, 236, 236),
-		Enum.TextXAlignment.Right
+		Color3.fromRGB(255, 255, 255),
+		Enum.TextXAlignment.Center
 	)
 	descLabel.TextWrapped = true
-	descLabel.ZIndex = 112
+	descLabel.ZIndex = Z_BASE + 12
 
 	local stateLabel = ClassicTheme.createLabel(
 		descWrap,
 		"State",
 		"",
 		UDim2.new(1, -10, 0, 12),
-		UDim2.fromOffset(5, 24),
+		UDim2.fromOffset(5, 22),
 		9,
 		true,
 		Color3.fromRGB(255, 224, 110),
-		Enum.TextXAlignment.Right
+		Enum.TextXAlignment.Center
 	)
-	stateLabel.ZIndex = 112
+	stateLabel.ZIndex = Z_BASE + 12
 
 	-- Detached classic `object_interface.window` command buttons (`Move`, `Rotate`, `Pick up`, `Use`)!
-	local moveBtn = makeActionBtn(frame, "Move", "Move", UDim2.fromOffset(58, 17), UDim2.fromOffset(6, 166), "act_move")
-	local rotateBtn = makeActionBtn(frame, "Rotate", "Rotate", UDim2.fromOffset(60, 17), UDim2.fromOffset(67, 166), "act_rotate")
-	local pickupBtn = makeActionBtn(frame, "Pickup", "Pick up", UDim2.fromOffset(58, 17), UDim2.fromOffset(130, 166), "act_delete")
+	local moveBtn = makeActionBtn(frame, "Move", "Move", UDim2.fromOffset(52, 17), UDim2.fromOffset(5, 161), "act_move")
+	local rotateBtn = makeActionBtn(frame, "Rotate", "Rotate", UDim2.fromOffset(56, 17), UDim2.fromOffset(59, 161), "act_rotate")
+	local pickupBtn = makeActionBtn(frame, "Pickup", "Pick up", UDim2.fromOffset(54, 17), UDim2.fromOffset(117, 161), "act_delete")
 
 	local useBtn = makeActionBtn(
 		frame,

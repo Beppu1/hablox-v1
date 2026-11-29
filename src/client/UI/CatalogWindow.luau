@@ -319,17 +319,21 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	win:attachDragHandle(drawerDrag)
 
 	local gM = Instance.new("ImageLabel")
-	gM.Size = UDim2.new(1, -22, 0, 17)
+	gM.Size = UDim2.fromOffset(100, 17)
 	gM.Position = UDim2.fromOffset(2, 2)
 	gM.BackgroundTransparency = 1
 	gM:SetAttribute("ZOffset", 3)
-	RealV7SpriteCache.applySprite(gM, "ui_chrome", "grid_tm")
-	gM.ScaleType = Enum.ScaleType.Stretch
+	local catTile = RealV7SpriteCache.getRect("ui_chrome", "grid_tm_tile")
+	if catTile ~= nil then
+		RealV7SpriteCache.applyAtlasRect(gM, "ui_chrome", catTile.x, catTile.y, 100, 17)
+	else
+		RealV7SpriteCache.applySprite(gM, "ui_chrome", "grid_tm")
+	end
 	gM.Parent = drawerDrag
 
 	local gR = Instance.new("ImageLabel")
 	gR.Size = UDim2.fromOffset(17, 17)
-	gR.Position = UDim2.new(1, -19, 0, 2)
+	gR.Position = UDim2.fromOffset(102, 2)
 	gR.BackgroundTransparency = 1
 	gR:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gR, "ui_chrome", "grid_tr")

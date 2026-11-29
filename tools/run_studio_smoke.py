@@ -668,6 +668,30 @@ do
 	assert(navBoot.ZIndex > hvBoot.ZIndex, string.format("Hotel Navigator ZIndex (%d) must float ABOVE HotelView (%d)!", navBoot.ZIndex, hvBoot.ZIndex))
 
 	-- Test ALL 6 interactive Hotel View bottom-dock controls directly on top of Hotel View!
+	-- Also verify animated clouds AND animated bus/taxis actually MOVE across frames, and NO torso/shirt box is in HotelHeadPortrait!
+	assert(headPort:FindFirstChild("Head_std_bd_001_3_0") == nil and headPort:FindFirstChild("Head_std_ch_001_3_0") == nil,
+		"HotelHeadPortrait must be head-only (no dark gray torso/shirt rectangle underneath)!")
+	local bus1 = hvBoot:FindFirstChild("HotelBus_1", true)
+	local taxi1 = hvBoot:FindFirstChild("HotelTaxi_1", true)
+	local cloud1 = hvBoot:FindFirstChild("SkyCloud_1", true)
+	assert(bus1 ~= nil and taxi1 ~= nil and cloud1 ~= nil, "HotelView animated bus/taxi/cloud missing!")
+	local busPos0 = bus1.Position
+	local taxiPos0 = taxi1.Position
+	local cloudPos0 = cloud1.Position
+	for _ = 1, 20 do
+		renderSteppedSig:_fire(1 / 30)
+	end
+	assert(bus1.Position.X.Offset ~= busPos0.X.Offset or bus1.Position.Y.Offset ~= busPos0.Y.Offset, "HotelBus_1 is stuck and did not move!")
+	assert(taxi1.Position.X.Offset ~= taxiPos0.X.Offset or taxi1.Position.Y.Offset ~= taxiPos0.Y.Offset, "HotelTaxi_1 is stuck and did not move!")
+	assert(cloud1.Position.X.Scale ~= cloudPos0.X.Scale, "SkyCloud_1 is stuck and did not drift!")
+
+	-- Verify Navigator occupancy color coding: empty rooms/categories are Gray (#C0C0C0) on Hotel View boot!
+	local wlRowBoot = navBoot:FindFirstChild("PubRoom_pub_welcome_lounge", true)
+	assert(wlRowBoot ~= nil and wlRowBoot.BackgroundColor3.R == 192 / 255 and wlRowBoot.BackgroundColor3.G == 192 / 255 and wlRowBoot.BackgroundColor3.B == 192 / 255,
+		"Empty Welcome Lounge row must be Gray (#C0C0C0) on Hotel View boot!")
+	local catEntBoot = navBoot:FindFirstChild("Cat_entertainment", true)
+	assert(catEntBoot ~= nil and catEntBoot.BackgroundColor3.R == 192 / 255 and catEntBoot.BackgroundColor3.G == 192 / 255,
+		"Empty Public Space category must be Gray (#C0C0C0)!")
 	hvBoot:FindFirstChild("HotelProfileZone", true).MouseButton1Click:_fire()
 	local wBoot = vp:FindFirstChild("Win_wardrobe", true)
 	assert(wBoot ~= nil and wBoot.Visible and wBoot.ZIndex > hvBoot.ZIndex, "HotelView Update my Habbo ID did not open Wardrobe above HotelView!")

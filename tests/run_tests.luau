@@ -2116,6 +2116,15 @@ t:suite("31. Habbo Console Search & Social Overhaul", function()
 		t:assertEqual(#resFriend.results, 1, "found AliceStar after friending")
 		t:assertEqual(resFriend.results[1].isFriend, true, "isFriend flipped to true after accepting request")
 	end)
+
+	t:test("1:1 Giant Hand open palm & pixel pill sprites exist cleanly inside ui_chrome atlas bounds", function()
+		local AtlasMeta = require("../src/shared/Assets/RealV7AtlasMeta")
+		local ui = AtlasMeta.Atlases.ui_chrome
+		t:assertTrue(ui.room_hand_open ~= nil and ui.room_hand_open.w == 297 and ui.room_hand_open.h == 178, "room_hand_open 297x178 exists")
+		t:assertTrue(ui.hand_btn_close ~= nil and ui.hand_btn_close.w == 42 and ui.hand_btn_close.h == 17, "hand_btn_close 42x17 exists")
+		t:assertTrue(ui.hand_btn_prev ~= nil and ui.hand_btn_prev.w == 29 and ui.hand_btn_prev.h == 17, "hand_btn_prev 29x17 exists")
+		t:assertTrue(ui.hand_btn_next ~= nil and ui.hand_btn_next.w == 29 and ui.hand_btn_next.h == 17, "hand_btn_next 29x17 exists")
+	end)
 end)
 
 local _, failed = t:summary()

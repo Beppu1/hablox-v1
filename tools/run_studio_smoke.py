@@ -810,7 +810,36 @@ local wardWin = vp:FindFirstChild("Win_wardrobe", true)
 assert(wardWin ~= nil and wardWin:FindFirstChild("InfoPlate", true) ~= nil, "1:1 Wardrobe real V7 avatar + info_plate missing!")
 local handWin = vp:FindFirstChild("Win_hand", true)
 assert(handWin ~= nil and handWin:FindFirstChild("GiantHandSprite", true) ~= nil, "1:1 Giant Hand sprite missing!")
-print("OK: 1:1 Authentic Habbo Shockwave Overhaul live checks (CornerRibbon, HotelBlackBar, Spinning Arrow, Top-Right Giant Hand, Catalogue, Console PDA, Badges, Wardrobe) verified!")
+assert(handWin.ClipsDescendants == true and handWin.AnchorPoint.X == 1 and handWin.AnchorPoint.Y == 0, "1:1 Giant Hand must be clipped and anchored flush top-right!")
+local slideFrame = handWin:FindFirstChild("HandSlideFrame", true)
+local handBtns = handWin:FindFirstChild("HandButtonsLayer", true)
+local handItems = handWin:FindFirstChild("PalmItemsLayer", true)
+local closeHandBtn = handWin:FindFirstChild("CloseHandBtn", true)
+assert(slideFrame ~= nil and handBtns ~= nil and handItems ~= nil and closeHandBtn ~= nil, "1:1 Giant Hand animation layers & pixel buttons missing!")
+-- Ensure closed first, then test full top-right diagonal pop-out -> resting -> Close retract!
+if handWin.Visible then
+	closeHandBtn.MouseButton1Click:_fire()
+	for _ = 1, 25 do renderSteppedSig:_fire(1 / 60) end
+end
+assert(handWin.Visible == false, "1:1 Giant Hand did not retract to closed state!")
+clickBtn("HandBtn")
+assert(handWin.Visible == true, "1:1 Giant Hand did not start pop-out on HandBtn click!")
+assert(topHdr.Position.X.Offset == -408, "TopHeaderBar did not yield left of Giant Hand!")
+-- Mid-animation diagonal check (Sulake 2:1 pAnimLocs curve)
+for _ = 1, 6 do renderSteppedSig:_fire(1 / 60) end
+local midX, midY = slideFrame.Position.X.Offset, slideFrame.Position.Y.Offset
+assert(midX > 0 and midX < 230 and midY < 0 and midY > -115, string.format("1:1 Giant Hand not mid-diagonal slide: (%d,%d)", midX, midY))
+-- Complete pop-out animation -> rests at (0,0) with items & 3 pixel buttons visible
+for _ = 1, 20 do renderSteppedSig:_fire(1 / 60) end
+assert(slideFrame.Position.X.Offset == 0 and slideFrame.Position.Y.Offset == 0, "1:1 Giant Hand did not finish at (0,0)!")
+assert(handItems.Visible == true and handBtns.Visible == true, "1:1 Giant Hand items & [<<<][>>>][Close] buttons not revealed after pop-out!")
+-- Click Close -> buttons hide immediately, arm retracts cleanly, TopHeaderBar restores!
+closeHandBtn.MouseButton1Click:_fire()
+assert(handBtns.Visible == false, "1:1 Giant Hand buttons must hide immediately on Close!")
+assert(topHdr.Position.X.Offset == -108, "TopHeaderBar did not restore to top-right on Hand Close!")
+for _ = 1, 25 do renderSteppedSig:_fire(1 / 60) end
+assert(handWin.Visible == false, "1:1 Giant Hand did not hide after full retraction!")
+print("OK: 1:1 Authentic Habbo Shockwave Overhaul live checks (CornerRibbon, HotelBlackBar, Spinning Arrow, Animated Top-Right Giant Hand, Catalogue, Console PDA, Badges, Wardrobe) verified!")
 
 -- Milestone 6 live checks: Area 22 (20 consecutive room changes memory/pool stability) + Area 24/25 (4K & Mobile resize + Touch tap-vs-pan)!
 local m6Rooms = { "pub_welcome_lounge", "pub_cafe_ole", "pub_sun_terrace", "pub_club_massiva", "pub_theatredrome" }

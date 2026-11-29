@@ -15,6 +15,7 @@ export type TopHeaderCallbacks = {
 
 export type TopHeaderBarInstance = {
 	setInRoom: (self: TopHeaderBarInstance, inRoom: boolean, roomName: string?) -> (),
+	setHandOpen: (self: TopHeaderBarInstance, isOpen: boolean) -> (),
 	setPlayerInfo: (self: TopHeaderBarInstance, name: string, credits: number) -> (),
 	setOnlineCount: (self: TopHeaderBarInstance, onlineCount: number) -> (),
 	setZoom: (self: TopHeaderBarInstance, zoom: number) -> (),
@@ -97,6 +98,11 @@ end
 
 function TopHeaderBar.setInRoom(self: TopHeaderState, inRoom: boolean, _roomName: string?)
 	self._zoomBtn.Visible = inRoom
+end
+
+function TopHeaderBar.setHandOpen(self: TopHeaderState, isOpen: boolean)
+	-- Yield cleanly to the left of the 297px Giant Hand when it pops out of the top-right corner
+	self._bar.Position = if isOpen then UDim2.new(1, -408, 0, 6) else UDim2.new(1, -108, 0, 6)
 end
 
 function TopHeaderBar.setPlayerInfo(_self: TopHeaderState, _name: string, _credits: number)

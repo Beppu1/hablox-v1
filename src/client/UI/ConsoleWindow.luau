@@ -51,6 +51,7 @@ export type ConsoleWindowInstance = {
 	addNotification: (self: ConsoleWindowInstance, text: string) -> (),
 	openPMTo: (self: ConsoleWindowInstance, targetUserId: number, targetName: string) -> (),
 	getUnreadCount: (self: ConsoleWindowInstance) -> number,
+	getIncomingRequestCount: (self: ConsoleWindowInstance) -> number,
 	getCounts: (self: ConsoleWindowInstance) -> (number, number, number),
 	destroy: (self: ConsoleWindowInstance) -> (),
 }
@@ -2006,6 +2007,10 @@ end
 
 function ConsoleWindow.getUnreadCount(self: ConsoleWindowState): number
 	return countUnreadMessages(self) + #self._requests
+end
+
+function ConsoleWindow.getIncomingRequestCount(self: ConsoleWindowState): number
+	return #self._requests
 end
 
 function ConsoleWindow.toggle(self: ConsoleWindowState)

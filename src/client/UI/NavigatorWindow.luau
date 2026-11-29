@@ -56,6 +56,8 @@ export type NavigatorInstance = {
 	getActiveMainTab: (self: NavigatorInstance) -> NavigatorMainTab,
 	getActiveRoomsSubTab: (self: NavigatorInstance) -> NavigatorRoomsSubTab,
 	show: (self: NavigatorInstance) -> (),
+	hide: (self: NavigatorInstance) -> (),
+	isOpen: (self: NavigatorInstance) -> boolean,
 	toggle: (self: NavigatorInstance) -> (),
 }
 
@@ -2309,6 +2311,14 @@ function NavigatorWindow.show(self: NavigatorState)
 	self._showBottomInfo = true
 	self.window:show()
 	self._callbacks.onRefresh()
+end
+
+function NavigatorWindow.hide(self: NavigatorState)
+	self.window:hide()
+end
+
+function NavigatorWindow.isOpen(self: NavigatorState): boolean
+	return self.window:isVisible()
 end
 
 function NavigatorWindow.toggle(self: NavigatorState)

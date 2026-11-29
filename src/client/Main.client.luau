@@ -27,6 +27,7 @@ local RoomRenderer = require(script.Parent.Render.RoomRenderer)
 local RoomInputController = require(script.Parent.Input.RoomInputController)
 local ClientNet = require(script.Parent.Net.ClientNet)
 
+local ClassicTheme = require(script.Parent.UI.ClassicTheme)
 local WindowManager = require(script.Parent.UI.WindowManager)
 local HotelView = require(script.Parent.UI.HotelView)
 local NavigatorWindow = require(script.Parent.UI.NavigatorWindow)
@@ -120,9 +121,69 @@ local roomInfo: RoomInfoWindow.RoomInfoInstance
 local topHeader: TopHeaderBar.TopHeaderBarInstance
 local toolbar: Toolbar.ToolbarInstance
 local inputController: RoomInputController.InputControllerInstance
+local helpWindow: WindowManager.WindowHandle
+
+local cachedSelfProfile: any? = nil
 
 local function getLocalAvatarData(): any?
-	return renderer:getAvatarInspectData(localPlayer.UserId)
+	return renderer:getAvatarInspectData(localPlayer.UserId) or cachedSelfProfile
+end
+
+local function applySelfProfile(profile: any)
+	if type(profile) ~= "table" then
+		return
+	end
+	if cachedSelfProfile == nil then
+		cachedSelfProfile = {
+			userId = localPlayer.UserId,
+			name = localPlayer.Name,
+			figure = "1004518001270642906121065",
+			gender = "M",
+			motto = "Checking into Hablox '05!",
+			badgeCode = "NEW",
+			badgeVisible = true,
+			ownedBadges = { "NEW", "HC1", "HC2", "GLD" },
+		}
+	end
+	local dst = cachedSelfProfile :: any
+	if type(profile.name) == "string" and profile.name ~= "" then
+		dst.name = profile.name
+	end
+	if type(profile.figure) == "string" and profile.figure ~= "" then
+		dst.figure = profile.figure
+	end
+	if profile.gender == "F" or profile.gender == "M" then
+		dst.gender = profile.gender
+	end
+	if type(profile.motto) == "string" then
+		dst.motto = profile.motto
+	end
+	if type(profile.badgeCode) == "string" then
+		dst.badgeCode = profile.badgeCode
+	end
+	if type(profile.badgeVisible) == "boolean" then
+		dst.badgeVisible = profile.badgeVisible
+	end
+	if type(profile.ownedBadges) == "table" then
+		dst.ownedBadges = profile.ownedBadges
+	end
+	if consoleWindow ~= nil then
+		consoleWindow:setSelfProfile(dst.name, dst.figure, dst.gender, dst.motto)
+	end
+	if hotelView ~= nil then
+		hotelView:setPlayerInfo(dst.name, dst.motto, nil, nil, nil)
+		hotelView:setAvatarLook(dst.figure, dst.gender)
+	end
+end
+
+local function syncHotelConsoleCounts()
+	if consoleWindow == nil or hotelView == nil then
+		return
+	end
+	local reqs = consoleWindow:getIncomingRequestCount()
+	local totalUnread = consoleWindow:getUnreadCount()
+	local unreadMsgs = math.max(0, totalUnread - reqs)
+	hotelView:setPlayerInfo(localPlayer.Name, nil, nil, unreadMsgs, reqs)
 end
 
 local function canModifyCurrentRoom(): boolean
@@ -167,7 +228,16 @@ local function updateHotelStatsFromRooms(rooms: { any })
 	topHeader:setOnlineCount(total)
 end
 
-local function enterHotelView(rooms: { any }?)
+local function positionNavigatorForHotelView()
+	local navWin = viewport:FindFirstChild("Win_navigator", true)
+	if navWin ~= nil and navWin:IsA("Frame") then
+		local vw = if viewport.AbsoluteSize.X > 0 then viewport.AbsoluteSize.X else 720
+		local targetX = math.max(12, math.floor(vw - navWin.Size.X.Offset - 12))
+		navWin.Position = UDim2.fromOffset(targetX, 12)
+	end
+end
+
+local function enterHotelView(rooms: { any }?, selfProfile: any?)
 	currentRoomId = nil
 	currentRoomMeta = nil
 	renderer:clearRoom()
@@ -182,11 +252,17 @@ local function enterHotelView(rooms: { any }?)
 	hotelView:setVisible(true)
 	topHeader:setInRoom(false)
 	toolbar:setInRoom(false, nil)
+	if selfProfile ~= nil then
+		applySelfProfile(selfProfile)
+	end
 	if rooms ~= nil then
 		cachedRooms = rooms
 		navigator:setRooms(rooms, nil)
 		updateHotelStatsFromRooms(rooms)
 	end
+	-- Authentic 1:1 `image-11.png`: open Hotel Navigator cleanly on the right side of Hotel View!
+	positionNavigatorForHotelView()
+	navigator:show()
 end
 
 local function refreshCurrentRoomInfo()
@@ -222,26 +298,83 @@ topHeader = TopHeaderBar.new(viewport, {
 	end,
 })
 
+-- Classic steel-blue Habbo Help dialog (opened from Hotel View blue `?` icon!)
+helpWindow = windowManager:createWindow("help", "Habbo Help", 276, 232, 84, 86)
+do
+	local hBody = helpWindow.body
+	local hTitle = ClassicTheme.createLabel(
+		hBody,
+		"HelpTitle",
+		"Welcome to Habbo Hotel!",
+		UDim2.new(1, -12, 0, 16),
+		UDim2.fromOffset(6, 4),
+		12,
+		true,
+		ClassicTheme.Colors.TextDark
+	)
+	hTitle:SetAttribute("ZOffset", 4)
+
+	local hText = ClassicTheme.createLabel(
+		hBody,
+		"HelpBody",
+		"Use the Hotel Navigator on the right to explore Public Spaces or Guest Rooms.\n\nBottom Bar:\n- Click your Habbo head or Update my Habbo ID to change your look.\n- Yellow Console: Messages & Friends.\n- Leather Purse: Credits & Vouchers.\n- HC Crest: Habbo Club & Badges.\n\nRoom Commands: :sit, :stand, :o/",
+		UDim2.new(1, -12, 0, 138),
+		UDim2.fromOffset(6, 24),
+		10,
+		false,
+		ClassicTheme.Colors.TextDark
+	)
+	hText.TextWrapped = true
+	hText.TextYAlignment = Enum.TextYAlignment.Top
+	hText:SetAttribute("ZOffset", 4)
+
+	local goWelcomeBtn = ClassicTheme.createRealButton(
+		hBody,
+		"HelpGoWelcomeBtn",
+		"Welcome Lounge",
+		122,
+		UDim2.new(0, 6, 1, -28),
+		5
+	)
+	goWelcomeBtn.MouseButton1Click:Connect(function()
+		helpWindow:hide()
+		net:sendSwitchRoom("pub_welcome_lounge")
+	end)
+
+	local closeHelpBtn = ClassicTheme.createRealButton(
+		hBody,
+		"HelpCloseBtn",
+		"Close",
+		74,
+		UDim2.new(1, -80, 1, -28),
+		5
+	)
+	closeHelpBtn.MouseButton1Click:Connect(function()
+		helpWindow:hide()
+	end)
+end
+
 hotelView = HotelView.new(viewport, {
 	onEnterWelcomeLounge = function()
 		net:sendSwitchRoom("pub_welcome_lounge")
 	end,
 	onOpenNavigator = function()
-		navigator:show()
+		if not navigator:isOpen() then
+			positionNavigatorForHotelView()
+		end
+		navigator:toggle()
 	end,
 	onOpenWardrobe = function()
 		local me = getLocalAvatarData()
 		if me ~= nil then
-			wardrobe:openWithLook(me.figure, me.gender)
+			wardrobe:toggleWithLook(me.figure, me.gender)
 		else
-			wardrobe:openWithLook("1004518001270642906121065", "M")
+			wardrobe:toggleWithLook("1004518001270642906121065", "M")
 		end
-	end,
-	onOpenCatalog = function()
-		catalogWindow:toggle()
 	end,
 	onOpenConsole = function()
 		consoleWindow:toggle()
+		syncHotelConsoleCounts()
 	end,
 	onOpenPurse = function()
 		purseWindow:toggle()
@@ -254,10 +387,14 @@ hotelView = HotelView.new(viewport, {
 			badgeWindow:toggleWithBadges({ "NEW", "HC1", "HC2", "GLD" }, "NEW", true)
 		end
 	end,
+	onOpenHelp = function()
+		helpWindow:toggle()
+	end,
 })
-hotelView:setPlayerInfo(localPlayer.Name, "Classic 2005 Habbo!", 200, 0)
--- Show the authentic 2005 Habbo Hotel View immediately on launch (zero black screen while connecting!)
+hotelView:setPlayerInfo(localPlayer.Name, "Checking into Hablox '05!", 200, 0, 0)
+-- Boot directly into the authentic 1:1 Habbo Hotel View!
 hotelView:setVisible(true)
+topHeader:setInRoom(false)
 
 local pendingModifyRoomId: string? = nil
 
@@ -571,6 +708,7 @@ toolbar = Toolbar.new(viewport, {
 		end
 	end,
 })
+toolbar:setInRoom(false, nil)
 
 inputController = RoomInputController.new(renderer, camera, {
 	onAvatarClicked = function(userId: number)
@@ -658,11 +796,12 @@ net = ClientNet.new({
 		renderer:loadRoom(snapshot)
 		local selfData = getLocalAvatarData()
 		if selfData ~= nil then
-			consoleWindow:setSelfProfile(selfData.name, selfData.figure, selfData.gender, selfData.motto)
-			hotelView:setPlayerInfo(selfData.name, selfData.motto, nil, consoleWindow:getUnreadCount())
+			applySelfProfile(selfData)
 		end
+		syncHotelConsoleCounts()
 		topHeader:setInRoom(true)
 		toolbar:setInRoom(true, snapshot.name, snapshot.ownerName)
+		navigator:hide()
 		refreshCurrentRoomInfo()
 		refreshRoomSettings()
 		if pendingModifyRoomId ~= nil and pendingModifyRoomId == currentRoomId then
@@ -678,7 +817,9 @@ net = ClientNet.new({
 		end
 	end,
 	onLeftRoom = function(packet: any)
-		enterHotelView(if type(packet) == "table" then packet.availableRooms else cachedRooms)
+		local rooms = if type(packet) == "table" then packet.availableRooms else cachedRooms
+		local selfProf = if type(packet) == "table" then packet.selfProfile else nil
+		enterHotelView(rooms, selfProf)
 	end,
 	onNavigatorList = function(packet: any)
 		if type(packet) == "table" and type(packet.rooms) == "table" then
@@ -712,9 +853,12 @@ net = ClientNet.new({
 		if data ~= nil then
 			infoStand:refreshIfShowing(data, packet.userId == localPlayer.UserId)
 			if packet.userId == localPlayer.UserId then
-				consoleWindow:setSelfProfile(data.name, data.figure, data.gender, data.motto)
-				hotelView:setPlayerInfo(data.name, data.motto, nil, consoleWindow:getUnreadCount())
+				applySelfProfile(data)
+				syncHotelConsoleCounts()
 			end
+		elseif type(packet) == "table" and packet.userId == localPlayer.UserId then
+			applySelfProfile(packet)
+			syncHotelConsoleCounts()
 		end
 	end,
 	onInventorySnapshot = function(packet: any)
@@ -764,7 +908,8 @@ net = ClientNet.new({
 			end
 			lastCreditsCount = credits
 			toolbar:setCredits(credits)
-			hotelView:setPlayerInfo(localPlayer.Name, nil, credits, consoleWindow:getUnreadCount())
+			hotelView:setPlayerInfo(localPlayer.Name, nil, credits, nil, nil)
+			syncHotelConsoleCounts()
 			catalogWindow:setCredits(credits)
 			purseWindow:updatePurse(packet)
 		end
@@ -784,7 +929,7 @@ net = ClientNet.new({
 		consoleWindow:updateSnapshot(packet)
 		local unread = consoleWindow:getUnreadCount()
 		toolbar:setConsoleUnread(unread)
-		hotelView:setPlayerInfo(localPlayer.Name, nil, nil, unread)
+		syncHotelConsoleCounts()
 	end,
 	onConsoleSearchResult = function(packet: any)
 		consoleWindow:updateSearchResults(packet)
@@ -793,7 +938,7 @@ net = ClientNet.new({
 		consoleWindow:receivePM(packet)
 		local unread = consoleWindow:getUnreadCount()
 		toolbar:setConsoleUnread(unread)
-		hotelView:setPlayerInfo(localPlayer.Name, nil, nil, unread)
+		syncHotelConsoleCounts()
 		if type(packet) == "table" and packet.fromUserId ~= localPlayer.UserId then
 			sfx:play("console_msg")
 			toolbar:showNotice("Console PM from " .. tostring(packet.fromName or "Habbo") .. "!")

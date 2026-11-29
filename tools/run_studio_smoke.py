@@ -651,7 +651,60 @@ assert(vp ~= nil, "Viewport missing!")
 local stage = vp:FindFirstChild("RoomStage")
 assert(stage ~= nil, "RoomStage missing!")
 local toolbar = vp:FindFirstChild("ClassicToolbar")
-assert(toolbar ~= nil and toolbar.Visible, "ClassicToolbar missing or hidden!")
+assert(toolbar ~= nil, "ClassicToolbar missing!")
+
+-- Verify game boots STRAIGHT INTO 1:1 HABBO HOTEL VIEW with Navigator open on the right (`image-11.png`)!
+do
+	local hvBoot = vp:FindFirstChild("HotelView")
+	assert(hvBoot ~= nil and hvBoot.Visible == true, "Game did not boot straight to Hotel View!")
+	assert(stage.Visible == false, "RoomStage must be hidden on Hotel View boot!")
+	assert(toolbar.Visible == false, "Room ClassicToolbar must be hidden on Hotel View boot!")
+	assert(hvBoot:FindFirstChild("TopBlackBar") ~= nil and hvBoot:FindFirstChild("HotelBlackBar") ~= nil, "HotelView TopBlackBar/HotelBlackBar missing!")
+	assert(hvBoot:FindFirstChild("HabboCornerRibbon") ~= nil, "HotelView HabboCornerRibbon missing!")
+	local headPort = hvBoot:FindFirstChild("HotelHeadPortrait", true)
+	assert(headPort ~= nil and #headPort:GetChildren() >= 3, "HotelView bottom-left layered avatar head portrait missing!")
+	local navBoot = vp:FindFirstChild("Win_navigator", true)
+	assert(navBoot ~= nil and navBoot.Visible == true, "Hotel Navigator must open automatically on Hotel View boot!")
+	assert(navBoot.ZIndex > hvBoot.ZIndex, string.format("Hotel Navigator ZIndex (%d) must float ABOVE HotelView (%d)!", navBoot.ZIndex, hvBoot.ZIndex))
+
+	-- Test ALL 6 interactive Hotel View bottom-dock controls directly on top of Hotel View!
+	hvBoot:FindFirstChild("HotelProfileZone", true).MouseButton1Click:_fire()
+	local wBoot = vp:FindFirstChild("Win_wardrobe", true)
+	assert(wBoot ~= nil and wBoot.Visible and wBoot.ZIndex > hvBoot.ZIndex, "HotelView Update my Habbo ID did not open Wardrobe above HotelView!")
+	hvBoot:FindFirstChild("HotelProfileZone", true).MouseButton1Click:_fire()
+
+	hvBoot:FindFirstChild("HotelConsoleZone", true).MouseButton1Click:_fire()
+	local cBoot = vp:FindFirstChild("Win_console", true)
+	assert(cBoot ~= nil and cBoot.Visible and cBoot.ZIndex > hvBoot.ZIndex, "HotelView Console zone did not open Console above HotelView!")
+	hvBoot:FindFirstChild("HotelConsoleZone", true).MouseButton1Click:_fire()
+
+	hvBoot:FindFirstChild("HotelPurseZone", true).MouseButton1Click:_fire()
+	local pBoot = vp:FindFirstChild("Win_purse", true)
+	assert(pBoot ~= nil and pBoot.Visible and pBoot.ZIndex > hvBoot.ZIndex, "HotelView Purse zone did not open Purse above HotelView!")
+	hvBoot:FindFirstChild("HotelPurseZone", true).MouseButton1Click:_fire()
+
+	hvBoot:FindFirstChild("HotelHCZone", true).MouseButton1Click:_fire()
+	local bBoot = vp:FindFirstChild("Win_badges", true)
+	assert(bBoot ~= nil and bBoot.Visible and bBoot.ZIndex > hvBoot.ZIndex, "HotelView Habbo Club zone did not open Badges above HotelView!")
+	hvBoot:FindFirstChild("HotelHCZone", true).MouseButton1Click:_fire()
+
+	hvBoot:FindFirstChild("HotelHelpBtn", true).MouseButton1Click:_fire()
+	local hBoot = vp:FindFirstChild("Win_help", true)
+	assert(hBoot ~= nil and hBoot.Visible and hBoot.ZIndex > hvBoot.ZIndex, "HotelView Help (?) button did not open Habbo Help window above HotelView!")
+	hvBoot:FindFirstChild("HotelHelpBtn", true).MouseButton1Click:_fire()
+
+	-- Enter Welcome Lounge from Hotel View (clicking Hotel front doorway hotspot!)
+	local enterDoor = hvBoot:FindFirstChild("EnterWelcomeBtn", true)
+	assert(enterDoor ~= nil, "HotelView EnterWelcomeBtn front-door hotspot missing!")
+	enterDoor.MouseButton1Click:_fire()
+	for _ = 1, 8 do
+		heartbeatSig:_fire(1 / 60)
+		renderSteppedSig:_fire(1 / 60)
+	end
+	assert(stage.Visible == true and hvBoot.Visible == false and toolbar.Visible == true,
+		"Failed to transition cleanly from Hotel View boot into Welcome Lounge!")
+	print("OK: Boot-to-Hotel-View verified (TopBlackBar, HotelBlackBar, Avatar Head Portrait, Navigator/Wardrobe/Console/Purse/HC/Help all floating & working above Hotel View)!")
+end
 
 local visibleStageImages = 0
 local visibleAvatarImages = 0
@@ -665,7 +718,7 @@ for _, desc in stage:GetDescendants() do
 end
 print(string.format("OK: RoomStage active (Visible=%s) with %d rendered EditableImage sprites (%d avatar layers)!",
 	tostring(stage.Visible), visibleStageImages, visibleAvatarImages))
-assert(stage.Visible == true, "Expected RoomStage to be visible after auto-join Welcome Lounge!")
+assert(stage.Visible == true, "Expected RoomStage to be visible after entering Welcome Lounge!")
 assert(visibleStageImages >= 60, "Expected >= 60 visible room floor/wall/furni/avatar sprites, got " .. tostring(visibleStageImages))
 assert(visibleAvatarImages >= 10, "Expected >= 10 visible avatar sprite layers, got " .. tostring(visibleAvatarImages))
 
@@ -733,7 +786,7 @@ navHotelViewBtn.MouseButton1Click:_fire()
 for _ = 1, 3 do renderSteppedSig:_fire(1 / 60) end
 local hv = vp:FindFirstChild("HotelView")
 assert(hv ~= nil and hv.Visible == true, "HotelView did not become visible after clicking Hotel button!")
-local bd = hv:FindFirstChild("HabboUKBackdrop")
+local bd = hv:FindFirstChild("HabboUKBackdrop", true)
 assert(bd ~= nil and bd.ImageContent ~= nil, "HabboUKBackdrop missing EditableImage content!")
 print("OK: Hotel View verified visible with 720x434 Habbo UK EditableImage backdrop!")
 
@@ -769,7 +822,7 @@ assert(firstBalloon:FindFirstChild("BalloonLeft") ~= nil and firstBalloon:FindFi
 
 -- Milestone 5 live checks: Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, and Frank NPC bot reply!
 assert(vp:FindFirstChild("RoomTransitionOverlay") ~= nil, "M5 RoomTransition overlay missing!")
-assert(hv:FindFirstChild("SkyCloud_1") ~= nil, "M5 HotelView drifting cloud missing!")
+assert(hv:FindFirstChild("SkyCloud_1", true) ~= nil, "M5 HotelView drifting cloud missing!")
 local catWin = vp:FindFirstChild("Win_catalog", true)
 assert(catWin ~= nil, "Catalog window missing!")
 for _, tabName in { "Tab_Lodge", "Tab_Candy", "Tab_Rares" } do

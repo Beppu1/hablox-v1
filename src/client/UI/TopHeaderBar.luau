@@ -97,6 +97,7 @@ function TopHeaderBar.new(parent: Instance, callbacks: TopHeaderCallbacks): TopH
 end
 
 function TopHeaderBar.setInRoom(self: TopHeaderState, inRoom: boolean, _roomName: string?)
+	self._bar.Visible = inRoom
 	self._zoomBtn.Visible = inRoom
 end
 

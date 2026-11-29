@@ -22,6 +22,11 @@ end
 local Atlases: { [string]: { [string]: SpriteRect } } = {
 	hotel_view = freezeAtlas({
 		["backdrop"] = r(0, 0, 720, 434, 0, 0),
+		["backdrop_right"] = r(722, 0, 300, 434, 0, 0),
+		["hv_bus_sw"] = r(2, 438, 32, 31, 0, 0),
+		["hv_bus_se"] = r(38, 438, 32, 31, 0, 0),
+		["hv_taxi_ne"] = r(74, 438, 21, 16, 0, 0),
+		["hv_taxi_nw"] = r(99, 438, 21, 16, 0, 0),
 	}),
 	room_arch = freezeAtlas({
 		["floor_top_plain"] = r(2, 2, 64, 32, 32, 16),

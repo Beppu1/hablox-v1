@@ -164,12 +164,13 @@ local NAV_COL = table.freeze({
 	RowGuestEven = Color3.fromRGB(229, 229, 229), -- #E5E5E5
 	RowGuestOdd = Color3.fromRGB(240, 240, 240), -- #F0F0F0
 	RowSelected = Color3.fromRGB(194, 214, 228), -- #C2D6E4
-	PillGreen = Color3.fromRGB(99, 192, 127), -- #63C07F
-	PillYellow = Color3.fromRGB(230, 206, 110), -- #E6CE6E
+	PillGreen = Color3.fromRGB(99, 192, 127), -- #63C07F (some players)
+	PillYellow = Color3.fromRGB(230, 198, 64), -- #E6C640 (almost full >= 70%)
 	PillCoral = Color3.fromRGB(233, 126, 82), -- #E97E52
-	PillSilver = Color3.fromRGB(192, 192, 192), -- #C0C0C0
-	BadgeFull = Color3.fromRGB(109, 33, 33), -- #6D2121
-	BadgeGoNeutral = Color3.fromRGB(205, 205, 205), -- #CDCDCD
+	PillRed = Color3.fromRGB(204, 51, 51), -- #CC3333 (full 100%)
+	PillSilver = Color3.fromRGB(192, 192, 192), -- #C0C0C0 (empty 0 players)
+	BadgeFull = Color3.fromRGB(204, 51, 51), -- #CC3333 (full red)
+	BadgeGoNeutral = Color3.fromRGB(192, 192, 192), -- #C0C0C0 (empty gray)
 	ActionLink = Color3.fromRGB(59, 98, 115), -- #3B6273 ("◄◄ Hotel view")
 	HideFullLink = Color3.fromRGB(107, 126, 138), -- #6B7E8A ("Hide Full Rooms")
 	ButtonBg = Color3.fromRGB(242, 242, 242), -- #F2F2F2
@@ -288,21 +289,21 @@ local function createClassicPillButton(
 	return btn
 end
 
-local function getOccupancyColor(occ: number, maxU: number, fallback: Color3): Color3
-	if maxU <= 0 then
-		return fallback
+-- Strict Habbo occupancy color coding:
+-- Empty (0) -> Gray | Some players (1..69%) -> Green | Almost full (70..99%) -> Yellow | Full (100%) -> Red
+local function getOccupancyColor(occ: number, maxU: number, _fallback: Color3?): Color3
+	if occ <= 0 then
+		return NAV_COL.PillSilver
 	end
-	local ratio = occ / maxU
-	if ratio >= 1 then
-		return NAV_COL.BadgeFull
-	elseif ratio >= 0.75 then
-		return NAV_COL.PillCoral
-	elseif ratio >= 0.4 then
-		return NAV_COL.PillYellow
-	elseif occ > 0 then
-		return NAV_COL.PillGreen
+	if maxU > 0 then
+		local ratio = occ / maxU
+		if ratio >= 1 then
+			return NAV_COL.PillRed
+		elseif ratio >= 0.70 then
+			return NAV_COL.PillYellow
+		end
 	end
-	return fallback
+	return NAV_COL.PillGreen
 end
 
 local function getRoomThumbKey(roomId: string): string
@@ -631,9 +632,11 @@ local function addPublicRoomPill(
 	local rowW = 304 - indentX
 	local occ = room.occupantCount or 0
 	local maxU = room.maxUsers or 50
-	local isFull = occ >= maxU
+	local isFull = occ >= maxU and maxU > 0
 	local isSelected = self._selectedPublicRoomId == room.roomId
-	local pillBg = if isSelected then NAV_COL.RowSelected else defaultPillColor
+	local occColor = getOccupancyColor(occ, maxU)
+	local pillBg = if isSelected then NAV_COL.RowSelected else occColor
+	local rowTxtColor = if (not isSelected and isFull) then NAV_COL.TextWhite else NAV_COL.TextDark
 
 	local row = Instance.new("TextButton")
 	row.Name = "PubRoom_" .. room.roomId
@@ -658,7 +661,7 @@ local function addPublicRoomPill(
 		UDim2.fromOffset(10, 0),
 		11,
 		isSelected or (indentX == 0),
-		NAV_COL.TextDark
+		rowTxtColor
 	)
 	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	nameLbl:SetAttribute("ZOffset", 8)
@@ -678,7 +681,7 @@ local function addPublicRoomPill(
 		cntLbl:SetAttribute("ZOffset", 8)
 	end
 
-	local badgeBg = if isFull then NAV_COL.BadgeFull else getOccupancyColor(occ, maxU, NAV_COL.BadgeGoNeutral)
+	local badgeBg = if isFull then Color3.fromRGB(145, 28, 28) else Color3.fromRGB(242, 242, 242)
 	local badgeTxtColor = if isFull then NAV_COL.TextWhite else NAV_COL.TextDark
 	local goPill = Instance.new("TextButton")
 	goPill.Name = "GoBtn"
@@ -693,6 +696,7 @@ local function addPublicRoomPill(
 	goPill.Text = if isFull then "Full ▸" else "Go ▸"
 	goPill:SetAttribute("ZOffset", 9)
 	addCorner(goPill, 7)
+	addStroke(goPill, Color3.fromRGB(80, 80, 80), 1, 9)
 	goPill.Parent = row
 
 	row.MouseButton1Click:Connect(function()
@@ -758,9 +762,7 @@ local function rebuildPublicList(self: NavigatorState)
 		end
 
 		local expanded = self._expandedCategories[cat.id] == true
-		local pillColor = if totalMax > 0 and totalOcc > 0
-			then getOccupancyColor(totalOcc, totalMax, cat.color)
-			else cat.color
+		local pillColor = getOccupancyColor(totalOcc, totalMax)
 
 		local catRow = Instance.new("TextButton")
 		catRow.Name = "Cat_" .. cat.id
@@ -893,11 +895,10 @@ local function addGuestRoomRow(
 	local isSelected = self._selectedGuestRoomId == room.roomId
 	local occ = room.occupantCount or 0
 	local maxU = room.maxUsers or 25
-	local isFull = occ >= maxU
-	local rowBg = if isSelected
-		then NAV_COL.RowSelected
-		elseif idx % 2 == 1 then NAV_COL.RowGuestEven
-		else NAV_COL.RowGuestOdd
+	local isFull = occ >= maxU and maxU > 0
+	local occColor = getOccupancyColor(occ, maxU)
+	local rowBg = if isSelected then NAV_COL.RowSelected else occColor
+	local rowTxtColor = if (not isSelected and isFull) then NAV_COL.TextWhite else NAV_COL.TextDark
 
 	local row = Instance.new("TextButton")
 	row.Name = "GuestRoom_" .. room.roomId
@@ -926,7 +927,7 @@ local function addGuestRoomRow(
 		UDim2.fromOffset(8, 0),
 		11,
 		isSelected,
-		NAV_COL.TextDark
+		rowTxtColor
 	)
 	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	nameLbl:SetAttribute("ZOffset", 8)
@@ -956,7 +957,7 @@ local function addGuestRoomRow(
 		cntLbl:SetAttribute("ZOffset", 8)
 	end
 
-	local goBg = if isFull then NAV_COL.BadgeFull else getOccupancyColor(occ, maxU, NAV_COL.BadgeGoNeutral)
+	local goBg = if isFull then Color3.fromRGB(145, 28, 28) else Color3.fromRGB(242, 242, 242)
 	local goTxtCol = if isFull then NAV_COL.TextWhite else NAV_COL.TextDark
 	local goBtn = Instance.new("TextButton")
 	goBtn.Name = "GoBtn"
@@ -971,6 +972,7 @@ local function addGuestRoomRow(
 	goBtn.Text = if isFull then "Full" else "Go"
 	goBtn:SetAttribute("ZOffset", 9)
 	addCorner(goBtn, 6)
+	addStroke(goBtn, Color3.fromRGB(80, 80, 80), 1, 9)
 	goBtn.Parent = row
 
 	row.MouseButton1Click:Connect(function()
@@ -1019,11 +1021,8 @@ local function rebuildRoomsList(self: NavigatorState)
 				totalOcc += (cr.occupantCount or 0)
 				totalMax += (cr.maxUsers or 25)
 			end
-			-- Chill, Chat & Discussion Rooms lights up #63C07F green when rooms exist (or active), matching reference!
-			local pillColor = if #catRooms > 0
-				then getOccupancyColor(math.max(1, totalOcc), math.max(25, totalMax), NAV_COL.PillGreen)
-				elseif cat.id == "chill" then NAV_COL.PillGreen
-				else NAV_COL.PillSilver
+			-- Strict occupancy color coding: Empty -> Gray, Some -> Green, Almost full -> Yellow, Full -> Red
+			local pillColor = getOccupancyColor(totalOcc, totalMax)
 
 			local catRow = Instance.new("TextButton")
 			catRow.Name = "GuestCat_" .. cat.id

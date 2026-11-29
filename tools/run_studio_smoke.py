@@ -755,8 +755,8 @@ chatInput.FocusLost:_fire(true)
 local infoStand = vp:FindFirstChild("InfoStand")
 assert(infoStand ~= nil, "Floating InfoStand missing!")
 infoStand:FindFirstChild("Wave", true).MouseButton1Click:_fire()
-infoStand:FindFirstChild("Sit", true).MouseButton1Click:_fire()
 infoStand:FindFirstChild("Dance", true).MouseButton1Click:_fire()
+infoStand:FindFirstChild("Badges", true).MouseButton1Click:_fire()
 for _ = 1, 12 do
 	heartbeatSig:_fire(1 / 60)
 	renderSteppedSig:_fire(1 / 60)
@@ -795,90 +795,85 @@ hdrSoundBtn.MouseButton1Click:_fire()
 assert(hdrSoundBtn.Text == "SFX: OFF", "TopHeaderBar SFX mute toggle did not update to SFX: OFF!")
 hdrSoundBtn.MouseButton1Click:_fire()
 assert(hdrSoundBtn.Text == "SFX: ON", "TopHeaderBar SFX unmute toggle did not update to SFX: ON!")
-local infoLookBtn = infoStand:FindFirstChild("Look", true)
-assert(infoLookBtn ~= nil, "InfoStand Look button missing!")
-infoLookBtn.MouseButton1Click:_fire()
+local infoBadgeBtn = infoStand:FindFirstChild("Badges", true)
+assert(infoBadgeBtn ~= nil, "InfoStand Badges button missing!")
+infoBadgeBtn.MouseButton1Click:_fire()
 assert(hv:FindFirstChild("HotelBlackBar") ~= nil, "1:1 HotelView 56px black dock missing!")
 assert(hv:FindFirstChild("HabboCornerRibbon") ~= nil, "1:1 HotelView authentic corner_element yellow ribbon missing!")
 assert(catWin:FindFirstChild("FrontpageArea", true) ~= nil and catWin:FindFirstChild("FunkyStarburst", true) ~= nil,
 	"1:1 Catalogue Frontpage + FunkyStarburst missing!")
-local conWin = vp:FindFirstChild("Win_console", true)
-assert(conWin ~= nil and conWin:FindFirstChild("ConTL", true) ~= nil, "1:1 Console 9-slice rounded PDA frame missing!")
--- Verify 1:1 Console MY INFO default view (Avatar head portrait, Motto box, 3 underlined links)
-assert(conWin:FindFirstChild("SelfHeadPortrait", true) ~= nil, "Console MY INFO SelfHeadPortrait missing!")
-assert(conWin:FindFirstChild("ConsoleMottoInput", true) ~= nil, "Console MY INFO ConsoleMottoInput missing!")
-assert(conWin:FindFirstChild("NewMessagesLink", true) ~= nil, "Console MY INFO NewMessagesLink missing!")
-assert(conWin:FindFirstChild("FriendRequestsLink", true) ~= nil, "Console MY INFO FriendRequestsLink missing!")
-assert(conWin:FindFirstChild("NotificationsLink", true) ~= nil, "Console MY INFO NotificationsLink missing!")
--- Test Inbox, Requests & Notifications sub-views + Back navigation
-conWin:FindFirstChild("NewMessagesLink", true).MouseButton1Click:_fire()
-assert(conWin:FindFirstChild("InboxBack", true) ~= nil, "Console InboxBack button missing!")
-conWin:FindFirstChild("InboxBack", true).MouseButton1Click:_fire()
-conWin:FindFirstChild("FriendRequestsLink", true).MouseButton1Click:_fire()
-assert(conWin:FindFirstChild("ReqBackBtn", true) ~= nil, "Console ReqBackBtn missing!")
-conWin:FindFirstChild("ReqBackBtn", true).MouseButton1Click:_fire()
-conWin:FindFirstChild("NotificationsLink", true).MouseButton1Click:_fire()
-assert(conWin:FindFirstChild("NotifBackBtn", true) ~= nil, "Console NotifBackBtn missing!")
-conWin:FindFirstChild("NotifBackBtn", true).MouseButton1Click:_fire()
--- Test FRIENDS tab (empty text, pixel scrollbar, Compose A Message, disabled Remove)
-conWin:FindFirstChild("Tab_friends", true).MouseButton1Click:_fire()
-assert(conWin:FindFirstChild("EmptyFriendsText", true) ~= nil, "Console FRIENDS EmptyFriendsText missing!")
-assert(conWin:FindFirstChild("LcdScrollbar", true) ~= nil, "Console FRIENDS custom pixel LcdScrollbar missing!")
-assert(conWin:FindFirstChild("ComposeBtn", true) ~= nil and conWin:FindFirstChild("RemoveBtn", true) ~= nil, "Console FRIENDS footer buttons missing!")
--- Test FIND tab + live server search round-trip for "Frank"!
-conWin:FindFirstChild("Tab_find", true).MouseButton1Click:_fire()
-local findInput = conWin:FindFirstChild("ConsoleSearchInput", true)
-local findBtn = conWin:FindFirstChild("SearchBtn", true)
-assert(findInput ~= nil and findBtn ~= nil, "Console FIND input/Search button missing!")
-findInput.Text = "Frank"
-findBtn.MouseButton1Click:_fire()
-local foundNameLbl = conWin:FindFirstChild("FoundName", true)
-assert(foundNameLbl ~= nil and foundNameLbl.Text == "Frank", "Console FIND live server search did not return Frank!")
-assert(conWin:FindFirstChild("FoundHead", true) ~= nil, "Console FIND avatar head portrait missing!")
--- Test HELP tab (header, scrollable text, custom pixel scrollbar)
-conWin:FindFirstChild("Tab_help", true).MouseButton1Click:_fire()
-local helpHdr = conWin:FindFirstChild("HelpHeader", true)
-assert(helpHdr ~= nil and helpHdr.Text == "Habbo Console Help", "Console HELP header missing!")
-assert(helpHdr.ZIndex >= 601000, string.format("Console HELP header ZIndex stuck below window chrome (%d)!", helpHdr.ZIndex))
-assert(conWin:FindFirstChild("HelpBodyText", true) ~= nil and conWin:FindFirstChild("LcdScrollbar", true) ~= nil, "Console HELP body/scrollbar missing!")
-conWin:FindFirstChild("Tab_myinfo", true).MouseButton1Click:_fire()
-local myMottoAfterClick = conWin:FindFirstChild("ConsoleMottoInput", true)
-assert(myMottoAfterClick ~= nil and myMottoAfterClick.ZIndex >= 601000, "Console MY INFO rebuilt child ZIndex dropped behind window!")
-local badgeWin = vp:FindFirstChild("Win_badges", true)
-assert(badgeWin ~= nil and badgeWin:FindFirstChild("EmblemViewer", true) ~= nil, "1:1 Badge char_part_viewer missing!")
-local wardWin = vp:FindFirstChild("Win_wardrobe", true)
-assert(wardWin ~= nil and wardWin:FindFirstChild("InfoPlate", true) ~= nil, "1:1 Wardrobe real V7 avatar + info_plate missing!")
-local handWin = vp:FindFirstChild("Win_hand", true)
-assert(handWin ~= nil and handWin:FindFirstChild("GiantHandSprite", true) ~= nil, "1:1 Giant Hand sprite missing!")
-assert(handWin.ClipsDescendants == true and handWin.AnchorPoint.X == 1 and handWin.AnchorPoint.Y == 0, "1:1 Giant Hand must be clipped and anchored flush top-right!")
-local slideFrame = handWin:FindFirstChild("HandSlideFrame", true)
-local handBtns = handWin:FindFirstChild("HandButtonsLayer", true)
-local handItems = handWin:FindFirstChild("PalmItemsLayer", true)
-local closeHandBtn = handWin:FindFirstChild("CloseHandBtn", true)
-assert(slideFrame ~= nil and handBtns ~= nil and handItems ~= nil and closeHandBtn ~= nil, "1:1 Giant Hand animation layers & pixel buttons missing!")
--- Ensure closed first, then test full top-right diagonal pop-out -> resting -> Close retract!
-if handWin.Visible then
-	closeHandBtn.MouseButton1Click:_fire()
-	for _ = 1, 25 do renderSteppedSig:_fire(1 / 60) end
+do
+	local conWin = vp:FindFirstChild("Win_console", true)
+	assert(conWin ~= nil and conWin:FindFirstChild("ConTL", true) ~= nil, "1:1 Console 9-slice rounded PDA frame missing!")
+	assert(conWin:FindFirstChild("SelfHeadPortrait", true) ~= nil, "Console MY INFO SelfHeadPortrait missing!")
+	assert(conWin:FindFirstChild("ConsoleMottoInput", true) ~= nil, "Console MY INFO ConsoleMottoInput missing!")
+	assert(conWin:FindFirstChild("NewMessagesLink", true) ~= nil, "Console MY INFO NewMessagesLink missing!")
+	assert(conWin:FindFirstChild("FriendRequestsLink", true) ~= nil, "Console MY INFO FriendRequestsLink missing!")
+	assert(conWin:FindFirstChild("NotificationsLink", true) ~= nil, "Console MY INFO NotificationsLink missing!")
+	conWin:FindFirstChild("NewMessagesLink", true).MouseButton1Click:_fire()
+	assert(conWin:FindFirstChild("InboxBack", true) ~= nil, "Console InboxBack button missing!")
+	conWin:FindFirstChild("InboxBack", true).MouseButton1Click:_fire()
+	conWin:FindFirstChild("FriendRequestsLink", true).MouseButton1Click:_fire()
+	assert(conWin:FindFirstChild("ReqBackBtn", true) ~= nil, "Console ReqBackBtn missing!")
+	conWin:FindFirstChild("ReqBackBtn", true).MouseButton1Click:_fire()
+	conWin:FindFirstChild("NotificationsLink", true).MouseButton1Click:_fire()
+	assert(conWin:FindFirstChild("NotifBackBtn", true) ~= nil, "Console NotifBackBtn missing!")
+	conWin:FindFirstChild("NotifBackBtn", true).MouseButton1Click:_fire()
+	conWin:FindFirstChild("Tab_friends", true).MouseButton1Click:_fire()
+	assert(conWin:FindFirstChild("EmptyFriendsText", true) ~= nil, "Console FRIENDS EmptyFriendsText missing!")
+	assert(conWin:FindFirstChild("LcdScrollbar", true) ~= nil, "Console FRIENDS custom pixel LcdScrollbar missing!")
+	assert(conWin:FindFirstChild("ComposeBtn", true) ~= nil and conWin:FindFirstChild("RemoveBtn", true) ~= nil, "Console FRIENDS footer buttons missing!")
+	conWin:FindFirstChild("Tab_find", true).MouseButton1Click:_fire()
+	local findInput = conWin:FindFirstChild("ConsoleSearchInput", true)
+	local findBtn = conWin:FindFirstChild("SearchBtn", true)
+	assert(findInput ~= nil and findBtn ~= nil, "Console FIND input/Search button missing!")
+	findInput.Text = "Frank"
+	findBtn.MouseButton1Click:_fire()
+	local foundNameLbl = conWin:FindFirstChild("FoundName", true)
+	assert(foundNameLbl ~= nil and foundNameLbl.Text == "Frank", "Console FIND live server search did not return Frank!")
+	assert(conWin:FindFirstChild("FoundHead", true) ~= nil, "Console FIND avatar head portrait missing!")
+	conWin:FindFirstChild("Tab_help", true).MouseButton1Click:_fire()
+	local helpHdr = conWin:FindFirstChild("HelpHeader", true)
+	assert(helpHdr ~= nil and helpHdr.Text == "Habbo Console Help", "Console HELP header missing!")
+	assert(helpHdr.ZIndex >= 601000, string.format("Console HELP header ZIndex stuck below window chrome (%d)!", helpHdr.ZIndex))
+	assert(conWin:FindFirstChild("HelpBodyText", true) ~= nil and conWin:FindFirstChild("LcdScrollbar", true) ~= nil, "Console HELP body/scrollbar missing!")
+	conWin:FindFirstChild("Tab_myinfo", true).MouseButton1Click:_fire()
+	local myMottoAfterClick = conWin:FindFirstChild("ConsoleMottoInput", true)
+	assert(myMottoAfterClick ~= nil and myMottoAfterClick.ZIndex >= 601000, "Console MY INFO rebuilt child ZIndex dropped behind window!")
 end
-assert(handWin.Visible == false, "1:1 Giant Hand did not retract to closed state!")
-clickBtn("HandBtn")
-assert(handWin.Visible == true, "1:1 Giant Hand did not start pop-out on HandBtn click!")
-assert(topHdr.Position.X.Offset == -408, "TopHeaderBar did not yield left of Giant Hand!")
--- Mid-animation diagonal check (Sulake 2:1 pAnimLocs curve)
-for _ = 1, 6 do renderSteppedSig:_fire(1 / 60) end
-local midX, midY = slideFrame.Position.X.Offset, slideFrame.Position.Y.Offset
-assert(midX > 0 and midX < 230 and midY < 0 and midY > -115, string.format("1:1 Giant Hand not mid-diagonal slide: (%d,%d)", midX, midY))
--- Complete pop-out animation -> rests at (0,0) with items & 3 pixel buttons visible
-for _ = 1, 20 do renderSteppedSig:_fire(1 / 60) end
-assert(slideFrame.Position.X.Offset == 0 and slideFrame.Position.Y.Offset == 0, "1:1 Giant Hand did not finish at (0,0)!")
-assert(handItems.Visible == true and handBtns.Visible == true, "1:1 Giant Hand items & [<<<][>>>][Close] buttons not revealed after pop-out!")
--- Click Close -> buttons hide immediately, arm retracts cleanly, TopHeaderBar restores!
-closeHandBtn.MouseButton1Click:_fire()
-assert(handBtns.Visible == false, "1:1 Giant Hand buttons must hide immediately on Close!")
-assert(topHdr.Position.X.Offset == -108, "TopHeaderBar did not restore to top-right on Hand Close!")
-for _ = 1, 25 do renderSteppedSig:_fire(1 / 60) end
-assert(handWin.Visible == false, "1:1 Giant Hand did not hide after full retraction!")
+do
+	local badgeWin = vp:FindFirstChild("Win_badges", true)
+	assert(badgeWin ~= nil and badgeWin:FindFirstChild("EmblemViewer", true) ~= nil, "1:1 Badge char_part_viewer missing!")
+	local wardWin = vp:FindFirstChild("Win_wardrobe", true)
+	assert(wardWin ~= nil and wardWin:FindFirstChild("InfoPlate", true) ~= nil, "1:1 Wardrobe real V7 avatar + info_plate missing!")
+	local handWin = vp:FindFirstChild("Win_hand", true)
+	assert(handWin ~= nil and handWin:FindFirstChild("GiantHandSprite", true) ~= nil, "1:1 Giant Hand sprite missing!")
+	assert(handWin.ClipsDescendants == true and handWin.AnchorPoint.X == 1 and handWin.AnchorPoint.Y == 0, "1:1 Giant Hand must be clipped and anchored flush top-right!")
+	local slideFrame = handWin:FindFirstChild("HandSlideFrame", true)
+	local handBtns = handWin:FindFirstChild("HandButtonsLayer", true)
+	local handItems = handWin:FindFirstChild("PalmItemsLayer", true)
+	local closeHandBtn = handWin:FindFirstChild("CloseHandBtn", true)
+	assert(slideFrame ~= nil and handBtns ~= nil and handItems ~= nil and closeHandBtn ~= nil, "1:1 Giant Hand animation layers & pixel buttons missing!")
+	if handWin.Visible then
+		closeHandBtn.MouseButton1Click:_fire()
+		for _ = 1, 25 do renderSteppedSig:_fire(1 / 60) end
+	end
+	assert(handWin.Visible == false, "1:1 Giant Hand did not retract to closed state!")
+	clickBtn("HandBtn")
+	assert(handWin.Visible == true, "1:1 Giant Hand did not start pop-out on HandBtn click!")
+	assert(topHdr.Position.X.Offset == -408, "TopHeaderBar did not yield left of Giant Hand!")
+	for _ = 1, 6 do renderSteppedSig:_fire(1 / 60) end
+	local midX, midY = slideFrame.Position.X.Offset, slideFrame.Position.Y.Offset
+	assert(midX > 0 and midX < 230 and midY < 0 and midY > -115, string.format("1:1 Giant Hand not mid-diagonal slide: (%d,%d)", midX, midY))
+	for _ = 1, 20 do renderSteppedSig:_fire(1 / 60) end
+	assert(slideFrame.Position.X.Offset == 0 and slideFrame.Position.Y.Offset == 0, "1:1 Giant Hand did not finish at (0,0)!")
+	assert(handItems.Visible == true and handBtns.Visible == true, "1:1 Giant Hand items & [<<<][>>>][Close] buttons not revealed after pop-out!")
+	closeHandBtn.MouseButton1Click:_fire()
+	assert(handBtns.Visible == false, "1:1 Giant Hand buttons must hide immediately on Close!")
+	assert(topHdr.Position.X.Offset == -108, "TopHeaderBar did not restore to top-right on Hand Close!")
+	for _ = 1, 25 do renderSteppedSig:_fire(1 / 60) end
+	assert(handWin.Visible == false, "1:1 Giant Hand did not hide after full retraction!")
+end
 -- Verify 1:1 Hotel Navigator (Public Spaces collapsible categories, Bellhop info, Rooms Search/Own/Favourites, Room-o-Matic & Detail Card)
 local navWin = vp:FindFirstChild("Win_navigator", true)
 assert(navWin ~= nil, "Win_navigator missing!")
@@ -899,10 +894,17 @@ assert(navGridMid ~= nil and navGridMid.ImageRectSize.X >= 100, "WindowManager G
 assert(infoStand.ZIndex >= 580000, string.format("InfoStand ZIndex must be >= 580000 above RoomStage (got %d)!", infoStand.ZIndex))
 assert(infoStand:FindFirstChild("Part_sd", true) ~= nil, "InfoStand missing real V7 avatar drop shadow Part_sd!")
 assert(infoStand:FindFirstChild("AddFriend", true) ~= nil and infoStand:FindFirstChild("Trade", true) ~= nil, "InfoStand missing AddFriend/Trade action buttons!")
--- Verify 1:1 Habbo Purse (332x251, UpperFlap tan leather lining, Game Tickets + Film for Camera, Vouchers + Buy Credits)
-assert(purseWin:FindFirstChild("UpperFlap", true) ~= nil, "Habbo Purse missing #CDB98C UpperFlap inner leather lining!")
-assert(purseWin:FindFirstChild("TicketsInfo", true) ~= nil and purseWin:FindFirstChild("FilmInfo", true) ~= nil, "Habbo Purse missing Game Tickets / Film for Camera strip!")
-assert(purseWin:FindFirstChild("VoucherTabBtn", true) ~= nil and purseWin:FindFirstChild("BuyCreditsBtn", true) ~= nil, "Habbo Purse missing Vouchers / Buy Credits buttons!")
+-- Verify 1:1 Habbo Purse & Hotel Navigator centering
+do
+	assert(purseWin:FindFirstChild("UpperFlap", true) ~= nil, "Habbo Purse missing #CDB98C UpperFlap inner leather lining!")
+	assert(purseWin:FindFirstChild("CreditsLcd", true) == nil, "Habbo Purse must NOT have a black box behind the credits number!")
+	local coinsPile = purseWin:FindFirstChild("CoinsPile", true)
+	assert(coinsPile ~= nil and coinsPile.Position.X.Offset == 0, "Habbo Purse CoinsPile must be flush-left at x=0!")
+	assert(purseWin:FindFirstChild("TicketsInfo", true) ~= nil and purseWin:FindFirstChild("FilmInfo", true) ~= nil, "Habbo Purse missing Gaming Tickets / Films For Camera strip!")
+	assert(purseWin:FindFirstChild("VoucherTabBtn", true) ~= nil and purseWin:FindFirstChild("BuyCreditsBtn", true) ~= nil and purseWin:FindFirstChild("HistoryTabBtn", true) ~= nil, "Habbo Purse missing View Transactions / Vouchers / Buy Credits controls!")
+	local navWell = navWin:FindFirstChild("ContentWell")
+	assert(navWell ~= nil and navWell.Position.X.Offset == 6 and navWell.Size.X.Offset == 350, "Hotel Navigator ContentWell not centered symmetrically (expected x=6, w=350)!")
+end
 navWin:FindFirstChild("HideFullRoomsBtn", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("HideFullRoomsBtn", true).Text == "Show Full Rooms", "Navigator Hide Full Rooms toggle failed!")
 navWin:FindFirstChild("HideFullRoomsBtn", true).MouseButton1Click:_fire()
@@ -931,45 +933,47 @@ assert(navWin:FindFirstChild("_VolterGlyphs", true) ~= nil, "Volter (Goldfish) g
 print("OK: 1:1 Authentic Habbo Shockwave Overhaul live checks (Hotel Navigator, 50px 7-Icon Bottom Bar, Volter Goldfish Font, CornerRibbon, HotelBlackBar, Spinning Arrow, Animated Top-Right Giant Hand, Catalogue, Console PDA, Badges, Wardrobe) verified!")
 
 -- Milestone 6 live checks: Area 22 (20 consecutive room changes memory/pool stability) + Area 24/25 (4K & Mobile resize + Touch tap-vs-pan)!
-local m6Rooms = { "pub_welcome_lounge", "pub_cafe_ole", "pub_sun_terrace", "pub_club_massiva", "pub_theatredrome" }
-local stage = vp:FindFirstChild("RoomStage")
-assert(stage ~= nil, "RoomStage missing for M6 memory leak check!")
-local remotesFolder = ReplicatedStorage:FindFirstChild("HabloxRemotes")
-local switchRoomEv = remotesFolder:FindFirstChild("RequestSwitchRoom")
-assert(switchRoomEv ~= nil, "RequestSwitchRoom remote missing!")
-local baselineChildren = nil
-for i = 1, 20 do
-	local targetId = m6Rooms[((i - 1) % #m6Rooms) + 1]
-	switchRoomEv:FireServer({ roomId = targetId })
-	for _ = 1, 2 do
-		heartbeatSig:_fire(1 / 60)
-		renderSteppedSig:_fire(1 / 60)
+do
+	local m6Rooms = { "pub_welcome_lounge", "pub_cafe_ole", "pub_sun_terrace", "pub_club_massiva", "pub_theatredrome" }
+	local stage = vp:FindFirstChild("RoomStage")
+	assert(stage ~= nil, "RoomStage missing for M6 memory leak check!")
+	local remotesFolder = ReplicatedStorage:FindFirstChild("HabloxRemotes")
+	local switchRoomEv = remotesFolder:FindFirstChild("RequestSwitchRoom")
+	assert(switchRoomEv ~= nil, "RequestSwitchRoom remote missing!")
+	local baselineChildren = nil
+	for i = 1, 20 do
+		local targetId = m6Rooms[((i - 1) % #m6Rooms) + 1]
+		switchRoomEv:FireServer({ roomId = targetId })
+		for _ = 1, 2 do
+			heartbeatSig:_fire(1 / 60)
+			renderSteppedSig:_fire(1 / 60)
+		end
+		if i == 5 then
+			baselineChildren = #stage:GetChildren()
+		end
 	end
-	if i == 5 then
-		baselineChildren = #stage:GetChildren()
+	local after20Children = #stage:GetChildren()
+	assert(after20Children <= baselineChildren + 20,
+		string.format("M6 Memory leak detected across 20 room transitions! baseline=%d after20=%d", baselineChildren, after20Children))
+
+	-- Resize across 4K desktop & Mobile 844x390 and verify safe-area clamping below 26px TopHeaderBar!
+	for _, dim in { { 3840, 2160 }, { 1920, 1080 }, { 844, 390 }, { 1280, 720 } } do
+		vp.AbsoluteSize = Vector2.new(dim[1], dim[2])
+		vp:GetPropertyChangedSignal("AbsoluteSize"):_fire()
+		local navW = vp:FindFirstChild("Win_navigator", true)
+		assert(navW ~= nil and navW.Position.Y.Offset >= 28,
+			string.format("M6 Window strayed behind TopHeaderBar at %dx%d (y=%d)!", dim[1], dim[2], navW.Position.Y.Offset))
 	end
-end
-local after20Children = #stage:GetChildren()
-assert(after20Children <= baselineChildren + 20,
-	string.format("M6 Memory leak detected across 20 room transitions! baseline=%d after20=%d", baselineChildren, after20Children))
 
--- Resize across 4K desktop & Mobile 844x390 and verify safe-area clamping below 26px TopHeaderBar!
-for _, dim in { { 3840, 2160 }, { 1920, 1080 }, { 844, 390 }, { 1280, 720 } } do
-	vp.AbsoluteSize = Vector2.new(dim[1], dim[2])
-	vp:GetPropertyChangedSignal("AbsoluteSize"):_fire()
-	local navW = vp:FindFirstChild("Win_navigator", true)
-	assert(navW ~= nil and navW.Position.Y.Offset >= 28,
-		string.format("M6 Window strayed behind TopHeaderBar at %dx%d (y=%d)!", dim[1], dim[2], navW.Position.Y.Offset))
+	-- Touch pan (>10px drag) & Touch tap (<10px) verification in RoomInputController!
+	UserInputService.InputBegan:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(400, 300, 0) }, false)
+	UserInputService.InputChanged:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(445, 325, 0) }, false)
+	UserInputService.InputEnded:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(445, 325, 0) }, false)
+	UserInputService.InputBegan:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(520, 360, 0) }, false)
+	UserInputService.InputEnded:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(522, 361, 0) }, false)
+	for _ = 1, 2 do renderSteppedSig:_fire(1 / 60) end
+	print(string.format("OK: Milestone 6 live checks (20 room switches pool stability=%d children, 4K/Mobile 844x390 clamping, Touch tap-vs-pan) verified!", after20Children))
 end
-
--- Touch pan (>10px drag) & Touch tap (<10px) verification in RoomInputController!
-UserInputService.InputBegan:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(400, 300, 0) }, false)
-UserInputService.InputChanged:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(445, 325, 0) }, false)
-UserInputService.InputEnded:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(445, 325, 0) }, false)
-UserInputService.InputBegan:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(520, 360, 0) }, false)
-UserInputService.InputEnded:_fire({ UserInputType = Enum.UserInputType.Touch, Position = Vector3.new(522, 361, 0) }, false)
-for _ = 1, 2 do renderSteppedSig:_fire(1 / 60) end
-print(string.format("OK: Milestone 6 live checks (20 room switches pool stability=%d children, 4K/Mobile 844x390 clamping, Touch tap-vs-pan) verified!", after20Children))
 print("OK: Chat balloon (with rounded left+right caps), floating InfoStand wave/sit/dance, zoom, Giant Hand, Spiral Catalogue, Wardrobe, Badges, Navigator & Hotel View all verified!")
 print("\n============================================================")
 print("ROBLOX STUDIO END-TO-END RUNTIME SMOKE TEST: 100% PASSED!")

@@ -1318,9 +1318,23 @@ function NavigatorWindow.new(
 	windowManager: WindowManager.WindowManagerInstance,
 	callbacks: NavigatorCallbacks
 ): NavigatorInstance
-	-- Exact 1:1 native 720x540 Shockwave Hotel Navigator dimensions: 362x443 (body is 350x411)
+	-- Exact 1:1 native 720x540 Shockwave Hotel Navigator dimensions: 362x443
+	-- Symmetrical 6px left/right steel-blue margins: inner 350x412 body sits flush at (6, 25)!
 	local win = windowManager:createWindow("navigator", "Hotel Navigator", 362, 443, 345, 32)
 	local body = win.body
+	local contentWell = body.Parent
+	if contentWell ~= nil and contentWell:IsA("Frame") then
+		contentWell.BackgroundTransparency = 1
+		contentWell.Position = UDim2.fromOffset(6, 25)
+		contentWell.Size = UDim2.fromOffset(350, 412)
+		for _, ch in contentWell:GetChildren() do
+			if ch ~= body and ch:IsA("GuiObject") then
+				ch.Visible = false
+			end
+		end
+	end
+	body.Position = UDim2.fromOffset(0, 0)
+	body.Size = UDim2.fromOffset(350, 412)
 
 	-- =========================================================================
 	-- 1. TOP PRIMARY TABS ("Public Spaces" & "Guest Rooms")

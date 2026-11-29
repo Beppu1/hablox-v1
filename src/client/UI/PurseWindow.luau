@@ -2,16 +2,15 @@
 --[[
 	PurseWindow.luau
 	100% Authentic 1:1 2005-2006 Habbo Hotel V7-V9 Leather Purse
-	(exact pixel coordinates, palette & bitmaps from hh_purse.cst `purse.window` & reference `image-15.png`):
+	(exact pixel coordinates, palette & bitmaps from hh_purse.cst `purse.window` & reference `image-18.png`):
 	- Exact 332x251 shaped brown leather coin pouch (`purse_a` 57 + `purse_b` 230 + `purse_c` 45)
 	- Real gold clasp (`purse_top2`), dotted gold bar (`purse_top`), seamless #FFCA42 `"Habbo Purse"` title, gold [X] (`purse_close`)
-	- Compact black LCD credit counter ("You have [ N ] Habbo Credits")
+	- Clean 2x bold black pixel credit numeral drawn directly on leather ("You Have  [N]  Habbo Credits" — NO black box!)
 	- Rounded recessed leather pocket (263x115 at y=80) with authentic #CDB98C upper tan leather flap
-	  above the diamond-quilted coin tray (`purse_grid1/2/3`), displaying gleaming `purse_coins`
-	  when credits > 0 OR 3 buzzing flies (`purse_fly1/2`) when empty (0 credits)!
-	- Authentic #885700 rounded amber strip: `0 Game Tickets` (left) & `0 Film for Camera` (right)
-	- Authentic 2 classic white beveled buttons: `[ Vouchers ]` (left) & `[ Buy Credits ]` (right)
-	  opening inline Vouchers and Credits / Daily +50c / Transaction History views right inside the pocket!
+	  hosting the centered bold underlined `Buy Credits` link above the diamond-quilted coin tray (`purse_grid1/2/3`)
+	- Gleaming `purse_coins` anchored FLUSH LEFT (0, 0) when credits > 0, OR 3 buzzing flies (`purse_fly1/2`) when empty!
+	- Authentic #885700 rounded amber strip: `0 Gaming Tickets` (left) & `0 Films For Camera` (right)
+	- Authentic 2 classic white beveled buttons: `[ View Transactions ]` (left) & `[ Vouchers ]` (right)
 ]]
 
 local WindowManager = require(script.Parent.WindowManager)
@@ -32,24 +31,24 @@ export type PurseWindowInstance = {
 	destroy: (self: PurseWindowInstance) -> (),
 }
 
-type PurseMode = "coins" | "vouchers" | "credits"
+type PurseMode = "coins" | "vouchers" | "history" | "credits"
 
 type PurseWindowState = {
 	_win: WindowManager.WindowHandle,
 	_callbacks: PurseCallbacks,
 	_mode: PurseMode,
 	_credits: number,
-	_lcdBox: Frame,
 	_creditsLabel: TextLabel,
 	_coinsArt: ImageLabel,
 	_fliesGroup: Frame,
 	_voucherPane: Frame,
+	_historyPane: Frame,
 	_creditsPane: Frame,
 	_historyScroll: ScrollingFrame,
 	_ticketsLbl: TextLabel,
 	_filmLbl: TextLabel,
+	_historyBtn: TextButton,
 	_voucherBtn: TextButton,
-	_buyCreditsBtn: TextButton,
 	_dailyBtn: TextButton,
 	_voucherBox: TextBox,
 	_canClaimDaily: boolean,
@@ -58,7 +57,7 @@ type PurseWindowState = {
 local PurseWindow = {}
 PurseWindow.__index = PurseWindow
 
--- Authentic crisp white beveled Habbo purse button matching image-15.png (#E8E8E8, 1px black border, +1px drop shadow)
+-- Authentic crisp white beveled Habbo purse button matching image-18.png (#E8E8E8, 1px black border, +1px drop shadow)
 local function createPurseButton(
 	parent: Instance,
 	name: string,
@@ -151,31 +150,24 @@ local function createPurseButton(
 	return btn
 end
 
-local function updateLcdSizing(self: PurseWindowState)
-	local txt = tostring(self._credits)
-	local boxW = math.clamp(#txt * 8 + 10, 18, 66)
-	self._lcdBox.Size = UDim2.fromOffset(boxW, 18)
-	self._lcdBox.Position = UDim2.fromOffset(160 - math.floor(boxW * 0.5), 55)
-	self._creditsLabel.Text = txt
-end
-
 local function refreshMode(self: PurseWindowState)
 	local showCoins = (self._mode == "coins")
 	self._coinsArt.Visible = showCoins and (self._credits > 0)
 	self._fliesGroup.Visible = showCoins and (self._credits <= 0)
 	self._voucherPane.Visible = (self._mode == "vouchers")
+	self._historyPane.Visible = (self._mode == "history")
 	self._creditsPane.Visible = (self._mode == "credits")
 
-	self._voucherBtn.BackgroundColor3 = if self._mode == "vouchers"
+	self._historyBtn.BackgroundColor3 = if self._mode == "history"
 		then Color3.fromRGB(255, 224, 130)
 		else Color3.fromRGB(232, 232, 232)
-	self._buyCreditsBtn.BackgroundColor3 = if self._mode == "credits"
+	self._voucherBtn.BackgroundColor3 = if self._mode == "vouchers"
 		then Color3.fromRGB(255, 224, 130)
 		else Color3.fromRGB(232, 232, 232)
 end
 
 function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: PurseCallbacks): PurseWindowInstance
-	-- Exact 1:1 `image-15.png` dimensions: 332 x 251
+	-- Exact 1:1 `image-18.png` dimensions: 332 x 251
 	local win = wm:createCustomWindow("purse", 332, 251, 96, 78)
 	local body = win.body
 
@@ -289,14 +281,14 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	end)
 
 	-- =========================================================================
-	-- "You have [ N ] Habbo Credits" HEADER ROW (exact image-15.png y=55..74)
+	-- "You Have   [N]   Habbo Credits" HEADER ROW (NO black box! 2x Volter Bold black directly on leather!)
 	-- =========================================================================
 	local youHaveLbl = ClassicTheme.createLabel(
 		body,
 		"YouHave",
-		"You have",
+		"You Have",
 		UDim2.fromOffset(90, 16),
-		UDim2.fromOffset(38, 56),
+		UDim2.fromOffset(38, 57),
 		11,
 		true,
 		Color3.fromRGB(0, 0, 0),
@@ -304,29 +296,18 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	)
 	youHaveLbl:SetAttribute("ZOffset", 5)
 
-	local lcdBox = Instance.new("Frame")
-	lcdBox.Name = "CreditsLcd"
-	lcdBox.Size = UDim2.fromOffset(34, 18)
-	lcdBox.Position = UDim2.fromOffset(143, 55)
-	lcdBox.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-	lcdBox.BorderSizePixel = 0
-	lcdBox:SetAttribute("ZOffset", 5)
-	local lcdCorner = Instance.new("UICorner")
-	lcdCorner.CornerRadius = UDim.new(0, 2)
-	lcdCorner.Parent = lcdBox
-	lcdBox.Parent = body
-
 	local creditsLabel = ClassicTheme.createLabel(
-		lcdBox,
+		body,
 		"CreditsVal",
 		"200",
-		UDim2.fromScale(1, 1),
-		UDim2.fromOffset(0, 0),
-		11,
+		UDim2.fromOffset(66, 22),
+		UDim2.fromOffset(129, 53),
+		18,
 		true,
-		Color3.fromRGB(255, 255, 255),
+		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Center
 	)
+	creditsLabel:SetAttribute("VolterScale", 2)
 	creditsLabel:SetAttribute("ZOffset", 6)
 
 	local coinsLbl = ClassicTheme.createLabel(
@@ -334,7 +315,7 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 		"HabboCredits",
 		"Habbo Credits",
 		UDim2.fromOffset(108, 16),
-		UDim2.fromOffset(193, 56),
+		UDim2.fromOffset(195, 57),
 		11,
 		true,
 		Color3.fromRGB(0, 0, 0),
@@ -344,7 +325,7 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 
 	-- =========================================================================
 	-- RECESSED LEATHER POCKET (x=36, y=80, 263x115):
-	-- Upper #CDB98C tan leather lining flap (18px) + Diamond-quilted tray (97px)!
+	-- Upper #CDB98C tan leather flap with underlined "Buy Credits" + Diamond-quilted tray!
 	-- =========================================================================
 	local pocket = Instance.new("Frame")
 	pocket.Name = "PursePocket"
@@ -359,7 +340,7 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	pocketCorner.Parent = pocket
 	pocket.Parent = body
 
-	-- Authentic upper #CDB98C tan inner leather flap (`y=0..18`)!
+	-- Authentic upper #CDB98C tan inner leather flap (`y=0..18`) with centered underlined "Buy Credits"!
 	local upperFlap = Instance.new("Frame")
 	upperFlap.Name = "UpperFlap"
 	upperFlap.Size = UDim2.fromOffset(263, 18)
@@ -368,6 +349,39 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	upperFlap.BorderSizePixel = 0
 	upperFlap:SetAttribute("ZOffset", 5)
 	upperFlap.Parent = pocket
+
+	local buyCreditsBtn = Instance.new("TextButton")
+	buyCreditsBtn.Name = "BuyCreditsBtn"
+	buyCreditsBtn.Text = ""
+	buyCreditsBtn.AutoButtonColor = false
+	buyCreditsBtn.Size = UDim2.fromOffset(92, 18)
+	buyCreditsBtn.Position = UDim2.fromOffset(85, 0)
+	buyCreditsBtn.BackgroundTransparency = 1
+	buyCreditsBtn.BorderSizePixel = 0
+	buyCreditsBtn:SetAttribute("ZOffset", 6)
+	buyCreditsBtn.Parent = upperFlap
+
+	local buyCreditsLbl = ClassicTheme.createLabel(
+		buyCreditsBtn,
+		"Label",
+		"Buy Credits",
+		UDim2.fromScale(1, 1),
+		UDim2.fromOffset(0, 0),
+		11,
+		true,
+		Color3.fromRGB(0, 0, 0),
+		Enum.TextXAlignment.Center
+	)
+	buyCreditsLbl:SetAttribute("ZOffset", 7)
+
+	local buyUnderline = Instance.new("Frame")
+	buyUnderline.Name = "Underline"
+	buyUnderline.Size = UDim2.fromOffset(64, 1)
+	buyUnderline.Position = UDim2.fromOffset(14, 15)
+	buyUnderline.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	buyUnderline.BorderSizePixel = 0
+	buyUnderline:SetAttribute("ZOffset", 7)
+	buyUnderline.Parent = buyCreditsBtn
 
 	local flapLip = Instance.new("Frame")
 	flapLip.Name = "FlapLip"
@@ -431,17 +445,17 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	pbStroke.Parent = pocketBorder
 	pocketBorder.Parent = body
 
-	-- Gleaming Gold Coins pile when credits > 0 (`purse_coins`, 166x96)
+	-- Gleaming Gold Coins pile FLUSH LEFT (0, 0) when credits > 0 (`purse_coins`, 166x96)!
 	local coinsArt = Instance.new("ImageLabel")
 	coinsArt.Name = "CoinsPile"
 	coinsArt.Size = UDim2.fromOffset(166, 96)
-	coinsArt.Position = UDim2.fromOffset(48, 1)
+	coinsArt.Position = UDim2.fromOffset(0, 0)
 	coinsArt.BackgroundTransparency = 1
 	coinsArt:SetAttribute("ZOffset", 5)
 	RealV7SpriteCache.applySprite(coinsArt, "ui_chrome", "purse_coins")
 	coinsArt.Parent = tray
 
-	-- 3 Buzzing Flies when credits == 0 (exact `image-15.png` coordinates!)
+	-- 3 Buzzing Flies when credits == 0 (exact `image-18.png` coordinates!)
 	local fliesGroup = Instance.new("Frame")
 	fliesGroup.Name = "EmptyFlies"
 	fliesGroup.Size = UDim2.fromScale(1, 1)
@@ -450,7 +464,7 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	fliesGroup:SetAttribute("ZOffset", 5)
 	fliesGroup.Parent = tray
 
-	for idx, pos in { { 28, 28, "purse_fly1" }, { 111, 50, "purse_fly2" }, { 210, 52, "purse_fly1" } } do
+	for idx, pos in { { 16, 48, "purse_fly1" }, { 92, 18, "purse_fly2" }, { 216, 26, "purse_fly1" } } do
 		local fly = Instance.new("ImageLabel")
 		fly.Name = "Fly" .. tostring(idx)
 		fly.Size = UDim2.fromOffset(if pos[3] == "purse_fly2" then 20 else 15, 11)
@@ -464,7 +478,8 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	-- Inline Voucher Pane (`Vouchers` button view)
 	local voucherPane = Instance.new("Frame")
 	voucherPane.Name = "VoucherPane"
-	voucherPane.Size = UDim2.fromScale(1, 1)
+	voucherPane.Size = UDim2.fromOffset(263, 97)
+	voucherPane.Position = UDim2.fromOffset(0, 18)
 	voucherPane.BackgroundColor3 = Color3.fromRGB(238, 232, 214)
 	voucherPane.BorderSizePixel = 0
 	voucherPane.Visible = false
@@ -476,7 +491,7 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 		"VoucherHdr",
 		"Redeem Habbo Voucher Code:",
 		UDim2.new(1, -16, 0, 14),
-		UDim2.fromOffset(8, 10),
+		UDim2.fromOffset(8, 8),
 		11,
 		true,
 		Color3.fromRGB(24, 16, 6)
@@ -488,7 +503,7 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 		"VoucherHint",
 		"Codes: HABLOX2005, FRANKGIFT, PLASTOFAN",
 		UDim2.new(1, -16, 0, 14),
-		UDim2.fromOffset(8, 26),
+		UDim2.fromOffset(8, 24),
 		9,
 		false,
 		Color3.fromRGB(96, 76, 42)
@@ -500,16 +515,52 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 		"VoucherInput",
 		"Enter voucher code...",
 		UDim2.new(1, -94, 0, 22),
-		UDim2.fromOffset(8, 48)
+		UDim2.fromOffset(8, 46)
 	)
 	voucherBox:SetAttribute("ZOffset", 8)
 
-	local redeemBtn = createPurseButton(voucherPane, "RedeemBtn", "Redeem", 72, 183, 50, 8)
+	local redeemBtn = createPurseButton(voucherPane, "RedeemBtn", "Redeem", 72, 183, 48, 8)
 
-	-- Inline Credits / Daily Bonus + Transaction History Pane (`Buy Credits` button view)
+	-- Inline Transaction History Pane (`View Transactions` button view)
+	local historyPane = Instance.new("Frame")
+	historyPane.Name = "HistoryWrap"
+	historyPane.Size = UDim2.fromOffset(263, 97)
+	historyPane.Position = UDim2.fromOffset(0, 18)
+	historyPane.BackgroundColor3 = Color3.fromRGB(242, 236, 218)
+	historyPane.BorderSizePixel = 0
+	historyPane.Visible = false
+	historyPane:SetAttribute("ZOffset", 7)
+	historyPane.Parent = pocket
+
+	local hHdr = ClassicTheme.createLabel(
+		historyPane,
+		"HistoryHdr",
+		"Recent Purse Transactions:",
+		UDim2.new(1, -16, 0, 14),
+		UDim2.fromOffset(8, 4),
+		10,
+		true,
+		Color3.fromRGB(24, 16, 6)
+	)
+	hHdr:SetAttribute("ZOffset", 8)
+
+	local historyScroll = Instance.new("ScrollingFrame")
+	historyScroll.Name = "HistoryPane"
+	historyScroll.Size = UDim2.fromOffset(247, 72)
+	historyScroll.Position = UDim2.fromOffset(8, 20)
+	historyScroll.BackgroundColor3 = Color3.fromRGB(250, 247, 238)
+	historyScroll.BorderColor3 = Color3.fromRGB(160, 140, 100)
+	historyScroll.BorderSizePixel = 1
+	historyScroll.ScrollBarThickness = 6
+	historyScroll.CanvasSize = UDim2.fromOffset(0, 0)
+	historyScroll:SetAttribute("ZOffset", 8)
+	historyScroll.Parent = historyPane
+
+	-- Inline Buy Credits / Daily Bonus Pane (`Buy Credits` link view)
 	local creditsPane = Instance.new("Frame")
 	creditsPane.Name = "CreditsPane"
-	creditsPane.Size = UDim2.fromScale(1, 1)
+	creditsPane.Size = UDim2.fromOffset(263, 97)
+	creditsPane.Position = UDim2.fromOffset(0, 18)
 	creditsPane.BackgroundColor3 = Color3.fromRGB(242, 236, 218)
 	creditsPane.BorderSizePixel = 0
 	creditsPane.Visible = false
@@ -519,32 +570,32 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	local cHdr = ClassicTheme.createLabel(
 		creditsPane,
 		"CreditsHdr",
-		"Daily Bonus & Transactions:",
-		UDim2.fromOffset(156, 16),
-		UDim2.fromOffset(8, 7),
-		10,
+		"Claim Daily Habbo Credits Bonus:",
+		UDim2.new(1, -16, 0, 16),
+		UDim2.fromOffset(8, 12),
+		11,
 		true,
 		Color3.fromRGB(24, 16, 6)
 	)
 	cHdr:SetAttribute("ZOffset", 8)
 
-	local dailyBtn = createPurseButton(creditsPane, "ClaimDaily", "Daily +50c", 82, 173, 5, 8)
+	local cSub = ClassicTheme.createLabel(
+		creditsPane,
+		"CreditsSub",
+		"Collect +50 free credits every day!",
+		UDim2.new(1, -16, 0, 14),
+		UDim2.fromOffset(8, 30),
+		10,
+		false,
+		Color3.fromRGB(96, 76, 42)
+	)
+	cSub:SetAttribute("ZOffset", 8)
 
-	local historyScroll = Instance.new("ScrollingFrame")
-	historyScroll.Name = "HistoryPane"
-	historyScroll.Size = UDim2.fromOffset(247, 82)
-	historyScroll.Position = UDim2.fromOffset(8, 27)
-	historyScroll.BackgroundColor3 = Color3.fromRGB(250, 247, 238)
-	historyScroll.BorderColor3 = Color3.fromRGB(160, 140, 100)
-	historyScroll.BorderSizePixel = 1
-	historyScroll.ScrollBarThickness = 6
-	historyScroll.CanvasSize = UDim2.fromOffset(0, 0)
-	historyScroll:SetAttribute("ZOffset", 8)
-	historyScroll.Parent = creditsPane
+	local dailyBtn = createPurseButton(creditsPane, "ClaimDaily", "Daily +50c", 96, 83, 56, 8)
 
 	-- =========================================================================
 	-- ROUNDED AMBER INFO STRIP (x=36, y=199, 263x17, #885700):
-	-- "0 Game Tickets" (left)  &  "0 Film for Camera" (right) — 1:1 image-15.png!
+	-- "0 Gaming Tickets" (left)  &  "0 Films For Camera" (right) — 1:1 image-18.png!
 	-- =========================================================================
 	local infoStrip = Instance.new("Frame")
 	infoStrip.Name = "InfoStrip"
@@ -561,7 +612,7 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	local ticketsLbl = ClassicTheme.createLabel(
 		infoStrip,
 		"TicketsInfo",
-		"0 Game Tickets",
+		"0 Gaming Tickets",
 		UDim2.fromOffset(122, 17),
 		UDim2.fromOffset(8, 0),
 		10,
@@ -574,7 +625,7 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	local filmLbl = ClassicTheme.createLabel(
 		infoStrip,
 		"FilmInfo",
-		"0 Film for Camera",
+		"0 Films For Camera",
 		UDim2.fromOffset(126, 17),
 		UDim2.fromOffset(129, 0),
 		10,
@@ -585,32 +636,37 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 	filmLbl:SetAttribute("ZOffset", 6)
 
 	-- =========================================================================
-	-- EXACT 2 CLASSIC WHITE PURSE BUTTONS (y=220: [ Vouchers ] & [ Buy Credits ])
+	-- EXACT 2 CLASSIC WHITE PURSE BUTTONS (y=220: [ View Transactions ] & [ Vouchers ])
 	-- =========================================================================
-	local voucherBtn = createPurseButton(body, "VoucherTabBtn", "Vouchers", 75, 37, 220, 5)
-	local buyCreditsBtn = createPurseButton(body, "BuyCreditsBtn", "Buy Credits", 89, 209, 220, 5)
+	local historyBtn = createPurseButton(body, "HistoryTabBtn", "View Transactions", 128, 37, 220, 5)
+	local voucherBtn = createPurseButton(body, "VoucherTabBtn", "Vouchers", 75, 223, 220, 5)
 
 	local self: PurseWindowState = {
 		_win = win,
 		_callbacks = callbacks,
 		_mode = "coins",
 		_credits = 200,
-		_lcdBox = lcdBox,
 		_creditsLabel = creditsLabel,
 		_coinsArt = coinsArt,
 		_fliesGroup = fliesGroup,
 		_voucherPane = voucherPane,
+		_historyPane = historyPane,
 		_creditsPane = creditsPane,
 		_historyScroll = historyScroll,
 		_ticketsLbl = ticketsLbl,
 		_filmLbl = filmLbl,
+		_historyBtn = historyBtn,
 		_voucherBtn = voucherBtn,
-		_buyCreditsBtn = buyCreditsBtn,
 		_dailyBtn = dailyBtn,
 		_voucherBox = voucherBox,
 		_canClaimDaily = true,
 	}
 	setmetatable(self :: any, PurseWindow)
+
+	historyBtn.MouseButton1Click:Connect(function()
+		self._mode = if self._mode == "history" then "coins" else "history"
+		refreshMode(self)
+	end)
 
 	voucherBtn.MouseButton1Click:Connect(function()
 		self._mode = if self._mode == "vouchers" then "coins" else "vouchers"
@@ -638,7 +694,6 @@ function PurseWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Pur
 		end
 	end)
 
-	updateLcdSizing(self)
 	refreshMode(self)
 	return (self :: any) :: PurseWindowInstance
 end
@@ -649,7 +704,7 @@ function PurseWindow.updatePurse(self: PurseWindowState, packet: any)
 	end
 	local credits = tonumber(packet.credits) or 0
 	self._credits = credits
-	updateLcdSizing(self)
+	self._creditsLabel.Text = tostring(credits)
 
 	local canClaim = (packet.canClaimDaily == true)
 	self._canClaimDaily = canClaim
@@ -663,10 +718,10 @@ function PurseWindow.updatePurse(self: PurseWindowState, packet: any)
 
 	local tickets = tonumber(packet.gameTickets) or 0
 	local film = tonumber(packet.cameraFilm) or 0
-	self._ticketsLbl.Text = string.format("%d Game Tickets", tickets)
-	self._filmLbl.Text = string.format("%d Film for Camera", film)
+	self._ticketsLbl.Text = string.format("%d Gaming Tickets", tickets)
+	self._filmLbl.Text = string.format("%d Films For Camera", film)
 
-	-- Rebuild transaction ledger inside CreditsPane
+	-- Rebuild transaction ledger inside HistoryPane
 	for _, ch in self._historyScroll:GetChildren() do
 		ch:Destroy()
 	end
@@ -730,7 +785,7 @@ function PurseWindow.updatePurse(self: PurseWindowState, packet: any)
 			y += 17
 		end
 	end
-	self._historyScroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 4, 82))
+	self._historyScroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 4, 72))
 	refreshMode(self)
 end
 

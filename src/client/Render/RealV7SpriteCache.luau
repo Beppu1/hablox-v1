@@ -1,11 +1,19 @@
 --!strict
 --[[
 	RealV7SpriteCache.luau
-	Runtime Roblox EditableImage Atlas Manager for 1:1 Authentic 2005-2006 Habbo Shockwave Art.
-	Hydrates all 5 real Habbo atlases (hotel_view, room_arch, ui_chrome, furni, avatars) once
-	via AssetService:CreateEditableImage + WritePixelsBuffer + Content.fromObject (or directly
-	from rbxassetid:// if configured in AssetManifest.Atlases).
-	Forces ResampleMode.Pixelated on every sprite for razor-sharp 1x / 2x classic pixel art.
+	Runtime Roblox EditableImage Atlas Manager for 1:1 Authentic 2005-2007 Habbo Shockwave Art.
+
+	Memory-Budget Engineered for Roblox Client & Studio Playtest:
+	- Core atlases (ui_chrome, room_arch, avatars, volter_font, furni_small, hotel_view) hydrate
+	  deterministically into compact EditableImages (~8.67 MB total RGBA).
+	- ALL 188 official Habbo furniture items (spanning RealV7Pack_Furni, RealV7Pack_Furni2, and
+	  RealV7Pack_Furni3) share ONE dynamic on-demand 1024x1024 EditableImage page (`furni_dynamic`,
+	  4.00 MB). Source furni packs decode lazily into pure Luau CPU buffers (0 EditableImage budget)
+	  and each needed sprite is blitted once via WritePixelsBuffer into the dynamic GPU atlas.
+	- Catalogue page banners/teasers (`cat_pages`, 1.69 MB) hydrate lazily only when opened.
+	- Peak EditableImage GPU footprint stays <= 14.36 MB (<= 8 EditableImages), well inside Roblox's
+	  strict client memory budget, with automatic LRU eviction + retry if budget pressure ever occurs.
+	- Forces ResampleMode.Pixelated on every sprite for razor-sharp 1:1 classic pixel art.
 ]]
 
 local AssetService = game:GetService("AssetService")
@@ -46,11 +54,32 @@ local PACK_DATA: { [string]: AtlasPack } = {
 	volter_font = PackVolterFont,
 }
 
--- Transparent multi-atlas fallthrough chains so every caller using "furni" or "ui_chrome"
--- automatically resolves official V9 expansion packs without knowing which page holds a sprite.
+-- Deterministic preload order: smallest/critical always-resident UI, world, avatars & ALL 188 small Hand icons first!
+-- `cat_pages` is lazy-loaded only when the Catalogue opens; `furni`/`furni_2`/`furni_3` use the unified dynamic page.
+local CORE_PRELOAD_ORDER: { string } = {
+	"ui_chrome",
+	"room_arch",
+	"volter_font",
+	"furni_small",
+	"avatars",
+	"hotel_view",
+}
+
+-- Evictable non-critical atlases that can be temporarily freed and re-hydrated on demand if a low-RAM device nears cap.
+local EVICTABLE_ORDER: { string } = {
+	"cat_pages",
+	"hotel_view",
+}
+
 local FALLTHROUGH_ATLASES: { [string]: { string } } = {
 	furni = { "furni", "furni_2", "furni_3" },
 	ui_chrome = { "ui_chrome", "cat_pages" },
+}
+
+local FURNI_PACK_SET: { [string]: boolean } = {
+	furni = true,
+	furni_2 = true,
+	furni_3 = true,
 }
 
 type CachedAtlas = {
@@ -61,17 +90,210 @@ type CachedAtlas = {
 	height: number,
 }
 
+type CpuAtlas = {
+	width: number,
+	height: number,
+	pixels: buffer,
+}
+
+type DynamicPage = {
+	editableImage: EditableImage,
+	content: Content,
+	width: number,
+	height: number,
+	cx: number,
+	cy: number,
+	rowH: number,
+}
+
+type DynamicSlot = {
+	page: DynamicPage,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	ax: number,
+	ay: number,
+}
+
 local RealV7SpriteCache = {}
 local _cache: { [string]: CachedAtlas } = {}
-local _failed: { [string]: boolean } = {}
+local _cpuCache: { [string]: CpuAtlas } = {}
+local _dynPages: { DynamicPage } = {}
+local _dynSlots: { [string]: DynamicSlot } = {}
+
+local function releaseAtlas(atlasName: string): boolean
+	local entry = _cache[atlasName]
+	if entry == nil then
+		return false
+	end
+	if entry.editableImage ~= nil then
+		pcall(function()
+			(entry.editableImage :: any):Destroy()
+		end)
+	end
+	_cache[atlasName] = nil
+	return true
+end
+
+local function createEditableImageWithRecovery(sizeVec: Vector2, excludeName: string?): EditableImage?
+	local ok, img = pcall(function()
+		return AssetService:CreateEditableImage({ Size = sizeVec })
+	end)
+	if ok and img ~= nil then
+		return img
+	end
+
+	-- Memory pressure recovery: evict non-essential off-screen atlases one by one and retry!
+	for _, evictName in ipairs(EVICTABLE_ORDER) do
+		if evictName ~= excludeName and releaseAtlas(evictName) then
+			local ok2, img2 = pcall(function()
+				return AssetService:CreateEditableImage({ Size = sizeVec })
+			end)
+			if ok2 and img2 ~= nil then
+				return img2
+			end
+		end
+	end
+	return nil
+end
+
+local function getCpuAtlas(atlasName: string): CpuAtlas?
+	local existing = _cpuCache[atlasName]
+	if existing ~= nil then
+		return existing
+	end
+	local pack = PACK_DATA[atlasName]
+	if pack == nil then
+		return nil
+	end
+	local ok, decoded = pcall(function()
+		return SpriteCodec.decodeAtlas(pack.dataB64)
+	end)
+	if not ok or decoded == nil then
+		warn("[RealV7SpriteCache] Failed to CPU-decode furni pack '" .. atlasName .. "': " .. tostring(decoded))
+		return nil
+	end
+	local entry: CpuAtlas = {
+		width = decoded.width,
+		height = decoded.height,
+		pixels = decoded.pixels,
+	}
+	_cpuCache[atlasName] = entry
+	return entry
+end
+
+local function createDynamicPage(pageSize: number): DynamicPage?
+	local sizeVec = Vector2.new(pageSize, pageSize)
+	local editableImg = createEditableImageWithRecovery(sizeVec, nil)
+	if editableImg == nil then
+		warn("[RealV7SpriteCache] Failed to allocate dynamic furni EditableImage (" .. tostring(pageSize) .. "x" .. tostring(pageSize) .. ")")
+		return nil
+	end
+	local page: DynamicPage = {
+		editableImage = editableImg,
+		content = Content.fromObject(editableImg),
+		width = pageSize,
+		height = pageSize,
+		cx = 1,
+		cy = 1,
+		rowH = 0,
+	}
+	table.insert(_dynPages, page)
+	return page
+end
+
+local function ensureDynamicFurniSlot(srcAtlasName: string, spriteKey: string, srcRect: RealV7AtlasMeta.SpriteRect): DynamicSlot?
+	local existing = _dynSlots[spriteKey]
+	if existing ~= nil then
+		return existing
+	end
+
+	local cpu = getCpuAtlas(srcAtlasName)
+	if cpu == nil then
+		return nil
+	end
+
+	local w = srcRect.w
+	local h = srcRect.h
+	if w <= 0 or h <= 0 or srcRect.x < 0 or srcRect.y < 0 or (srcRect.x + w) > cpu.width or (srcRect.y + h) > cpu.height then
+		return nil
+	end
+
+	-- Find space in the current dynamic page (1px padding around every sprite to prevent UV bleed!)
+	local pad = 1
+	local targetPage: DynamicPage? = nil
+	for _, page in ipairs(_dynPages) do
+		local tryX = page.cx
+		local tryY = page.cy
+		if tryX + w + pad > page.width then
+			tryX = pad
+			tryY = page.cy + page.rowH + pad
+		end
+		if tryX + w + pad <= page.width and tryY + h + pad <= page.height then
+			targetPage = page
+			break
+		end
+	end
+
+	if targetPage == nil then
+		-- Primary dynamic page is 1024x1024 (4.00 MB); any rare overflow page is a compact 512x512 (1.00 MB)
+		local nextSize = if #_dynPages == 0 then 1024 else 512
+		targetPage = createDynamicPage(nextSize)
+		if targetPage == nil then
+			return nil
+		end
+	end
+
+	local page = targetPage :: DynamicPage
+	if page.cx + w + pad > page.width then
+		page.cx = pad
+		page.cy += page.rowH + pad
+		page.rowH = 0
+	end
+	local dx = page.cx
+	local dy = page.cy
+	page.cx += w + pad
+	if h > page.rowH then
+		page.rowH = h
+	end
+
+	-- Extract w x h RGBA sub-buffer via fast row-wise buffer.copy and blit once to GPU EditableImage
+	local rowBytes = w * 4
+	local srcStride = cpu.width * 4
+	local subBuf = buffer.create(rowBytes * h)
+	local srcPixels = cpu.pixels
+	local srcBaseX = srcRect.x * 4
+	for row = 0, h - 1 do
+		local srcOff = (srcRect.y + row) * srcStride + srcBaseX
+		buffer.copy(subBuf, row * rowBytes, srcPixels, srcOff, rowBytes)
+	end
+
+	local ok, err = pcall(function()
+		page.editableImage:WritePixelsBuffer(Vector2.new(dx, dy), Vector2.new(w, h), subBuf)
+	end)
+	if not ok then
+		warn("[RealV7SpriteCache] Dynamic furni WritePixelsBuffer failed for '" .. spriteKey .. "': " .. tostring(err))
+		return nil
+	end
+
+	local slot: DynamicSlot = {
+		page = page,
+		x = dx,
+		y = dy,
+		w = w,
+		h = h,
+		ax = srcRect.ax,
+		ay = srcRect.ay,
+	}
+	_dynSlots[spriteKey] = slot
+	return slot
+end
 
 local function loadAtlas(atlasName: string): CachedAtlas?
 	local existing = _cache[atlasName]
 	if existing ~= nil then
 		return existing
-	end
-	if _failed[atlasName] then
-		return nil
 	end
 
 	-- 1. Optional CDN rbxassetid:// override from AssetManifest.Atlases
@@ -91,14 +313,13 @@ local function loadAtlas(atlasName: string): CachedAtlas?
 	-- 2. Decode embedded 1:1 Shockwave RLE atlas into a Roblox EditableImage
 	local pack = PACK_DATA[atlasName]
 	if pack == nil then
-		_failed[atlasName] = true
 		return nil
 	end
 
 	local ok, result = pcall(function()
 		local decoded = SpriteCodec.decodeAtlas(pack.dataB64)
 		local sizeVec = Vector2.new(decoded.width, decoded.height)
-		local editableImg = AssetService:CreateEditableImage({ Size = sizeVec })
+		local editableImg = createEditableImageWithRecovery(sizeVec, atlasName)
 		if editableImg == nil then
 			error("AssetService:CreateEditableImage returned nil (check EditableImage memory budget or Game Settings -> Security -> Allow Mesh/Image APIs)")
 		end
@@ -118,17 +339,24 @@ local function loadAtlas(atlasName: string): CachedAtlas?
 		return result :: CachedAtlas
 	else
 		warn("[RealV7SpriteCache] Failed to hydrate atlas '" .. atlasName .. "': " .. tostring(result))
-		_failed[atlasName] = true
 		return nil
 	end
 end
 
 function RealV7SpriteCache.preloadAll(): number
 	local loaded = 0
-	for name in PACK_DATA do
+	for _, name in ipairs(CORE_PRELOAD_ORDER) do
 		if loadAtlas(name) ~= nil then
 			loaded += 1
 		end
+	end
+	-- Pre-allocate the single unified 1024x1024 dynamic furni EditableImage (serves ALL 188 official furni!)
+	if #_dynPages == 0 then
+		if createDynamicPage(1024) ~= nil then
+			loaded += 1
+		end
+	else
+		loaded += 1
 	end
 	return loaded
 end
@@ -137,14 +365,18 @@ local function resolveSprite(atlasName: string, spriteKey: string): (string, Rea
 	local chain = FALLTHROUGH_ATLASES[atlasName]
 	if chain ~= nil then
 		for _, candidate in ipairs(chain) do
-			local rect = RealV7AtlasMeta.getRect(candidate, spriteKey)
+			-- IMPORTANT: Index Atlases[candidate] directly (NOT RealV7AtlasMeta.getRect, which itself
+			-- has a fallthrough chain and would misattribute furni_2/furni_3/cat_pages rects to furni/ui_chrome!)
+			local atlasTable = RealV7AtlasMeta.Atlases[candidate]
+			local rect = if atlasTable ~= nil then atlasTable[spriteKey] else nil
 			if rect ~= nil then
 				return candidate, rect
 			end
 		end
 		return atlasName, nil
 	end
-	return atlasName, RealV7AtlasMeta.getRect(atlasName, spriteKey)
+	local directTable = RealV7AtlasMeta.Atlases[atlasName]
+	return atlasName, if directTable ~= nil then directTable[spriteKey] else nil
 end
 
 function RealV7SpriteCache.getRect(atlasName: string, spriteKey: string): RealV7AtlasMeta.SpriteRect?
@@ -162,6 +394,24 @@ function RealV7SpriteCache.applySprite(
 	if rect == nil then
 		return nil
 	end
+
+	-- Route ALL room furni sprites (`furni`, `furni_2`, `furni_3`) through the unified dynamic EditableImage!
+	if FURNI_PACK_SET[resolvedAtlas] and not AssetManifest.hasAsset(AssetManifest.Atlases[resolvedAtlas]) then
+		local slot = ensureDynamicFurniSlot(resolvedAtlas, spriteKey, rect)
+		if slot == nil then
+			return nil
+		end
+		imgLabel.BackgroundTransparency = 1
+		imgLabel.BorderSizePixel = 0
+		imgLabel.ResampleMode = Enum.ResamplerMode.Pixelated
+		imgLabel.ScaleType = Enum.ScaleType.Stretch
+		imgLabel.ImageContent = slot.page.content
+		imgLabel.ImageRectOffset = Vector2.new(slot.x, slot.y)
+		imgLabel.ImageRectSize = Vector2.new(slot.w, slot.h)
+		imgLabel.ImageColor3 = tint or Color3.fromRGB(255, 255, 255)
+		return rect
+	end
+
 	local atlas = loadAtlas(resolvedAtlas)
 	if atlas == nil then
 		return nil

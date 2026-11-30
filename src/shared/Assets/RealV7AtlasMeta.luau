@@ -1784,6 +1784,17 @@ local Atlases: { [string]: { [string]: SpriteRect } } = {
 		["cat_sp_wall0_r"] = r(613, 530, 64, 91, 0, 0),
 		["cat_sp_wall3_l"] = r(679, 530, 66, 91, 0, 0),
 		["cat_sp_wall3_r"] = r(747, 530, 64, 91, 0, 0),
+		["cat_sp_bg_left"] = r(2, 626, 5, 220, 0, 0),
+		["cat_sp_bg_mid"] = r(9, 626, 5, 222, 0, 0),
+		["cat_sp_bg_right"] = r(16, 626, 5, 220, 0, 0),
+		["cat_pl_bg_bar"] = r(23, 626, 1, 19, 0, 0),
+		["cat_pl_bg_left"] = r(26, 626, 5, 216, 0, 0),
+		["cat_pl_bg_mid"] = r(33, 626, 5, 218, 0, 0),
+		["cat_pl_bg_right"] = r(40, 626, 5, 216, 0, 0),
+		["cat_sp_prev_mask"] = r(47, 626, 132, 132, 0, 0),
+		["cat_sp_wall_plain_l"] = r(181, 626, 66, 91, 0, 0),
+		["cat_sp_wall_plain_r"] = r(249, 626, 64, 91, 0, 0),
+		["cat_sp_wall_plain_pat"] = r(315, 626, 34, 34, 0, 0),
 	}),
 }
 

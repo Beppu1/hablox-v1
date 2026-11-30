@@ -20,7 +20,9 @@ local VolterText = {}
 local LINE_HEIGHT = VolterFontMeta.LineHeight -- 9px authentic Volter (Goldfish)
 local LINE_SPACING = 2 -- 11px total line pitch matching Sulake Shockwave
 
-local function isBoldFont(guiObj: TextLabel | TextButton): boolean
+type TextGui = TextLabel | TextButton | TextBox
+
+local function isBoldFont(guiObj: TextGui): boolean
 	if guiObj:GetAttribute("VolterBold") == true then
 		return true
 	end
@@ -28,7 +30,7 @@ local function isBoldFont(guiObj: TextLabel | TextButton): boolean
 	return f == Enum.Font.GothamBold or f == Enum.Font.SourceSansBold
 end
 
-local function getScale(guiObj: TextLabel | TextButton): number
+local function getScale(guiObj: TextGui): number
 	local attrScale = guiObj:GetAttribute("VolterScale")
 	if type(attrScale) == "number" and attrScale >= 1 then
 		return math.floor(attrScale)
@@ -179,14 +181,27 @@ local function layoutLines(
 	return result
 end
 
-local function getBoxSize(guiObj: TextLabel | TextButton): (number, number)
+local function getPadding(guiObj: Instance): (number, number, number, number)
+	local p = guiObj:FindFirstChild("UIPadding")
+	if p == nil or not p:IsA("UIPadding") then
+		return 0, 0, 0, 0
+	end
+	local pad = p :: UIPadding
+	local pl = if pad.PaddingLeft ~= nil then pad.PaddingLeft.Offset else 0
+	local pr = if pad.PaddingRight ~= nil then pad.PaddingRight.Offset else 0
+	local pt = if pad.PaddingTop ~= nil then pad.PaddingTop.Offset else 0
+	local pb = if pad.PaddingBottom ~= nil then pad.PaddingBottom.Offset else 0
+	return pl, pr, pt, pb
+end
+
+local function getBoxSize(guiObj: TextGui): (number, number)
 	local abs = guiObj.AbsoluteSize
 	local bw = if abs ~= nil and abs.X > 0 then abs.X else guiObj.Size.X.Offset
 	local bh = if abs ~= nil and abs.Y > 0 then abs.Y else guiObj.Size.Y.Offset
 	return bw, bh
 end
 
-function VolterText.attach(guiObj: TextLabel | TextButton)
+function VolterText.attach(guiObj: TextGui)
 	if guiObj:GetAttribute("_VolterAttached") == true then
 		return
 	end
@@ -217,7 +232,16 @@ function VolterText.attach(guiObj: TextLabel | TextButton)
 	end
 
 	local function render()
+		local isBox = guiObj:IsA("TextBox")
 		local txt = guiObj.Text
+		local usePlaceholder = false
+		if (txt == nil or txt == "") and isBox then
+			local ph = (guiObj :: TextBox).PlaceholderText
+			if ph ~= nil and ph ~= "" then
+				txt = ph
+				usePlaceholder = true
+			end
+		end
 		if txt == nil or txt == "" then
 			for _, img in pool do
 				img.Visible = false
@@ -233,10 +257,15 @@ function VolterText.attach(guiObj: TextLabel | TextButton)
 		local bold = isBoldFont(guiObj)
 		local tbl = if bold then VolterFontMeta.Bold else VolterFontMeta.Regular
 		local scale = getScale(guiObj)
-		local boxW, boxH = getBoxSize(guiObj)
+		local rawW, rawH = getBoxSize(guiObj)
+		local padL, padR, padT, padB = getPadding(guiObj)
+		local boxW = math.max(0, rawW - padL - padR)
+		local boxH = math.max(0, rawH - padT - padB)
 		local wrapped = guiObj.TextWrapped == true
-		local truncate = (guiObj.TextTruncate == Enum.TextTruncate.AtEnd)
-		local tint = guiObj.TextColor3 or Color3.fromRGB(0, 0, 0)
+		local truncate = (not isBox) and (guiObj.TextTruncate == Enum.TextTruncate.AtEnd)
+		local tint = if usePlaceholder
+			then ((guiObj :: TextBox).PlaceholderColor3 or Color3.fromRGB(130, 130, 130))
+			else (guiObj.TextColor3 or Color3.fromRGB(0, 0, 0))
 		local zIdx = guiObj.ZIndex or 1
 
 		container.ZIndex = zIdx
@@ -245,24 +274,24 @@ function VolterText.attach(guiObj: TextLabel | TextButton)
 		local pitch = (LINE_HEIGHT + LINE_SPACING) * scale
 		local totalH = (#lines * LINE_HEIGHT + math.max(0, #lines - 1) * LINE_SPACING) * scale
 
-		local startY = 0
+		local startY = padT
 		if guiObj.TextYAlignment == Enum.TextYAlignment.Center then
-			startY = math.floor((boxH - totalH) * 0.5)
+			startY = padT + math.floor((boxH - totalH) * 0.5)
 		elseif guiObj.TextYAlignment == Enum.TextYAlignment.Bottom then
-			startY = math.floor(boxH - totalH)
+			startY = padT + math.floor(boxH - totalH)
 		end
 		if boxH <= 0 then
-			startY = 0
+			startY = padT
 		end
 
 		local used = 0
 		for lineIdx, line in lines do
 			local lineY = startY + (lineIdx - 1) * pitch
-			local startX = 0
+			local startX = padL
 			if guiObj.TextXAlignment == Enum.TextXAlignment.Center and boxW > 0 then
-				startX = math.floor((boxW - line.width) * 0.5)
+				startX = padL + math.floor((boxW - line.width) * 0.5)
 			elseif guiObj.TextXAlignment == Enum.TextXAlignment.Right and boxW > 0 then
-				startX = math.floor(boxW - line.width)
+				startX = padL + math.floor(boxW - line.width)
 			end
 
 			local curX = startX
@@ -304,17 +333,27 @@ function VolterText.attach(guiObj: TextLabel | TextButton)
 	guiObj:GetPropertyChangedSignal("TextXAlignment"):Connect(render)
 	guiObj:GetPropertyChangedSignal("TextYAlignment"):Connect(render)
 	guiObj:GetPropertyChangedSignal("TextWrapped"):Connect(render)
+	if guiObj:IsA("TextBox") then
+		guiObj:GetPropertyChangedSignal("PlaceholderText"):Connect(render)
+	end
+	if guiObj.ChildAdded ~= nil then
+		guiObj.ChildAdded:Connect(function(ch: Instance)
+			if ch:IsA("UIPadding") then
+				render()
+			end
+		end)
+	end
 
 	render()
 end
 
 local function maybeAttach(inst: Instance)
-	if inst:IsA("TextLabel") or inst:IsA("TextButton") then
+	if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
 		if inst:GetAttribute("_VolterAttached") == true or inst:GetAttribute("DisableVolter") == true then
 			return
 		end
-		if inst.Text ~= "" then
-			VolterText.attach(inst)
+		if inst:IsA("TextBox") or inst.Text ~= "" then
+			VolterText.attach(inst :: TextGui)
 		else
 			-- Lazy-attach if text is set later (zero overhead for pure icon buttons!)
 			local conn: RBXScriptConnection? = nil
@@ -324,7 +363,7 @@ local function maybeAttach(inst: Instance)
 						conn:Disconnect()
 						conn = nil
 					end
-					VolterText.attach(inst)
+					VolterText.attach(inst :: TextGui)
 				end
 			end)
 		end

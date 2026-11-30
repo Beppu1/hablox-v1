@@ -546,7 +546,9 @@ rawget(AssetService, "_props").CreateEditableImage = function(_, opts)
 		ClassName = "EditableImage",
 		Size = opts.Size,
 		WritePixelsBuffer = function(self, origin, size, buf)
-			assert(origin.X == 0 and origin.Y == 0, "origin check")
+			assert(origin.X >= 0 and origin.Y >= 0 and origin.X + size.X <= self.Size.X and origin.Y + size.Y <= self.Size.Y,
+				string.format("WritePixelsBuffer out of bounds: (%d,%d) %dx%d in %dx%d",
+					origin.X, origin.Y, size.X, size.Y, self.Size.X, self.Size.Y))
 			local expected = size.X * size.Y * 4
 			assert(buffer.len(buf) == expected, "WritePixelsBuffer size mismatch: " .. buffer.len(buf) .. " vs " .. expected)
 			_editablePixelsWritten += size.X * size.Y
@@ -671,7 +673,8 @@ for _, fn in _scheduledTasks do fn() end
 table.clear(_scheduledTasks)
 
 -- Verify EditableImages were created & written (5 Shockwave atlases + Volter Goldfish pixel font atlas = 6)!
-assert(_editableImagesCreated == 10, "Expected 10 EditableImages, got " .. tostring(_editableImagesCreated))
+-- Verify strict Roblox client EditableImage memory budget compliance (<= 7 on boot, <= 8 peak, < 15 MB!)
+assert(_editableImagesCreated == 7, "Expected 7 core+dynamic EditableImages on boot, got " .. tostring(_editableImagesCreated))
 assert(_editablePixelsWritten > 1500000, "Expected >1.5M pixels written, got " .. tostring(_editablePixelsWritten))
 print(string.format("OK: Hydrated all %d EditableImage atlases (%d total RGBA pixels written)!", _editableImagesCreated, _editablePixelsWritten))
 
@@ -1170,12 +1173,21 @@ do
 	assert(fPlate ~= nil and fSprite ~= nil and fPill ~= nil and fDesc ~= nil and fUse ~= nil, "FurniInfoStand 1:1 elements missing!")
 	assert(fPick ~= nil and fRot ~= nil and fMove ~= nil, "FurniInfoStand Pickup/Rotate/Move pills missing!")
 	assert(fPick.Position.X.Offset < fRot.Position.X.Offset and fRot.Position.X.Offset < fMove.Position.X.Offset,
-		"FurniInfoStand white pills must be ordered Pick up | Rotate | Move like image-25.png!")
-	assert(fPick.BackgroundColor3.R == 1 and fPick.BackgroundColor3.G == 1 and fPick.BackgroundColor3.B == 1, "FurniInfoStand pills must be pure #FFFFFF white like image-25.png!")
+		"FurniInfoStand white pills must be ordered Pick up | Rotate | Move like image-26.png!")
+	local pickBg = fPick:FindFirstChild("PillBg")
+	assert(pickBg ~= nil and pickBg:IsA("Frame") and pickBg:FindFirstChild("UIStroke") ~= nil,
+		"FurniInfoStand white pills must wrap UIStroke on a Frame (PillBg) so Roblox strokes the border!")
+	assert(pickBg.BackgroundColor3.R == 1 and pickBg.BackgroundColor3.G == 1 and pickBg.BackgroundColor3.B == 1,
+		"FurniInfoStand PillBg must be pure #FFFFFF white like image-26.png!")
+	local pickIco = fPick:FindFirstChild("Icon")
+	assert(pickIco ~= nil and pickIco.Visible == true and pickIco.Size.X.Offset > 0,
+		"FurniInfoStand Pickup black pixel icon missing!")
 	assert(fSprite.ResampleMode == Enum.ResamplerMode.Pixelated, "FurniInfoStand FurniSprite must use ResamplerMode.Pixelated!")
-	assert(fDesc.TextXAlignment == Enum.TextXAlignment.Right, "FurniInfoStand Desc must be right-aligned like image-23.png!")
+	assert(fDesc.TextXAlignment == Enum.TextXAlignment.Right, "FurniInfoStand Desc must be right-aligned!")
 	assert(fUse.Position.X.Offset + fUse.Size.X.Offset <= fStand.Size.X.Offset, "FurniInfoStand Use button overflows container!")
-	-- Verify all 18 official Habbo Catalogue pages & authentic V9 items load cleanly!
+end
+do
+	-- Verify all 18 official Habbo Catalogue pages & authentic V9 items load cleanly, AND dynamic furni atlas renders furni_2 & furni_3!
 	local catWin = vp:FindFirstChild("Win_catalog", true)
 	assert(catWin ~= nil, "Win_catalog missing!")
 	for _, tabCheck in { "Habbo Club", "Bathroom", "Asian", "Rugs", "Plants", "Trophies", "Sports", "Rollers" } do
@@ -1183,8 +1195,26 @@ do
 		assert(tBtn ~= nil, "Official Catalogue tab missing: " .. tabCheck)
 		tBtn.MouseButton1Click:_fire()
 	end
+	local buyBtn = catWin:FindFirstChild("BuyBtn", true)
+	assert(buyBtn ~= nil, "CatalogWindow BuyBtn missing!")
 	catWin:FindFirstChild("Tab_Bathroom", true).MouseButton1Click:_fire()
-	assert(catWin:FindFirstChild("Slot_loo_seat", true) ~= nil, "Bathroom page missing iconic Loo Seat!")
+	local looSlot = catWin:FindFirstChild("Slot_loo_seat", true)
+	assert(looSlot ~= nil, "Bathroom page missing iconic Loo Seat!")
+	looSlot.MouseButton1Click:_fire()
+	local previewImg = catWin:FindFirstChild("PreviewFurni", true)
+	assert(previewImg ~= nil and previewImg.Visible == true and previewImg.ImageRectSize.X == 40 and previewImg.ImageRectSize.Y == 45,
+		"Dynamic furni atlas failed to render exact furni_3 Loo Seat (40x45) preview!")
+	buyBtn.MouseButton1Click:_fire()
+	catWin:FindFirstChild("Tab_Rares", true).MouseButton1Click:_fire()
+	local jadeSlot = catWin:FindFirstChild("Slot_dragon_lamp_jade", true)
+	assert(jadeSlot ~= nil, "Rares page missing Jade Dragon Lamp!")
+	jadeSlot.MouseButton1Click:_fire()
+	assert(previewImg.Visible == true and previewImg.ImageRectSize.X == 60 and previewImg.ImageRectSize.Y == 76,
+		"Dynamic furni atlas failed to render exact furni_2 Jade Dragon Lamp (60x76) preview!")
+	buyBtn.MouseButton1Click:_fire()
+	assert(_editableImagesCreated <= 8,
+		"Peak EditableImage count exceeded Roblox budget cap (got " .. tostring(_editableImagesCreated) .. ")!")
+	for _ = 1, 2 do heartbeatSig:_fire(1 / 60); renderSteppedSig:_fire(1 / 60) end
 	catWin:FindFirstChild("Tab_Frontpage", true).MouseButton1Click:_fire()
 	local handWin = vp:FindFirstChild("Win_hand", true)
 	assert(handWin ~= nil and handWin:FindFirstChild("HandHoverPill", true) ~= nil, "Giant Hand missing HandHoverPill!")
@@ -1192,6 +1222,9 @@ do
 	local slot1Spr = handWin:FindFirstChild("Slot_1", true):FindFirstChild("FurniSprite")
 	assert(handArt.ResampleMode == Enum.ResamplerMode.Pixelated, "GiantHandSprite must use ResamplerMode.Pixelated!")
 	assert(slot1Spr ~= nil and slot1Spr.ResampleMode == Enum.ResamplerMode.Pixelated, "Giant Hand palm FurniSprite must use ResamplerMode.Pixelated!")
+	assert(slot1Spr.Size.X.Offset <= 34 and slot1Spr.Size.Y.Offset <= 34,
+		string.format("Giant Hand slot must display crisp 1:1 hh_furni_small icon (<=34x34), got %dx%d!",
+			slot1Spr.Size.X.Offset, slot1Spr.Size.Y.Offset))
 	local floorLayer = vp:FindFirstChild("FloorLayer", true)
 	assert(floorLayer ~= nil and floorLayer:FindFirstChild("FootprintHighlight_1") ~= nil and floorLayer:FindFirstChild("FootprintHighlight_4") ~= nil,
 		"FloorWallView multi-tile FootprintHighlight_* overlays missing!")

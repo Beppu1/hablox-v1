@@ -188,13 +188,12 @@ local function applyFurniSprite(img: ImageLabel, defId: string, boxW: number, bo
 	end
 end
 
--- Crisp 1:1 official hh_furni_small.cst icon for Catalogue 38x38 grid thumbnails (fallback to room sprite)
+-- Crisp 1:1 official hh_furni_small.cst icon for Catalogue 38x38 grid thumbnails (EXACT native pixels, zero scaling!)
 local function applyFurniThumb(img: ImageLabel, defId: string, boxW: number, boxH: number)
 	local rect = RealV7SpriteCache.applySprite(img, "furni_small", defId .. "_small")
 	if rect ~= nil then
-		local scale = math.min(1.0, (boxW - 4) / math.max(1, rect.w), (boxH - 4) / math.max(1, rect.h))
-		local sw = math.max(12, math.round(rect.w * scale))
-		local sh = math.max(12, math.round(rect.h * scale))
+		local sw = rect.w
+		local sh = rect.h
 		img.Size = UDim2.fromOffset(sw, sh)
 		img.Position = UDim2.fromOffset(math.floor((boxW - sw) * 0.5), math.floor((boxH - sh) * 0.5))
 		img.Visible = true

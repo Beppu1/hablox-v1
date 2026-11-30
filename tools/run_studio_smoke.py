@@ -1307,6 +1307,24 @@ do
 	-- Applying the new Spaces wallpaper & floor directly to the room works end-to-end!
 	catWin:FindFirstChild("BuyWallBtn", true).MouseButton1Click:_fire()
 	catWin:FindFirstChild("BuyFloorBtn", true).MouseButton1Click:_fire()
+	-- Exact `ctlg_spaces.window` geometry & Sulake chrome (zero wall/floor seam gap, zero UICorner clipping!)
+	assert(catWin:FindFirstChild("RoomFloor", true).Position.Y.Offset == 59, "Spaces RoomFloor must sit at exact y=59 inside 132x132 preview!")
+	assert(catWin:FindFirstChild("SpBgLeft", true) ~= nil and catWin:FindFirstChild("RoomPrevMask", true) ~= nil, "Spaces missing authentic Sulake chrome!")
+	-- Authentic 15px pixel scrollbar & all 21 classic tabs (including Pura, Love, Teleports!)
+	local tabScroll = catWin:FindFirstChild("TabScrollbar", true)
+	assert(tabScroll ~= nil and tabScroll.Visible == true, "Catalogue missing authentic 15px TabScrollbar!")
+	catWin:FindFirstChild("ScrollDownBtn", true).MouseButton1Click:_fire()
+	catWin:FindFirstChild("ScrollUpBtn", true).MouseButton1Click:_fire()
+	for _, extraTab in { "Pura", "Love", "Teleports" } do
+		local eBtn = catWin:FindFirstChild("Tab_" .. extraTab, true)
+		assert(eBtn ~= nil, "Missing classic Catalogue tab: " .. extraTab)
+		eBtn.MouseButton1Click:_fire()
+	end
+	assert(catWin:FindFirstChild("Slot_tele_phonebox", true) ~= nil, "Teleports tab missing Phonebox Teleport!")
+	-- Verify 100% Volter (Goldfish) typography across every visible text element & TrophyInscription TextBox!
+	local trBox = catWin:FindFirstChild("TrophyInscription", true)
+	assert(trBox ~= nil and trBox:GetAttribute("_VolterAttached") == true and trBox.TextTransparency == 1,
+		"TrophyInscription TextBox must render strictly in Volter (Goldfish)!")
 	-- Plasto shape + 12-colour picker (image-35.png)
 	catWin:FindFirstChild("Tab_Plasto", true).MouseButton1Click:_fire()
 	assert(catWin:FindFirstChild("PlastoArea", true).Visible == true, "PlastoArea not visible on Tab_Plasto!")

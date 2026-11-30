@@ -12,7 +12,7 @@ local Constants = require("./Constants")
 
 export type WallPattern = "solid" | "stripe" | "tile" | "ornament"
 export type FloorPattern = "plain" | "wood" | "parquet"
-export type SpacesWallPreviewKind = "stripe" | "damask" | "plaid"
+export type SpacesWallPreviewKind = "plain" | "stripe" | "damask" | "plaid"
 export type SpacesFloorPreviewKind = "tile" | "carpet" | "wood"
 
 export type WallStyleDef = {
@@ -332,7 +332,7 @@ local RAW_WALL_GROUPS: { RawWallGroupSpec } = {
 		id = "plain",
 		name = "Plain",
 		wallPattern = "solid",
-		previewKind = "stripe",
+		previewKind = "plain",
 		colors = {
 			{ id = "201", name = "Classic Plaster", rgb = { 185, 188, 203 } },
 			{ id = "w_plain_202", name = "Slate Blue", rgb = { 120, 126, 156 } },

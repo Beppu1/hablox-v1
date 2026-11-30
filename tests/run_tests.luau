@@ -679,6 +679,32 @@ t:suite("FurniCatalog & RoomStyles (M3)", function()
 		t:assertTrue(RoomStyles.isValidWallId("201"), "default wall 201 valid")
 		t:assertTrue(RoomStyles.isValidFloorId("203"), "default floor 203 valid")
 		t:assertTrue(not RoomStyles.isValidWallId("999"), "invalid wall rejected")
+
+		-- Verify complete authentic Habbo Spaces database (19 wall patterns + 6 floor patterns, all -16 left-shaded!)
+		t:assertEqual(#RoomStyles.WallPatterns, 19, "19 authentic Habbo wall pattern families")
+		t:assertEqual(#RoomStyles.FloorPatterns, 6, "6 authentic Habbo floor pattern families")
+		local totalWalls = 0
+		for _, grp in RoomStyles.WallPatterns do
+			t:assertTrue(#grp.colors >= 3, "wall pattern has colours: " .. grp.name)
+			for _, col in grp.colors do
+				totalWalls += 1
+				t:assertTrue(RoomStyles.isValidWallId(col.styleId), "wall style registered: " .. col.styleId)
+				local wp = RoomStyles.getWallPalette(col.styleId)
+				t:assertEqual(wp.leftRGB[1], math.max(0, wp.rightRGB[1] - 16), col.styleId .. " left R -16")
+				t:assertEqual(wp.leftRGB[2], math.max(0, wp.rightRGB[2] - 16), col.styleId .. " left G -16")
+				t:assertEqual(wp.leftRGB[3], math.max(0, wp.rightRGB[3] - 16), col.styleId .. " left B -16")
+			end
+		end
+		t:assertTrue(totalWalls >= 135, "at least 135 authentic Habbo wallpapers")
+		local totalFloors = 0
+		for _, grp in RoomStyles.FloorPatterns do
+			t:assertTrue(#grp.colors >= 7, "floor pattern has colours: " .. grp.name)
+			for _, col in grp.colors do
+				totalFloors += 1
+				t:assertTrue(RoomStyles.isValidFloorId(col.styleId), "floor style registered: " .. col.styleId)
+			end
+		end
+		t:assertTrue(totalFloors >= 60, "at least 60 authentic Habbo floors")
 	end)
 end)
 

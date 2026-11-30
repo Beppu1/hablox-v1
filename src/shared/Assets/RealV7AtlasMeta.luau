@@ -1773,6 +1773,17 @@ local Atlases: { [string]: { [string]: SpriteRect } } = {
 		["cat_trophy_ribbons"] = r(793, 434, 94, 11, 0, 0),
 		["cat_trophy_seal"] = r(889, 434, 26, 26, 0, 0),
 		["cat_plasto_swatch"] = r(917, 434, 24, 24, 0, 0),
+		["cat_page_btm"] = r(2, 530, 325, 5, 0, 0),
+		["cat_sp_wall0_pat"] = r(329, 530, 34, 34, 0, 0),
+		["cat_sp_wall1_pat"] = r(365, 530, 34, 34, 0, 0),
+		["cat_sp_wall3_pat"] = r(401, 530, 34, 34, 0, 0),
+		["cat_sp_floor0_pat"] = r(437, 530, 34, 34, 0, 0),
+		["cat_sp_floor1_pat"] = r(473, 530, 34, 34, 0, 0),
+		["cat_sp_floor2_pat"] = r(509, 530, 34, 34, 0, 0),
+		["cat_sp_wall0_l"] = r(545, 530, 66, 91, 0, 0),
+		["cat_sp_wall0_r"] = r(613, 530, 64, 91, 0, 0),
+		["cat_sp_wall3_l"] = r(679, 530, 66, 91, 0, 0),
+		["cat_sp_wall3_r"] = r(747, 530, 64, 91, 0, 0),
 	}),
 }
 

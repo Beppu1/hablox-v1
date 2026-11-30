@@ -29,25 +29,30 @@ export type PathOptions = {
 
 local Pathfinder = {}
 
--- 8 neighbor offsets with integer A* movement costs (10 orthogonal, 14 diagonal)
+-- 8 neighbor offsets with high-precision integer A* movement costs (1000 orthogonal, 1414 diagonal ~ sqrt(2)).
+-- Diagonal moves are ordered cleanly alongside orthogonals; a tiny TURN_PENALTY breaks ties to eliminate zigzagging!
+local ORTHO_COST = 1000
+local DIAG_COST = 1414
+local TURN_PENALTY = 8
+
 local NEIGHBORS = table.freeze({
-	{ dx = 0, dy = -1, cost = 10, diag = false },
-	{ dx = 1, dy = 0, cost = 10, diag = false },
-	{ dx = 0, dy = 1, cost = 10, diag = false },
-	{ dx = -1, dy = 0, cost = 10, diag = false },
-	{ dx = 1, dy = -1, cost = 14, diag = true },
-	{ dx = 1, dy = 1, cost = 14, diag = true },
-	{ dx = -1, dy = 1, cost = 14, diag = true },
-	{ dx = -1, dy = -1, cost = 14, diag = true },
+	{ dx = 1, dy = 1, cost = DIAG_COST, diag = true },
+	{ dx = -1, dy = 1, cost = DIAG_COST, diag = true },
+	{ dx = 1, dy = -1, cost = DIAG_COST, diag = true },
+	{ dx = -1, dy = -1, cost = DIAG_COST, diag = true },
+	{ dx = 0, dy = -1, cost = ORTHO_COST, diag = false },
+	{ dx = 1, dy = 0, cost = ORTHO_COST, diag = false },
+	{ dx = 0, dy = 1, cost = ORTHO_COST, diag = false },
+	{ dx = -1, dy = 0, cost = ORTHO_COST, diag = false },
 })
 
 local function octileHeuristic(x1: number, y1: number, x2: number, y2: number): number
 	local dx = math.abs(x2 - x1)
 	local dy = math.abs(y2 - y1)
 	if dx > dy then
-		return 14 * dy + 10 * (dx - dy)
+		return DIAG_COST * dy + ORTHO_COST * (dx - dy)
 	end
-	return 14 * dx + 10 * (dy - dx)
+	return DIAG_COST * dx + ORTHO_COST * (dy - dx)
 end
 
 local function packKey(x: number, y: number, width: number): number
@@ -187,6 +192,16 @@ function Pathfinder.findPath(
 		local cx, cy = unpackKey(currentKey, width)
 		local cz = grid:getEffectiveZ(cx, cy) or 0
 		local curG = gScore[currentKey]
+		local prevKey = cameFrom[currentKey]
+		local hasPrevDir = false
+		local prevDx = 0
+		local prevDy = 0
+		if prevKey ~= nil then
+			local px, py = unpackKey(prevKey, width)
+			prevDx = cx - px
+			prevDy = cy - py
+			hasPrevDir = true
+		end
 
 		for _, n in NEIGHBORS do
 			if n.diag and not allowDiagonal then
@@ -242,12 +257,17 @@ function Pathfinder.findPath(
 				continue
 			end
 
-			local tentativeG = curG + n.cost
+			-- Direction-continuity micro-penalty: prevents zigzagging on equal-cost routes without ever adding extra steps
+			local turnCost = if hasPrevDir and (n.dx ~= prevDx or n.dy ~= prevDy) then TURN_PENALTY else 0
+			local tentativeG = curG + n.cost + turnCost
 			local prevG = gScore[nKey]
 			if prevG == nil or tentativeG < prevG then
 				cameFrom[nKey] = currentKey
 				gScore[nKey] = tentativeG
-				heapPush(nKey, tentativeG + octileHeuristic(nx, ny, goalX, goalY))
+				-- Tiny sightline tie-breaker (<< TURN_PENALTY) keeps 1-bend paths tightly aligned to start->goal
+				local cross = math.abs((nx - goalX) * (startY - goalY) - (startX - goalX) * (ny - goalY))
+				local h = octileHeuristic(nx, ny, goalX, goalY) + math.min(cross * 0.02, 2.0)
+				heapPush(nKey, tentativeG + h)
 			end
 		end
 	end

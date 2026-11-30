@@ -193,6 +193,28 @@ end
 local _allInstances = {}
 local InstanceMT = {}
 function InstanceMT:__index(key)
+	if key == "AbsolutePosition" then
+		-- Authentic Roblox Engine GuiInset-relative AbsolutePosition:
+		-- A ScreenGui with IgnoreGuiInset=true starts at (0, -58) in GuiInset-relative coordinates!
+		local ax, ay = 0, 0
+		local cur = self
+		while cur ~= nil do
+			local p = rawget(cur, "_props")
+			if p.ClassName == "ScreenGui" then
+				if p.IgnoreGuiInset == true then
+					ay -= 58
+				end
+				break
+			end
+			local pos = p.Position
+			if pos ~= nil and pos.X ~= nil and pos.Y ~= nil then
+				ax += pos.X.Offset
+				ay += pos.Y.Offset
+			end
+			cur = p.Parent
+		end
+		return Vector2.new(ax, ay)
+	end
 	local raw = rawget(self, "_props")[key]
 	if raw ~= nil then return raw end
 	local method = rawget(InstanceMT, key)
@@ -687,46 +709,48 @@ do
 	-- Also verify animated clouds AND animated bus/taxis actually MOVE across frames, and NO torso/shirt box is in HotelHeadPortrait!
 	assert(headPort:FindFirstChild("Head_std_bd_001_3_0") == nil and headPort:FindFirstChild("Head_std_ch_001_3_0") == nil,
 		"HotelHeadPortrait must be head-only (no dark gray torso/shirt rectangle underneath)!")
-	local bus1 = hvBoot:FindFirstChild("HotelBus_1", true)
-	local taxi1 = hvBoot:FindFirstChild("HotelTaxi_1", true)
-	local cloud1 = hvBoot:FindFirstChild("SkyCloud_1", true)
-	assert(bus1 ~= nil and taxi1 ~= nil and cloud1 ~= nil, "HotelView animated bus/taxi/cloud missing!")
-	local busPos0 = bus1.Position
-	local taxiPos0 = taxi1.Position
-	local cloud3 = hvBoot:FindFirstChild("SkyCloud_3", true)
-	local bus2 = hvBoot:FindFirstChild("HotelBus_2", true)
-	local taxi2 = hvBoot:FindFirstChild("HotelTaxi_2", true)
-	local leftSkyClip = hvBoot:FindFirstChild("LeftSkyFill", true)
-	local rightSkyClip = hvBoot:FindFirstChild("RightCloudClip", true)
-	local bdArtBoot = hvBoot:FindFirstChild("HabboUKBackdrop", true)
-	assert(cloud3 ~= nil and bus2 ~= nil and taxi2 ~= nil, "Missing directional HotelView cloud/bus/taxi sprites!")
-	assert(leftSkyClip ~= nil and leftSkyClip.ClipsDescendants == true and cloud1.Parent == leftSkyClip, "Left cloud must clip inside LeftSkyFill!")
-	assert(rightSkyClip ~= nil and rightSkyClip.ClipsDescendants == true and cloud3.Parent == rightSkyClip, "Right cloud must clip inside RightCloudClip!")
-	assert(bdArtBoot ~= nil and cloud1.ZIndex < bdArtBoot.ZIndex and cloud3.ZIndex < bdArtBoot.ZIndex, "Clouds must drift BEHIND the transparent-sky Hotel backdrop!")
-	local cloud1Pos0 = cloud1.Position
-	local cloud3Pos0 = cloud3.Position
-	local bus2Pos0 = bus2.Position
-	local taxi2Pos0 = taxi2.Position
-	for _ = 1, 20 do
-		renderSteppedSig:_fire(1 / 30)
+	do
+		local bus1 = hvBoot:FindFirstChild("HotelBus_1", true)
+		local taxi1 = hvBoot:FindFirstChild("HotelTaxi_1", true)
+		local cloud1 = hvBoot:FindFirstChild("SkyCloud_1", true)
+		assert(bus1 ~= nil and taxi1 ~= nil and cloud1 ~= nil, "HotelView animated bus/taxi/cloud missing!")
+		local busPos0 = bus1.Position
+		local taxiPos0 = taxi1.Position
+		local cloud3 = hvBoot:FindFirstChild("SkyCloud_3", true)
+		local bus2 = hvBoot:FindFirstChild("HotelBus_2", true)
+		local taxi2 = hvBoot:FindFirstChild("HotelTaxi_2", true)
+		local leftSkyClip = hvBoot:FindFirstChild("LeftSkyFill", true)
+		local rightSkyClip = hvBoot:FindFirstChild("RightCloudClip", true)
+		local bdArtBoot = hvBoot:FindFirstChild("HabboUKBackdrop", true)
+		assert(cloud3 ~= nil and bus2 ~= nil and taxi2 ~= nil, "Missing directional HotelView cloud/bus/taxi sprites!")
+		assert(leftSkyClip ~= nil and leftSkyClip.ClipsDescendants == true and cloud1.Parent == leftSkyClip, "Left cloud must clip inside LeftSkyFill!")
+		assert(rightSkyClip ~= nil and rightSkyClip.ClipsDescendants == true and cloud3.Parent == rightSkyClip, "Right cloud must clip inside RightCloudClip!")
+		assert(bdArtBoot ~= nil and cloud1.ZIndex < bdArtBoot.ZIndex and cloud3.ZIndex < bdArtBoot.ZIndex, "Clouds must drift BEHIND the transparent-sky Hotel backdrop!")
+		local cloud1Pos0 = cloud1.Position
+		local cloud3Pos0 = cloud3.Position
+		local bus2Pos0 = bus2.Position
+		local taxi2Pos0 = taxi2.Position
+		for _ = 1, 20 do
+			renderSteppedSig:_fire(1 / 30)
+		end
+		-- Verify exact 2:1 isometric cloud directions: Left cloud UP-RIGHT (+dx, -dy), Right cloud DOWN-RIGHT (+dx, +dy)!
+		local c1dx = cloud1.Position.X.Offset - cloud1Pos0.X.Offset
+		local c1dy = cloud1.Position.Y.Offset - cloud1Pos0.Y.Offset
+		local c3dx = cloud3.Position.X.Offset - cloud3Pos0.X.Offset
+		local c3dy = cloud3.Position.Y.Offset - cloud3Pos0.Y.Offset
+		assert(c1dx > 0 and c1dy < 0, string.format("Left cloud must drift UP-RIGHT (+dx, -dy), got (%d, %d)!", c1dx, c1dy))
+		assert(c3dx > 0 and c3dy > 0, string.format("Right cloud must drift DOWN-RIGHT (+dx, +dy), got (%d, %d)!", c3dx, c3dy))
+		-- Verify exact directional car motion matching sprite facing:
+		-- HotelBus_1 = SW (-dx, +dy), HotelBus_2 = NE (+dx, -dy), HotelTaxi_1 = SE (+dx, +dy), HotelTaxi_2 = NW (-dx, -dy)!
+		local b1dx, b1dy = bus1.Position.X.Offset - busPos0.X.Offset, bus1.Position.Y.Offset - busPos0.Y.Offset
+		local b2dx, b2dy = bus2.Position.X.Offset - bus2Pos0.X.Offset, bus2.Position.Y.Offset - bus2Pos0.Y.Offset
+		local t1dx, t1dy = taxi1.Position.X.Offset - taxiPos0.X.Offset, taxi1.Position.Y.Offset - taxiPos0.Y.Offset
+		local t2dx, t2dy = taxi2.Position.X.Offset - taxi2Pos0.X.Offset, taxi2.Position.Y.Offset - taxi2Pos0.Y.Offset
+		assert(b1dx < 0 and b1dy > 0, string.format("HotelBus_1 (SW) moved wrong direction (%d, %d)!", b1dx, b1dy))
+		assert(b2dx > 0 and b2dy < 0, string.format("HotelBus_2 (NE) moved wrong direction (%d, %d)!", b2dx, b2dy))
+		assert(t1dx > 0 and t1dy > 0, string.format("HotelTaxi_1 (SE) moved wrong direction (%d, %d)!", t1dx, t1dy))
+		assert(t2dx < 0 and t2dy < 0, string.format("HotelTaxi_2 (NW) moved wrong direction (%d, %d)!", t2dx, t2dy))
 	end
-	-- Verify exact 2:1 isometric cloud directions: Left cloud UP-RIGHT (+dx, -dy), Right cloud DOWN-RIGHT (+dx, +dy)!
-	local c1dx = cloud1.Position.X.Offset - cloud1Pos0.X.Offset
-	local c1dy = cloud1.Position.Y.Offset - cloud1Pos0.Y.Offset
-	local c3dx = cloud3.Position.X.Offset - cloud3Pos0.X.Offset
-	local c3dy = cloud3.Position.Y.Offset - cloud3Pos0.Y.Offset
-	assert(c1dx > 0 and c1dy < 0, string.format("Left cloud must drift UP-RIGHT (+dx, -dy), got (%d, %d)!", c1dx, c1dy))
-	assert(c3dx > 0 and c3dy > 0, string.format("Right cloud must drift DOWN-RIGHT (+dx, +dy), got (%d, %d)!", c3dx, c3dy))
-	-- Verify exact directional car motion matching sprite facing:
-	-- HotelBus_1 = SW (-dx, +dy), HotelBus_2 = NE (+dx, -dy), HotelTaxi_1 = SE (+dx, +dy), HotelTaxi_2 = NW (-dx, -dy)!
-	local b1dx, b1dy = bus1.Position.X.Offset - busPos0.X.Offset, bus1.Position.Y.Offset - busPos0.Y.Offset
-	local b2dx, b2dy = bus2.Position.X.Offset - bus2Pos0.X.Offset, bus2.Position.Y.Offset - bus2Pos0.Y.Offset
-	local t1dx, t1dy = taxi1.Position.X.Offset - taxiPos0.X.Offset, taxi1.Position.Y.Offset - taxiPos0.Y.Offset
-	local t2dx, t2dy = taxi2.Position.X.Offset - taxi2Pos0.X.Offset, taxi2.Position.Y.Offset - taxi2Pos0.Y.Offset
-	assert(b1dx < 0 and b1dy > 0, string.format("HotelBus_1 (SW) moved wrong direction (%d, %d)!", b1dx, b1dy))
-	assert(b2dx > 0 and b2dy < 0, string.format("HotelBus_2 (NE) moved wrong direction (%d, %d)!", b2dx, b2dy))
-	assert(t1dx > 0 and t1dy > 0, string.format("HotelTaxi_1 (SE) moved wrong direction (%d, %d)!", t1dx, t1dy))
-	assert(t2dx < 0 and t2dy < 0, string.format("HotelTaxi_2 (NW) moved wrong direction (%d, %d)!", t2dx, t2dy))
 
 	-- Verify Navigator occupancy color coding: empty rooms/categories are Gray (#C0C0C0) on Hotel View boot!
 	local wlRowBoot = navBoot:FindFirstChild("PubRoom_pub_welcome_lounge", true)
@@ -771,11 +795,27 @@ do
 	assert(stage.Visible == true and hvBoot.Visible == false and toolbar.Visible == true,
 		"Failed to transition cleanly from Hotel View boot into Welcome Lounge!")
 
-	-- Verify exact click-to-tile accuracy in Welcome Lounge (floor tile, rug tile, chair seat, and empty tile next to rug!)
+	-- Verify exact hover yellow outline + click-to-tile accuracy in Welcome Lounge (with REAL Studio -58px GuiInset!)
 	do
 		local ox = stage.Position.X.Offset
 		local oy = stage.Position.Y.Offset
 		local topInset = GuiService:GetGuiInset()
+		local hoverLabel = stage:FindFirstChild("TileHoverHighlight", true)
+		assert(hoverLabel ~= nil, "TileHoverHighlight ImageLabel missing from RoomStage!")
+		assert(hoverLabel.ZIndex == 49000,
+			string.format("TileHoverHighlight ZIndex must be 49000 (above floors/rugs, below 3D furni/avatars), got %d!", hoverLabel.ZIndex))
+
+		local function hoverGridTile(gx, gy, gz)
+			local sx = ox + (gx - gy) * 32
+			local sy = oy + (gx + gy) * 16 - gz * 32
+			_mouseLoc = Vector2.new(sx, sy)
+			UserInputService.InputChanged:_fire({
+				UserInputType = Enum.UserInputType.MouseMovement,
+				Position = Vector3.new(sx - topInset.X, sy - topInset.Y, 0),
+			}, false)
+			renderSteppedSig:_fire(1 / 60)
+		end
+
 		local function clickGridTile(gx, gy, gz)
 			local sx = ox + (gx - gy) * 32
 			local sy = oy + (gx + gy) * 16 - gz * 32
@@ -786,6 +826,15 @@ do
 				Position = Vector3.new(sx - topInset.X, sy - topInset.Y, 0),
 			}, false)
 		end
+
+		-- 0. Hover empty floor tile (3, 6, z=0): yellow outline MUST become visible at exact (3, 6) diamond coords!
+		hoverGridTile(3, 6, 0)
+		assert(hoverLabel.Visible == true, "Hovering floor tile (3,6) must show yellow TileHoverHighlight!")
+		-- blockhilite (64x32, ax=32, ay=16) at stage (-96, 144) -> Position (-128, 128)!
+		assert(hoverLabel.Position.X.Offset == -128 and hoverLabel.Position.Y.Offset == 128,
+			string.format("TileHoverHighlight at (3,6) misaligned: expected (-128,128), got (%d,%d)!",
+				hoverLabel.Position.X.Offset, hoverLabel.Position.Y.Offset))
+
 		-- 1. Click empty floor tile (3, 6, z=0): player spawns at (0, 6) and walks straight to (3, 6)!
 		clickGridTile(3, 6, 0)
 		for _ = 1, 140 do
@@ -799,7 +848,12 @@ do
 			string.format("Clicking floor tile (3,6) did not walk player to exact tile center (-96,134), got (%d,%d)!",
 				myAv.Position.X.Offset, myAv.Position.Y.Offset))
 
-		-- 2. Click on classic_rug_red tile (6, 6, z=0): must NOT crash (FurniPlacement.getFootprintTiles) & must walk to (6, 6)!
+		-- 2. Hover + click on classic_rug_red tile (6, 6, z=0): yellow outline shows on rug & walks to EXACT (6, 6)!
+		hoverGridTile(6, 6, 0)
+		assert(hoverLabel.Visible == true, "Hovering rug tile (6,6) must show yellow TileHoverHighlight!")
+		assert(hoverLabel.Position.X.Offset == -32 and hoverLabel.Position.Y.Offset == 176,
+			string.format("TileHoverHighlight at rug (6,6) misaligned: expected (-32,176), got (%d,%d)!",
+				hoverLabel.Position.X.Offset, hoverLabel.Position.Y.Offset))
 		clickGridTile(6, 6, 0)
 		for _ = 1, 140 do
 			heartbeatSig:_fire(1 / 30)
@@ -811,6 +865,8 @@ do
 				myAv.Position.X.Offset, myAv.Position.Y.Offset))
 
 		-- 3. Click empty floor tile (6, 4, z=0) immediately beside classic_rug_red (at 5..6, 5..6): must NOT be stolen by rug AABB!
+		hoverGridTile(6, 4, 0)
+		assert(hoverLabel.Visible == true, "Hovering open tile (6,4) beside rug must show yellow TileHoverHighlight!")
 		clickGridTile(6, 4, 0)
 		for _ = 1, 120 do
 			heartbeatSig:_fire(1 / 30)
@@ -904,98 +960,105 @@ for _ = 1, 5 do renderSteppedSig:_fire(1 / 60) end
 zoomBtn.MouseButton1Click:_fire()
 
 -- Milestone 4 Live Verification: Purse starting 200c -> Daily +50c -> Voucher HABLOX2005 (+100c) -> 350c!
-local purseWin = vp:FindFirstChild("Win_purse")
-assert(purseWin ~= nil, "Habbo Purse window missing!")
-local purseVal = purseWin:FindFirstChild("CreditsVal", true)
-assert(purseVal ~= nil and purseVal.Text == "200", "Expected starting Purse CreditsVal 200, got " .. tostring(purseVal and purseVal.Text))
-local claimDailyBtn = purseWin:FindFirstChild("ClaimDaily", true)
-assert(claimDailyBtn ~= nil, "Purse ClaimDaily button missing!")
-claimDailyBtn.MouseButton1Click:_fire()
-assert(purseVal.Text == "250", "Expected Purse CreditsVal 250 after Daily Bonus, got " .. tostring(purseVal.Text))
-local voucherInput = purseWin:FindFirstChild("VoucherInput", true)
-local redeemBtn = purseWin:FindFirstChild("RedeemBtn", true)
-assert(voucherInput ~= nil and redeemBtn ~= nil, "Purse voucher controls missing!")
-voucherInput.Text = "HABLOX2005"
-redeemBtn.MouseButton1Click:_fire()
-assert(purseVal.Text == "350", "Expected Purse CreditsVal 350 after HABLOX2005 voucher, got " .. tostring(purseVal.Text))
-print("OK: Milestone 4 Leather Purse (200c -> Daily +50c -> Voucher HABLOX2005 +100c = 350c), Yellow Console PDA, Spiral Catalogue, Giant Hand & Room Settings verified live!")
+do
+	local purseWin = vp:FindFirstChild("Win_purse")
+	assert(purseWin ~= nil, "Habbo Purse window missing!")
+	local purseVal = purseWin:FindFirstChild("CreditsVal", true)
+	assert(purseVal ~= nil and purseVal.Text == "200", "Expected starting Purse CreditsVal 200, got " .. tostring(purseVal and purseVal.Text))
+	local claimDailyBtn = purseWin:FindFirstChild("ClaimDaily", true)
+	assert(claimDailyBtn ~= nil, "Purse ClaimDaily button missing!")
+	claimDailyBtn.MouseButton1Click:_fire()
+	assert(purseVal.Text == "250", "Expected Purse CreditsVal 250 after Daily Bonus, got " .. tostring(purseVal.Text))
+	local voucherInput = purseWin:FindFirstChild("VoucherInput", true)
+	local redeemBtn = purseWin:FindFirstChild("RedeemBtn", true)
+	assert(voucherInput ~= nil and redeemBtn ~= nil, "Purse voucher controls missing!")
+	voucherInput.Text = "HABLOX2005"
+	redeemBtn.MouseButton1Click:_fire()
+	assert(purseVal.Text == "350", "Expected Purse CreditsVal 350 after HABLOX2005 voucher, got " .. tostring(purseVal.Text))
+	print("OK: Milestone 4 Leather Purse (200c -> Daily +50c -> Voucher HABLOX2005 +100c = 350c), Yellow Console PDA, Spiral Catalogue, Giant Hand & Room Settings verified live!")
+end
 
 -- Simulate returning to Hotel View via Navigator's authentic `<< Hotel view` button & verify HabboUKBackdrop!
-local navHotelViewBtn = vp:FindFirstChild("PubHotelViewBtn", true)
-assert(navHotelViewBtn ~= nil, "Navigator PubHotelViewBtn missing!")
-navHotelViewBtn.MouseButton1Click:_fire()
-for _ = 1, 3 do renderSteppedSig:_fire(1 / 60) end
-local hv = vp:FindFirstChild("HotelView")
-assert(hv ~= nil and hv.Visible == true, "HotelView did not become visible after clicking Hotel button!")
-local bd = hv:FindFirstChild("HabboUKBackdrop", true)
-assert(bd ~= nil and bd.ImageContent ~= nil, "HabboUKBackdrop missing EditableImage content!")
-print("OK: Hotel View verified visible with 720x434 Habbo UK EditableImage backdrop!")
+do
+	local navHotelViewBtn = vp:FindFirstChild("PubHotelViewBtn", true)
+	assert(navHotelViewBtn ~= nil, "Navigator PubHotelViewBtn missing!")
+	navHotelViewBtn.MouseButton1Click:_fire()
+	for _ = 1, 3 do renderSteppedSig:_fire(1 / 60) end
+	local hv = vp:FindFirstChild("HotelView")
+	assert(hv ~= nil and hv.Visible == true, "HotelView did not become visible after clicking Hotel button!")
+	local bd = hv:FindFirstChild("HabboUKBackdrop", true)
+	assert(bd ~= nil and bd.ImageContent ~= nil, "HabboUKBackdrop missing EditableImage content!")
+	print("OK: Hotel View verified visible with 720x434 Habbo UK EditableImage backdrop!")
 
--- Re-enter Welcome Lounge from Hotel View button!
-local enterBtn = hv:FindFirstChild("EnterWelcomeBtn", true)
-assert(enterBtn ~= nil, "HotelView EnterWelcomeBtn missing!")
-enterBtn.MouseButton1Click:_fire()
-for _ = 1, 5 do
-	heartbeatSig:_fire(1 / 60)
-	renderSteppedSig:_fire(1 / 60)
+	-- Re-enter Welcome Lounge from Hotel View button!
+	local enterBtn = hv:FindFirstChild("EnterWelcomeBtn", true)
+	assert(enterBtn ~= nil, "HotelView EnterWelcomeBtn missing!")
+	enterBtn.MouseButton1Click:_fire()
+	for _ = 1, 5 do
+		heartbeatSig:_fire(1 / 60)
+		renderSteppedSig:_fire(1 / 60)
+	end
+	assert(stage.Visible == true and hv.Visible == false, "Failed to re-enter Welcome Lounge from Hotel View!")
+	assert(hv:FindFirstChild("SkyCloud_1", true) ~= nil, "M5 HotelView drifting cloud missing!")
 end
-assert(stage.Visible == true and hv.Visible == false, "Failed to re-enter Welcome Lounge from Hotel View!")
 
 -- Simulate sending a classic chat message + InfoStand wave / sit / dance!
-local chatInput = toolbar:FindFirstChild("ChatInput", true)
-assert(chatInput ~= nil, "Toolbar ChatInput missing!")
-chatInput.Text = "Welcome to Hablox 2005! :)"
-chatInput.FocusLost:_fire(true)
-local infoStand = vp:FindFirstChild("InfoStand")
-assert(infoStand ~= nil, "Floating InfoStand missing!")
-infoStand:FindFirstChild("Wave", true).MouseButton1Click:_fire()
-infoStand:FindFirstChild("Dance", true).MouseButton1Click:_fire()
-infoStand:FindFirstChild("Badges", true).MouseButton1Click:_fire()
-for _ = 1, 12 do
-	heartbeatSig:_fire(1 / 60)
-	renderSteppedSig:_fire(1 / 60)
-end
-local bubbles = vp:FindFirstChild("ChatBubbles")
-assert(bubbles ~= nil and #bubbles:GetChildren() >= 1, "Chat balloon did not spawn on chat submit!")
-local firstBalloon = bubbles:GetChildren()[1]
-assert(firstBalloon:FindFirstChild("BalloonLeft") ~= nil and firstBalloon:FindFirstChild("BalloonRight") ~= nil,
-	"Chat balloon missing authentic left/right caps!")
+do
+	local chatInput = toolbar:FindFirstChild("ChatInput", true)
+	assert(chatInput ~= nil, "Toolbar ChatInput missing!")
+	chatInput.Text = "Welcome to Hablox 2005! :)"
+	chatInput.FocusLost:_fire(true)
+	local infoStand = vp:FindFirstChild("InfoStand")
+	assert(infoStand ~= nil, "Floating InfoStand missing!")
+	infoStand:FindFirstChild("Wave", true).MouseButton1Click:_fire()
+	infoStand:FindFirstChild("Dance", true).MouseButton1Click:_fire()
+	infoStand:FindFirstChild("Badges", true).MouseButton1Click:_fire()
+	for _ = 1, 12 do
+		heartbeatSig:_fire(1 / 60)
+		renderSteppedSig:_fire(1 / 60)
+	end
+	local bubbles = vp:FindFirstChild("ChatBubbles")
+	assert(bubbles ~= nil and #bubbles:GetChildren() >= 1, "Chat balloon did not spawn on chat submit!")
+	local firstBalloon = bubbles:GetChildren()[1]
+	assert(firstBalloon:FindFirstChild("BalloonLeft") ~= nil and firstBalloon:FindFirstChild("BalloonRight") ~= nil,
+		"Chat balloon missing authentic left/right caps!")
 
--- Milestone 5 live checks: Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, and Frank NPC bot reply!
-assert(vp:FindFirstChild("RoomTransitionOverlay") ~= nil, "M5 RoomTransition overlay missing!")
-assert(hv:FindFirstChild("SkyCloud_1", true) ~= nil, "M5 HotelView drifting cloud missing!")
-local catWin = vp:FindFirstChild("Win_catalog", true)
-assert(catWin ~= nil, "Catalog window missing!")
-for _, tabName in { "Tab_Lodge", "Tab_Candy", "Tab_Rares" } do
-	local tabBtn = catWin:FindFirstChild(tabName, true)
-	assert(tabBtn ~= nil, "M5 Catalog tab missing: " .. tabName)
-	tabBtn.MouseButton1Click:_fire()
-end
-chatInput.Text = "hello frank"
-chatInput.FocusLost:_fire(true)
-for _ = 1, 6 do
-	heartbeatSig:_fire(1 / 60)
-	renderSteppedSig:_fire(1 / 60)
-end
-assert(#bubbles:GetChildren() >= 2, "M5 Frank NPC bot did not reply with a chat balloon!")
-print("OK: Milestone 5 live checks (Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, Frank NPC bot reply) verified!")
+	-- Milestone 5 live checks: Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, and Frank NPC bot reply!
+	assert(vp:FindFirstChild("RoomTransitionOverlay") ~= nil, "M5 RoomTransition overlay missing!")
+	local catWin = vp:FindFirstChild("Win_catalog", true)
+	assert(catWin ~= nil, "Catalog window missing!")
+	for _, tabName in { "Tab_Lodge", "Tab_Candy", "Tab_Rares" } do
+		local tabBtn = catWin:FindFirstChild(tabName, true)
+		assert(tabBtn ~= nil, "M5 Catalog tab missing: " .. tabName)
+		tabBtn.MouseButton1Click:_fire()
+	end
+	chatInput.Text = "hello frank"
+	chatInput.FocusLost:_fire(true)
+	for _ = 1, 6 do
+		heartbeatSig:_fire(1 / 60)
+		renderSteppedSig:_fire(1 / 60)
+	end
+	assert(#bubbles:GetChildren() >= 2, "M5 Frank NPC bot did not reply with a chat balloon!")
+	print("OK: Milestone 5 live checks (Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, Frank NPC bot reply) verified!")
 
--- 1:1 Authentic Habbo Shockwave Overhaul live checks!
-local topHdr = vp:FindFirstChild("TopHeaderBar")
-assert(topHdr ~= nil, "Corner TopHeaderBar utility cluster missing!")
-local hdrSoundBtn = topHdr:FindFirstChild("HeaderSoundBtn", true)
-assert(hdrSoundBtn ~= nil, "HeaderSoundBtn missing!")
-hdrSoundBtn.MouseButton1Click:_fire()
-assert(hdrSoundBtn.Text == "SFX: OFF", "TopHeaderBar SFX mute toggle did not update to SFX: OFF!")
-hdrSoundBtn.MouseButton1Click:_fire()
-assert(hdrSoundBtn.Text == "SFX: ON", "TopHeaderBar SFX unmute toggle did not update to SFX: ON!")
-local infoBadgeBtn = infoStand:FindFirstChild("Badges", true)
-assert(infoBadgeBtn ~= nil, "InfoStand Badges button missing!")
-infoBadgeBtn.MouseButton1Click:_fire()
-assert(hv:FindFirstChild("HotelBlackBar") ~= nil, "1:1 HotelView 56px black dock missing!")
-assert(hv:FindFirstChild("HabboCornerRibbon") ~= nil, "1:1 HotelView authentic corner_element yellow ribbon missing!")
-assert(catWin:FindFirstChild("FrontpageArea", true) ~= nil and catWin:FindFirstChild("FunkyStarburst", true) ~= nil,
-	"1:1 Catalogue Frontpage + FunkyStarburst missing!")
+	-- 1:1 Authentic Habbo Shockwave Overhaul live checks!
+	local topHdr = vp:FindFirstChild("TopHeaderBar")
+	assert(topHdr ~= nil, "Corner TopHeaderBar utility cluster missing!")
+	local hdrSoundBtn = topHdr:FindFirstChild("HeaderSoundBtn", true)
+	assert(hdrSoundBtn ~= nil, "HeaderSoundBtn missing!")
+	hdrSoundBtn.MouseButton1Click:_fire()
+	assert(hdrSoundBtn.Text == "SFX: OFF", "TopHeaderBar SFX mute toggle did not update to SFX: OFF!")
+	hdrSoundBtn.MouseButton1Click:_fire()
+	assert(hdrSoundBtn.Text == "SFX: ON", "TopHeaderBar SFX unmute toggle did not update to SFX: ON!")
+	local infoBadgeBtn = infoStand:FindFirstChild("Badges", true)
+	assert(infoBadgeBtn ~= nil, "InfoStand Badges button missing!")
+	infoBadgeBtn.MouseButton1Click:_fire()
+	local hvCheck = vp:FindFirstChild("HotelView")
+	assert(hvCheck ~= nil and hvCheck:FindFirstChild("HotelBlackBar") ~= nil, "1:1 HotelView 56px black dock missing!")
+	assert(hvCheck:FindFirstChild("HabboCornerRibbon") ~= nil, "1:1 HotelView authentic corner_element yellow ribbon missing!")
+	assert(catWin:FindFirstChild("FrontpageArea", true) ~= nil and catWin:FindFirstChild("FunkyStarburst", true) ~= nil,
+		"1:1 Catalogue Frontpage + FunkyStarburst missing!")
+end
 do
 	local conWin = vp:FindFirstChild("Win_console", true)
 	assert(conWin ~= nil and conWin:FindFirstChild("ConTL", true) ~= nil, "1:1 Console 9-slice rounded PDA frame missing!")
@@ -1041,6 +1104,7 @@ do
 	local wardWin = vp:FindFirstChild("Win_wardrobe", true)
 	assert(wardWin ~= nil and wardWin:FindFirstChild("InfoPlate", true) ~= nil, "1:1 Wardrobe real V7 avatar + info_plate missing!")
 	local handWin = vp:FindFirstChild("Win_hand", true)
+	local topHdr = vp:FindFirstChild("TopHeaderBar")
 	assert(handWin ~= nil and handWin:FindFirstChild("GiantHandSprite", true) ~= nil, "1:1 Giant Hand sprite missing!")
 	assert(handWin.ClipsDescendants == true and handWin.AnchorPoint.X == 1 and handWin.AnchorPoint.Y == 0, "1:1 Giant Hand must be clipped and anchored flush top-right!")
 	local slideFrame = handWin:FindFirstChild("HandSlideFrame", true)
@@ -1085,12 +1149,16 @@ assert(theatreRow.ZIndex >= 601000, string.format("Navigator expanded room row Z
 local navGridMid = navWin:FindFirstChild("GridMid", true)
 assert(navGridMid ~= nil and navGridMid.ImageRectSize.X >= 100, "WindowManager GridMid titlebar dots must use tiled sprite, not stretched 2px!")
 -- Verify 1:1 InfoStand (ZIndex >= 580000, native 162x19 NameBg, drop shadow Part_sd, AddFriend/Trade buttons)
-assert(infoStand.ZIndex >= 580000, string.format("InfoStand ZIndex must be >= 580000 above RoomStage (got %d)!", infoStand.ZIndex))
-assert(infoStand:FindFirstChild("Part_sd", true) ~= nil, "InfoStand missing real V7 avatar drop shadow Part_sd!")
-assert(infoStand:FindFirstChild("AddFriend", true) ~= nil and infoStand:FindFirstChild("Trade", true) ~= nil, "InfoStand missing AddFriend/Trade action buttons!")
+do
+	local infoStand = vp:FindFirstChild("InfoStand")
+	assert(infoStand ~= nil and infoStand.ZIndex >= 580000, string.format("InfoStand ZIndex must be >= 580000 above RoomStage (got %d)!", infoStand and infoStand.ZIndex or -1))
+	assert(infoStand:FindFirstChild("Part_sd", true) ~= nil, "InfoStand missing real V7 avatar drop shadow Part_sd!")
+	assert(infoStand:FindFirstChild("AddFriend", true) ~= nil and infoStand:FindFirstChild("Trade", true) ~= nil, "InfoStand missing AddFriend/Trade action buttons!")
+end
 -- Verify 1:1 Habbo Purse & Hotel Navigator centering
 do
-	assert(purseWin:FindFirstChild("UpperFlap", true) ~= nil, "Habbo Purse missing #CDB98C UpperFlap inner leather lining!")
+	local purseWin = vp:FindFirstChild("Win_purse")
+	assert(purseWin ~= nil and purseWin:FindFirstChild("UpperFlap", true) ~= nil, "Habbo Purse missing #CDB98C UpperFlap inner leather lining!")
 	assert(purseWin:FindFirstChild("CreditsLcd", true) == nil, "Habbo Purse must NOT have a black box behind the credits number!")
 	local coinsPile = purseWin:FindFirstChild("CoinsPile", true)
 	assert(coinsPile ~= nil and coinsPile.Position.X.Offset == 0, "Habbo Purse CoinsPile must be flush-left at x=0!")

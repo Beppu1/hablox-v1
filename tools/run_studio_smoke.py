@@ -1276,6 +1276,48 @@ do
 	assert(floorLayer ~= nil and floorLayer:FindFirstChild("FootprintHighlight_1") ~= nil and floorLayer:FindFirstChild("FootprintHighlight_4") ~= nil,
 		"FloorWallView multi-tile FootprintHighlight_* overlays missing!")
 end
+do
+	-- Verify 1:1 Habbo Catalogue Overhaul across all 5 page layouts (Frontpage, Spaces, Plasto, Trophies, Standard/Rares pagination)!
+	local catWin = vp:FindFirstChild("Win_catalog", true)
+	assert(catWin:FindFirstChild("FrontpageCoins", true) ~= nil and catWin:FindFirstChild("FrontpagePaint", true) ~= nil,
+		"Frontpage missing authentic gold coins or paint bucket artwork!")
+	-- Spaces virtual room previewer (image-29.png)
+	catWin:FindFirstChild("Tab_Spaces", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("SpacesArea", true).Visible == true, "SpacesArea not visible on Tab_Spaces!")
+	assert(catWin:FindFirstChild("VirtualRoomPreview", true) ~= nil and catWin:FindFirstChild("BuyWallBtn", true) ~= nil,
+		"Spaces virtual room previewer missing!")
+	-- Plasto shape + 12-colour picker (image-35.png)
+	catWin:FindFirstChild("Tab_Plasto", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("PlastoArea", true).Visible == true, "PlastoArea not visible on Tab_Plasto!")
+	catWin:FindFirstChild("PlastoShape_pod", true).MouseButton1Click:_fire()
+	catWin:FindFirstChild("PlastoColor_purple", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("PlastoName", true).Text == "Purple Pod Chair",
+		"Plasto shape+colour picker failed to switch to Purple Pod Chair!")
+	-- Trophies engraved builder (image-36.png)
+	catWin:FindFirstChild("Tab_Trophies", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("TrophiesArea", true).Visible == true, "TrophiesArea not visible on Tab_Trophies!")
+	assert(catWin:FindFirstChild("TrophyInscription", true) ~= nil, "Trophies missing permanent inscription TextBox!")
+	catWin:FindFirstChild("TrophyMetal_bronze", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("TrophyPrice", true).Text == "10 Credits",
+		"Trophy Bronze medal seal failed to select Bronze Trophy (10 Credits)!")
+	-- Rares 3x5 pagination + frameless preview + single cat_price_box (image-37.png)
+	catWin:FindFirstChild("Tab_Rares", true).MouseButton1Click:_fire()
+	local pageNav = catWin:FindFirstChild("PageNav", true)
+	assert(pageNav ~= nil and pageNav.Visible == true, "Rares (>15 items) must show circular pagination arrows!")
+	assert(catWin:FindFirstChild("PageLabel", true).Text == "page\n1/2", "Rares should start on page 1/2!")
+	catWin:FindFirstChild("PageNext", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("PageLabel", true).Text == "page\n2/2", "Rares PageNext failed to advance to page 2/2!")
+	assert(catWin:FindFirstChild("Slot_pillar_doric", true) ~= nil, "Rares page 2/2 missing Doric Pillar!")
+	catWin:FindFirstChild("PagePrev", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("PreviewStage", true).BackgroundTransparency == 1,
+		"Selected furni preview must float framelessly on paper (no bordered gray box like image-37.png)!")
+	-- Club Shop starburst + Candy no-pagination (images 30 & 33)
+	catWin:FindFirstChild("Tab_Habbo Club", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("ClubStarburst", true).Visible == true, "Club Shop missing 'For Habbo Club members only!' starburst!")
+	catWin:FindFirstChild("Tab_Candy", true).MouseButton1Click:_fire()
+	assert(pageNav.Visible == false, "Candy (<=15 items) should hide pagination arrows!")
+	catWin:FindFirstChild("Tab_Frontpage", true).MouseButton1Click:_fire()
+end
 -- Verify 1:1 Habbo Purse & Hotel Navigator centering
 do
 	local purseWin = vp:FindFirstChild("Win_purse")

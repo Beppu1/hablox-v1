@@ -7,24 +7,15 @@
 	  * Left (325x436): `#EFEFEF` spiral-bound notebook with real metal spiral coil (`cat_beam`),
 	    dithered spiral shadow (`cat_beam_sd`), authentic stacked bottom page edge (`cat_page_btm`),
 	    and exact `305x403` content clientrect at `(10, 31)`
-	  * Right (`x=301..442`, `y=14..426`): steel-blue `#6794A7` drawer with dotted drag grille,
-	    single `[X]` close button at `(419, 21)`, 18-row (`378px`) scrollable classic tab index at
-	    `(325, 40)`, authentic 15px Habbo pixel scrollbar (`▲` / `≡` thumb / `▼`) at `(424, 40)`,
-	    and seamless `#EFEFEF` active-tab paper bridge
+	  * Right (`x=301..442`, `y=14..426`): steel-blue `#6794A7` drawer with Sulake `grid_tm_tile`
+	    drag grille, single `[X]` (`btn_close_up`) at `(421, 21)`, 18-row (`378px`) scrollable classic
+	    bold-Volter tab index at `(325, 40)` with crisp 1px `#999999` dividers, authentic 15px Habbo
+	    pixel scrollbar (`▲` / `≡` thumb / `▼`) at `(424, 40)`, and seamless `#EFEFEF` active-tab bridge
 	- 100% Volter (Goldfish) 9px Regular & Bold typography across every label, button, tab & TextBox
 	- Complete 21 authentic classic Habbo categories (Frontpage, Spaces, Rares, Habbo Club, Area,
 	  Candy, Iced, Lodge, Mode, Plastic, Pura, Love, Bathroom, Asian, Plants, Rugs, Accessories,
 	  Trophies, Sports, Teleports, Rollers)
-	- Exact 1:1 Sulake `.window` layouts:
-	  1. `ctlg_frontpage2`: Hero banner, yellow starburst ("Need some Funky Furni for your Habbo room?"),
-	     paint/wallpaper art (`cat_fp_pic4`), gold coins (`cat_fp_coins`), and authentic copy + Buy Credits link
-	  2. `ctlg_spaces`: Authentic Sulake chrome (`cat_sp_bg_left/mid/right`, `cat_pl_bg_bar`, `cat_sp_prev_mask`),
-	     pure solid Plain walls + all 19 authentic wall patterns (140+ colours) & 6 floor patterns (64 colours),
-	     exact `VirtualRoomPreview` (`wall_l (1,1)`, `wall_r (67,1)`, `floor (1,59)`), instant live room apply
-	  3. `ctlg_plasto`: Authentic Sulake chrome (`cat_pl_bg_left/mid/right/bar`), 3x2 shapes + 4x3 colour swatches
-	  4. `ctlg_trophies`: Trophy model carousel + Gold/Silver/Bronze seals + engraved Volter dedication TextBox
-	  5. `ctlg_layout2`: 3x5 (15-slot) `40x40` grid at 39px pitch, `< page X/Y >` arrows (only when >15 items),
-	     frameless 1:1 furni preview (with Club Shop HC starburst), wrapped Name/Desc, and single `cat_price_box`
+	- Exact 1:1 native-scale Sulake sprites (zero stretching, zero missing keys, zero misplaced assets!)
 ]]
 
 local Players = game:GetService("Players")
@@ -33,6 +24,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local FurniCatalog = require(Shared.Furniture.FurniCatalog)
 local RoomStyles = require(Shared.Config.RoomStyles)
+local RealV7AtlasMeta = require(Shared.Assets.RealV7AtlasMeta)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local WindowManager = require(script.Parent.WindowManager)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
@@ -91,7 +83,7 @@ type CatalogState = {
 	_teaserImg: ImageLabel,
 	_teaserStarburst: ImageLabel,
 	_teaserHint: TextLabel,
-	_gridSlots: { { btn: TextButton, bg: ImageLabel, thumb: ImageLabel } },
+	_gridSlots: { { btn: TextButton, bg: ImageLabel, emptyBg: Frame, thumb: ImageLabel } },
 	_pageNavWrap: Frame,
 	_pageLabel: TextLabel,
 	_pagePrevBtn: ImageButton,
@@ -136,6 +128,7 @@ type CatalogState = {
 	-- Lazy cat_pages hydration
 	_catPagesHydrated: boolean,
 	_hydrateCatPages: () -> (),
+	_syncScrollThumbAndBridge: () -> (),
 }
 
 local CatalogWindow = {}
@@ -144,8 +137,8 @@ CatalogWindow.__index = CatalogWindow
 -- Complete authentic 2005-2007 Habbo Catalogue tab index (21 tabs, scrollable via authentic 15px pixel scrollbar)
 local TABS = {
 	"Frontpage",
-	"Spaces",
 	"Rares",
+	"Spaces",
 	"Habbo Club",
 	"Area",
 	"Candy",
@@ -168,9 +161,9 @@ local TABS = {
 
 local TAB_LABELS: { [string]: string } = {
 	Frontpage = "Frontpage",
-	Spaces = "Spaces",
 	Rares = "Rares",
-	["Habbo Club"] = "Habbo Club",
+	Spaces = "Spaces",
+	["Habbo Club"] = "Club Shop",
 	Area = "Area",
 	Candy = "Candy",
 	Iced = "Iced",
@@ -190,7 +183,6 @@ local TAB_LABELS: { [string]: string } = {
 	Rollers = "Rollers",
 }
 
--- Authentic classic tabs that curate specialized items directly from FurniCatalog
 local VIRTUAL_TAB_ITEMS: { [string]: { string } } = {
 	Pura = {
 		"classic_lamp",
@@ -402,6 +394,38 @@ local function formatCredits(price: number): string
 	return string.format("%d Credits", price)
 end
 
+-- Determine exact owning atlas (`ui_chrome` vs lazy `cat_pages`) directly from RealV7AtlasMeta
+local function isUiChromeSprite(key: string): boolean
+	return RealV7AtlasMeta.Atlases.ui_chrome[key] ~= nil
+end
+
+-- Apply any sprite (`ui_chrome` or `cat_pages`) at exact native 1:1 pixel dimensions centered in (boxX, boxY, boxW, boxH)
+-- Prevents RealV7SpriteCache's `ScaleType = Stretch` from EVER distorting banners, teasers, or icons!
+local function applyNativeSpriteInBox(
+	img: ImageLabel | ImageButton,
+	key: string,
+	boxX: number,
+	boxY: number,
+	boxW: number,
+	boxH: number,
+	tint: Color3?
+): RealV7AtlasMeta.SpriteRect?
+	local atlasName = if isUiChromeSprite(key) then "ui_chrome" else "cat_pages"
+	local rect = RealV7SpriteCache.applySprite(img :: ImageLabel, atlasName, key, tint)
+	if rect == nil then
+		return nil
+	end
+	local scale = math.min(1, boxW / math.max(1, rect.w), boxH / math.max(1, rect.h))
+	local rw = math.max(1, math.round(rect.w * scale))
+	local rh = math.max(1, math.round(rect.h * scale))
+	img.Size = UDim2.fromOffset(rw, rh)
+	img.Position = UDim2.fromOffset(
+		boxX + math.floor((boxW - rw) * 0.5),
+		boxY + math.floor((boxH - rh) * 0.5)
+	)
+	return rect
+end
+
 -- Crisp Volter 9px label helper with explicit pixel dimensions (prevents hidden 0x0 misalignment!)
 local function makeVolterLabel(
 	parent: Instance,
@@ -513,49 +537,6 @@ local function makeCatalogBuyBtn(
 		bg.BackgroundColor3 = Color3.fromRGB(234, 234, 234)
 	end)
 
-	return btn
-end
-
--- Crisp 13x13 pixel Habbo arrow button (`catalog_spaces_arrow_rect`, exact `ctlg_spaces.window` 13x13!)
-local function makeSpacesArrowBtn(
-	parent: Instance,
-	name: string,
-	isRight: boolean,
-	pos: UDim2,
-	zOff: number
-): TextButton
-	local btn = Instance.new("TextButton")
-	btn.Name = name
-	btn.Text = ""
-	btn.Size = UDim2.fromOffset(13, 13)
-	btn.Position = pos
-	btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	btn.BorderSizePixel = 1
-	btn.BorderColor3 = Color3.fromRGB(0, 0, 0)
-	btn.AutoButtonColor = false
-	btn:SetAttribute("ZOffset", zOff)
-	btn.Parent = parent
-
-	-- Pixel-crisp 1:1 triangle arrow (4px wide, 7px tall centered inside 13x13)
-	for col = 0, 3 do
-		local h = 7 - col * 2
-		local px = if isRight then (4 + col) else (7 - col)
-		local bar = Instance.new("Frame")
-		bar.Name = "Tri" .. tostring(col)
-		bar.Size = UDim2.fromOffset(1, h)
-		bar.Position = UDim2.fromOffset(px, 3 + col)
-		bar.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-		bar.BorderSizePixel = 0
-		bar:SetAttribute("ZOffset", zOff + 1)
-		bar.Parent = btn
-	end
-
-	btn.MouseEnter:Connect(function()
-		btn.BackgroundColor3 = Color3.fromRGB(232, 232, 232)
-	end)
-	btn.MouseLeave:Connect(function()
-		btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	end)
 	return btn
 end
 
@@ -704,11 +685,11 @@ function CatalogWindow.new(
 	local win = windowManager:createCustomWindow("catalog", 446, 447, 175, 42)
 	local body = win.body
 
-	-- Lazy `cat_pages` hydration hook (0 extra boot EditableImages!)
-	local lazySpriteBindings: { () -> () } = {}
-	local function bindCatPageSprite(img: ImageLabel | ImageButton, key: string, tint: Color3?)
-		table.insert(lazySpriteBindings, function()
-			RealV7SpriteCache.applySprite(img, "cat_pages", key, tint)
+	-- Lazy `cat_pages` hydration list (ONLY for sprites residing in `cat_pages` — keeps boot EditableImages at 7!)
+	local lazyBindings: { () -> () } = {}
+	local function bindLazyCatPageSprite(img: ImageLabel | ImageButton, key: string, tint: Color3?)
+		table.insert(lazyBindings, function()
+			RealV7SpriteCache.applySprite(img :: ImageLabel, "cat_pages", key, tint)
 		end)
 	end
 
@@ -764,10 +745,10 @@ function CatalogWindow.new(
 	rdTopHi:SetAttribute("ZOffset", 2)
 	rdTopHi.Parent = rightDrawer
 
-	-- Authentic Sulake dotted titlebar drag grille on right drawer (`x=327, y=19, w=96, h=17`)
+	-- Authentic Sulake dotted drag grille on right drawer (`x=327..415`, cleanly stopping before `[X]` at `421`!)
 	local drawerDragBar = Instance.new("Frame")
 	drawerDragBar.Name = "DrawerDragBar"
-	drawerDragBar.Size = UDim2.fromOffset(112, 21)
+	drawerDragBar.Size = UDim2.fromOffset(90, 21)
 	drawerDragBar.Position = UDim2.fromOffset(327, 17)
 	drawerDragBar.BackgroundTransparency = 1
 	drawerDragBar.Active = true
@@ -776,24 +757,24 @@ function CatalogWindow.new(
 
 	local grilleImg = Instance.new("ImageLabel")
 	grilleImg.Name = "DrawerGrille"
-	grilleImg.Size = UDim2.fromOffset(96, 17)
+	grilleImg.Size = UDim2.fromOffset(88, 17)
 	grilleImg.Position = UDim2.fromOffset(0, 2)
 	grilleImg.BackgroundTransparency = 1
 	grilleImg:SetAttribute("ZOffset", 4)
 	grilleImg.Parent = drawerDragBar
 	local grilleTile = RealV7SpriteCache.getRect("ui_chrome", "grid_tm_tile")
 	if grilleTile ~= nil then
-		RealV7SpriteCache.applyAtlasRect(grilleImg, "ui_chrome", grilleTile.x, grilleTile.y, 96, 17)
+		RealV7SpriteCache.applyAtlasRect(grilleImg, "ui_chrome", grilleTile.x, grilleTile.y, 88, 17)
 	else
 		RealV7SpriteCache.applySprite(grilleImg, "ui_chrome", "grid_tm")
 	end
 
-	-- Authentic single `[X]` close button at `(419, 21)` `13x13`
+	-- Authentic single `[X]` close button at `(421, 21)` `13x13` (zero overlap with grille!)
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "CloseBtn"
 	closeBtn.Text = ""
 	closeBtn.Size = UDim2.fromOffset(13, 13)
-	closeBtn.Position = UDim2.fromOffset(419, 21)
+	closeBtn.Position = UDim2.fromOffset(421, 21)
 	closeBtn.BackgroundColor3 = Color3.fromRGB(103, 148, 167)
 	closeBtn.BorderSizePixel = 1
 	closeBtn.BorderColor3 = Color3.fromRGB(0, 0, 0)
@@ -835,9 +816,9 @@ function CatalogWindow.new(
 	pageBottomStack.BorderSizePixel = 0
 	pageBottomStack:SetAttribute("ZOffset", 4)
 	pageBottomStack.Parent = body
-	bindCatPageSprite(pageBottomStack, "cat_page_btm")
+	bindLazyCatPageSprite(pageBottomStack, "cat_page_btm")
 
-	-- Authentic spiral metal coil (`cat_beam` at `(8, 0) 309x29`) + dotted top shadow (`cat_beam_sd`)
+	-- Authentic spiral metal coil (`cat_beam` 309x29) + dotted top shadow (`cat_beam_sd` 309x6) from resident `ui_chrome`!
 	local beamShadow = Instance.new("ImageLabel")
 	beamShadow.Name = "SpiralBeamShadow"
 	beamShadow.Size = UDim2.fromOffset(309, 6)
@@ -860,7 +841,7 @@ function CatalogWindow.new(
 	win:attachDragHandle(spiralBeam)
 	win:attachDragHandle(drawerDragBar)
 
-	-- Exact `habbo_catalogue.window` content clientrect: `(10, 31, 305, 403)` relative to win.frame
+	-- Exact `habbo_catalogue.window` content clientrect: `(10, 31, 305, 403)` relative to body
 	-- Inside pageFrame (which starts at y=7): `(10, 24)` size `305x403`!
 	local contentRect = Instance.new("Frame")
 	contentRect.Name = "PageClientRect"
@@ -872,13 +853,12 @@ function CatalogWindow.new(
 	contentRect:SetAttribute("ZOffset", 4)
 	contentRect.Parent = pageFrame
 
-	-- Shared page headline banner (`(9, 4) 286x60` inside clientrect for every non-frontpage tab!)
+	-- Shared page headline banner (sized natively inside `(9, 4, 286, 60)` — ZERO stretching!)
 	local headlineImg = Instance.new("ImageLabel")
 	headlineImg.Name = "HeadlineBanner"
 	headlineImg.Size = UDim2.fromOffset(286, 60)
 	headlineImg.Position = UDim2.fromOffset(9, 4)
 	headlineImg.BackgroundTransparency = 1
-	headlineImg.ScaleType = Enum.ScaleType.Fit
 	headlineImg.Visible = false
 	headlineImg:SetAttribute("ZOffset", 5)
 	headlineImg.Parent = contentRect
@@ -888,36 +868,47 @@ function CatalogWindow.new(
 	-- =========================================================================
 	local totalCanvasH = #TABS * TAB_ROW_H
 	local needsScroll = totalCanvasH > TAB_VIEW_H
-	local tabColW = if needsScroll then 97 else 109
+	local tabColW = if needsScroll then 98 else 113
+
+	-- Crisp 1px black outer frame wrapping the tab column (matches `image-39.png` & `image-29.png`!)
+	local tabListFrame = Instance.new("Frame")
+	tabListFrame.Name = "TabListFrame"
+	tabListFrame.Size = UDim2.fromOffset(tabColW, TAB_VIEW_H)
+	tabListFrame.Position = UDim2.fromOffset(325, 40)
+	tabListFrame.BackgroundColor3 = TAB_IDLE_BG
+	tabListFrame.BorderSizePixel = 1
+	tabListFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	tabListFrame:SetAttribute("ZOffset", 5)
+	tabListFrame.Parent = body
 
 	local tabsWrap = Instance.new("ScrollingFrame")
 	tabsWrap.Name = "TabsWrap"
 	tabsWrap.Size = UDim2.fromOffset(tabColW, TAB_VIEW_H)
-	tabsWrap.Position = UDim2.fromOffset(325, 40)
+	tabsWrap.Position = UDim2.fromOffset(0, 0)
 	tabsWrap.BackgroundTransparency = 1
 	tabsWrap.BorderSizePixel = 0
 	tabsWrap.ScrollBarThickness = 0 -- Replaced by authentic 15px Habbo pixel scrollbar!
 	tabsWrap.CanvasSize = UDim2.fromOffset(0, totalCanvasH)
 	tabsWrap.CanvasPosition = Vector2.new(0, 0)
 	tabsWrap.ClipsDescendants = true
-	tabsWrap:SetAttribute("ZOffset", 5)
-	tabsWrap.Parent = body
+	tabsWrap:SetAttribute("ZOffset", 6)
+	tabsWrap.Parent = tabListFrame
 
-	-- Seamless 3px `#EFEFEF` bridge over the pageFrame right border so active tab flows seamlessly into open paper!
+	-- Seamless 3px `#EFEFEF` bridge over the pageFrame/tabListFrame border so active tab flows cleanly into open paper!
 	local activeTabBridge = Instance.new("Frame")
 	activeTabBridge.Name = "ActiveTabBridge"
-	activeTabBridge.Size = UDim2.fromOffset(3, TAB_ROW_H - 2)
-	activeTabBridge.Position = UDim2.fromOffset(323, 41)
+	activeTabBridge.Size = UDim2.fromOffset(3, TAB_ROW_H - 1)
+	activeTabBridge.Position = UDim2.fromOffset(323, 40)
 	activeTabBridge.BackgroundColor3 = PAPER_BG
 	activeTabBridge.BorderSizePixel = 0
 	activeTabBridge:SetAttribute("ZOffset", 11)
 	activeTabBridge.Parent = body
 
-	-- Authentic 15px Habbo classic vertical pixel scrollbar (`x=424, y=40, w=15, h=378`)
+	-- Authentic 15px Habbo classic vertical pixel scrollbar (`x=423, y=40, w=15, h=378`)
 	local scrollWrap = Instance.new("Frame")
 	scrollWrap.Name = "TabScrollbar"
 	scrollWrap.Size = UDim2.fromOffset(15, TAB_VIEW_H)
-	scrollWrap.Position = UDim2.fromOffset(424, 40)
+	scrollWrap.Position = UDim2.fromOffset(423, 40)
 	scrollWrap.BackgroundColor3 = Color3.fromRGB(214, 214, 214)
 	scrollWrap.BorderSizePixel = 1
 	scrollWrap.BorderColor3 = Color3.fromRGB(0, 0, 0)
@@ -972,9 +963,9 @@ function CatalogWindow.new(
 		tabBtn.Size = UDim2.fromOffset(tabColW, TAB_ROW_H)
 		tabBtn.Position = UDim2.fromOffset(0, (i - 1) * TAB_ROW_H)
 		tabBtn.BackgroundColor3 = TAB_IDLE_BG
-		tabBtn.BorderSizePixel = 1
-		tabBtn.BorderColor3 = Color3.fromRGB(0, 0, 0)
-		tabBtn.Font = ClassicTheme.FontMain
+		tabBtn.BorderSizePixel = 0
+		-- All tab names in authentic `image-39.png` & `image-29.png` are BOLD Volter!
+		tabBtn.Font = ClassicTheme.FontBold
 		tabBtn.Text = TAB_LABELS[tabName] or tabName
 		tabBtn.TextSize = 10
 		tabBtn.TextColor3 = Color3.fromRGB(0, 0, 0)
@@ -982,7 +973,8 @@ function CatalogWindow.new(
 		tabBtn.TextYAlignment = Enum.TextYAlignment.Center
 		tabBtn.TextTruncate = Enum.TextTruncate.AtEnd
 		tabBtn.AutoButtonColor = false
-		tabBtn:SetAttribute("ZOffset", 6)
+		tabBtn:SetAttribute("VolterBold", true)
+		tabBtn:SetAttribute("ZOffset", 7)
 
 		local pad = Instance.new("UIPadding")
 		pad.Name = "UIPadding"
@@ -990,12 +982,22 @@ function CatalogWindow.new(
 		pad.PaddingRight = UDim.new(0, 4)
 		pad.Parent = tabBtn
 
+		-- Crisp 1px `#999999` horizontal row divider matching `image-39.png` & `image-29.png`!
+		local div = Instance.new("Frame")
+		div.Name = "Divider"
+		div.Size = UDim2.fromOffset(tabColW, 1)
+		div.Position = UDim2.fromOffset(0, TAB_ROW_H - 1)
+		div.BackgroundColor3 = Color3.fromRGB(153, 153, 153)
+		div.BorderSizePixel = 0
+		div:SetAttribute("ZOffset", 8)
+		div.Parent = tabBtn
+
 		tabBtn.Parent = tabsWrap
 		tabButtons[tabName] = tabBtn
 	end
 
 	-- =========================================================================
-	-- 4. LAYOUT 1: FRONTPAGE (`ctlg_frontpage2.window` + exact `image-39.png`)
+	-- 4. LAYOUT 1: FRONTPAGE (`ctlg_frontpage2.window` + EXACT `image-39.png`!)
 	-- =========================================================================
 	local frontpageArea = Instance.new("Frame")
 	frontpageArea.Name = "FrontpageArea"
@@ -1005,62 +1007,55 @@ function CatalogWindow.new(
 	frontpageArea:SetAttribute("ZOffset", 5)
 	frontpageArea.Parent = contentRect
 
+	-- Exact native `292x147` Frontpage Hero Banner (`cat_hdr_frontpage` in resident `ui_chrome`!)
 	local fpHeader = Instance.new("ImageLabel")
 	fpHeader.Name = "FrontpageHeader"
-	fpHeader.Size = UDim2.fromOffset(292, 150)
-	fpHeader.Position = UDim2.fromOffset(6, 4)
 	fpHeader.BackgroundTransparency = 1
-	fpHeader.ScaleType = Enum.ScaleType.Fit
 	fpHeader:SetAttribute("ZOffset", 6)
 	fpHeader.Parent = frontpageArea
-	bindCatPageSprite(fpHeader, "cat_fp_header")
+	applyNativeSpriteInBox(fpHeader, "cat_hdr_frontpage", 6, 4, 292, 150)
 
-	-- Exact yellow starburst at `(164, 104) 140x64` ("Need some Funky Furni for your Habbo room?" per image-39.png!)
+	-- Exact native `135x61` yellow starburst (`cat_starburst` in resident `ui_chrome`!) with BLACK bold Volter text!
 	local fpStar = Instance.new("ImageLabel")
 	fpStar.Name = "FunkyStarburst"
-	fpStar.Size = UDim2.fromOffset(140, 64)
-	fpStar.Position = UDim2.fromOffset(164, 104)
 	fpStar.BackgroundTransparency = 1
 	fpStar:SetAttribute("ZOffset", 8)
 	fpStar.Parent = frontpageArea
-	bindCatPageSprite(fpStar, "cat_star_funky")
+	applyNativeSpriteInBox(fpStar, "cat_starburst", 168, 104, 135, 61)
 
 	makeVolterLabel(
 		fpStar,
 		"StarText",
 		"Need some Funky\nFurni for your\nHabbo room?",
-		132,
-		54,
-		4,
-		6,
+		125,
+		48,
+		5,
+		7,
 		true,
-		Color3.fromRGB(255, 255, 255),
+		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Center,
 		Enum.TextYAlignment.Center,
 		true,
 		9
 	)
 
-	-- Teaser 1: Paint bucket + wallpaper rolls (`(7, 171) 104x104`)
+	-- Exact native `74x52` paint bucket & wallpaper roll (`cat_fp_pic4` in resident `ui_chrome`!) — ZERO stretching!
 	local fpPaint = Instance.new("ImageLabel")
 	fpPaint.Name = "FrontpagePaint"
-	fpPaint.Size = UDim2.fromOffset(104, 104)
-	fpPaint.Position = UDim2.fromOffset(7, 171)
 	fpPaint.BackgroundTransparency = 1
-	fpPaint.ScaleType = Enum.ScaleType.Fit
 	fpPaint:SetAttribute("ZOffset", 6)
 	fpPaint.Parent = frontpageArea
-	bindCatPageSprite(fpPaint, "cat_fp_pic4")
+	applyNativeSpriteInBox(fpPaint, "cat_fp_pic4", 7, 174, 108, 100)
 
-	-- Exact `image-39.png` paragraph 1 at `(120, 173) 175x102`
+	-- Exact `image-39.png` paragraph 1
 	makeVolterLabel(
 		frontpageArea,
 		"FpBody1",
-		"Welcome to the Habbo Catalogue. Use the tabs on the right to browse through all the cool Furni that you can buy for your Habbo room.\n\nIf you want to buy something just click on the 'Buy' button and the Furni will appear in your Hand.",
-		175,
-		106,
-		120,
-		171,
+		"Need some Furni for your Habbo room?  Well, you're in the right place!  This Catalogue is packed FULL of funky Furni, just click the tabs on the right to browse.\n\nWe regularly add and remove Furni, so check back regularly for new items.",
+		172,
+		112,
+		122,
+		174,
 		false,
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Left,
@@ -1069,15 +1064,15 @@ function CatalogWindow.new(
 		6
 	)
 
-	-- Exact `image-39.png` paragraph 2 at `(8, 280) 163x96`
+	-- Exact `image-39.png` paragraph 2
 	makeVolterLabel(
 		frontpageArea,
 		"FpBody2",
-		"To buy Furni you need Habbo Credits. Click on the link below to find out how to get some. Remember to ALWAYS ask the bill payer's permission first!",
-		163,
+		"You need Habbo Credits to buy Furni for your room, click the Purse at the bottom of your screen for more information about Credits.",
+		170,
 		88,
-		8,
-		280,
+		12,
+		286,
 		false,
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Left,
@@ -1086,43 +1081,18 @@ function CatalogWindow.new(
 		6
 	)
 
-	-- Authentic underlined blue "Buy Credits" link right below paragraph 2 (1:1 image-39.png!)
-	local buyCredLbl = makeVolterLabel(
-		frontpageArea,
-		"BuyCreditsLink",
-		"Buy Credits",
-		86,
-		14,
-		8,
-		368,
-		true,
-		Color3.fromRGB(34, 98, 140),
-		Enum.TextXAlignment.Left,
-		Enum.TextYAlignment.Top,
-		false,
-		6
-	)
-	local buyCredUl = Instance.new("Frame")
-	buyCredUl.Size = UDim2.fromOffset(64, 1)
-	buyCredUl.Position = UDim2.fromOffset(0, 10)
-	buyCredUl.BackgroundColor3 = Color3.fromRGB(34, 98, 140)
-	buyCredUl.BorderSizePixel = 0
-	buyCredUl:SetAttribute("ZOffset", 6)
-	buyCredUl.Parent = buyCredLbl
-
-	-- Teaser 2: Gold coins pile (`(176, 281) 120x100`)
+	-- Exact native `93x59` gold Habbo coins pile (`cat_fp_coins` in lazy `cat_pages`!) — ZERO stretching!
 	local fpCoins = Instance.new("ImageLabel")
 	fpCoins.Name = "FrontpageCoins"
-	fpCoins.Size = UDim2.fromOffset(120, 100)
-	fpCoins.Position = UDim2.fromOffset(176, 281)
+	fpCoins.Size = UDim2.fromOffset(93, 59)
+	fpCoins.Position = UDim2.fromOffset(192, 304)
 	fpCoins.BackgroundTransparency = 1
-	fpCoins.ScaleType = Enum.ScaleType.Fit
 	fpCoins:SetAttribute("ZOffset", 6)
 	fpCoins.Parent = frontpageArea
-	bindCatPageSprite(fpCoins, "cat_fp_coins")
+	bindLazyCatPageSprite(fpCoins, "cat_fp_coins")
 
 	-- =========================================================================
-	-- 5. LAYOUT 2: SPACES (`ctlg_spaces.window` + exact `image-29.png` 1:1!)
+	-- 5. LAYOUT 2: SPACES (`ctlg_spaces.window` + EXACT `image-29.png` 1:1!)
 	-- =========================================================================
 	local spacesArea = Instance.new("Frame")
 	spacesArea.Name = "SpacesArea"
@@ -1133,13 +1103,13 @@ function CatalogWindow.new(
 	spacesArea:SetAttribute("ZOffset", 5)
 	spacesArea.Parent = contentRect
 
-	-- Exact `ctlg_spaces.window` intro paragraph at `(12, 74) 285x90` (Top-Left, Volter 9px Regular!)
+	-- Exact `image-29.png` Spaces intro copy!
 	makeVolterLabel(
 		spacesArea,
 		"SpacesIntro",
-		"Fed up with your four walls? Floors a bit boring? Add some pizzazz to your room with a dash of colour and pattern! Select a pattern and colour, then see how it looks on the right. When you're happy, click 'Buy' and the wallpaper or flooring will be dropped into your Hand.",
+		"Are your walls looking a little grey?  What you need is a splash of paint and this is the place to get it!\nA splash of colour on the walls and a nice carpet can make all the difference. Use our virtual room below to test out the combinations before you buy.",
 		285,
-		92,
+		88,
 		12,
 		74,
 		false,
@@ -1150,10 +1120,10 @@ function CatalogWindow.new(
 		6
 	)
 
-	-- White box interior fills behind authentic Sulake chrome strips (ZERO UICorner clipping!)
+	-- White box interior fills cleanly behind Sulake chrome strips
 	local spWallFill = Instance.new("Frame")
 	spWallFill.Name = "WallBoxFill"
-	spWallFill.Size = UDim2.fromOffset(137, 87)
+	spWallFill.Size = UDim2.fromOffset(136, 87)
 	spWallFill.Position = UDim2.fromOffset(12, 188)
 	spWallFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	spWallFill.BorderSizePixel = 0
@@ -1162,7 +1132,7 @@ function CatalogWindow.new(
 
 	local spFloorFill = Instance.new("Frame")
 	spFloorFill.Name = "FloorBoxFill"
-	spFloorFill.Size = UDim2.fromOffset(137, 96)
+	spFloorFill.Size = UDim2.fromOffset(136, 96)
 	spFloorFill.Position = UDim2.fromOffset(12, 294)
 	spFloorFill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	spFloorFill.BorderSizePixel = 0
@@ -1178,63 +1148,64 @@ function CatalogWindow.new(
 	spPrevFill:SetAttribute("ZOffset", 6)
 	spPrevFill.Parent = spacesArea
 
-	-- Authentic Sulake `ctlg_spaces.window` chrome pieces (`cat_sp_bg_left/mid/right`, `cat_pl_bg_bar`, bottom line)
+	-- Gray header bars (`cat_pl_bg_bar` 1x19 stretched horizontally) at ZOffset 7
+	local spBarWall = Instance.new("ImageLabel")
+	spBarWall.Name = "WallBar"
+	spBarWall.Size = UDim2.fromOffset(136, 19)
+	spBarWall.Position = UDim2.fromOffset(12, 169)
+	spBarWall.BackgroundColor3 = Color3.fromRGB(181, 181, 181)
+	spBarWall.BorderSizePixel = 0
+	spBarWall:SetAttribute("ZOffset", 7)
+	spBarWall.Parent = spacesArea
+	bindLazyCatPageSprite(spBarWall, "cat_pl_bg_bar")
+
+	local spBarFloor = Instance.new("ImageLabel")
+	spBarFloor.Name = "FloorBar"
+	spBarFloor.Size = UDim2.fromOffset(136, 19)
+	spBarFloor.Position = UDim2.fromOffset(12, 275)
+	spBarFloor.BackgroundColor3 = Color3.fromRGB(181, 181, 181)
+	spBarFloor.BorderSizePixel = 0
+	spBarFloor:SetAttribute("ZOffset", 7)
+	spBarFloor.Parent = spacesArea
+	bindLazyCatPageSprite(spBarFloor, "cat_pl_bg_bar")
+
+	local spBarPrev = Instance.new("ImageLabel")
+	spBarPrev.Name = "PreviewBar"
+	spBarPrev.Size = UDim2.fromOffset(140, 19)
+	spBarPrev.Position = UDim2.fromOffset(153, 169)
+	spBarPrev.BackgroundColor3 = Color3.fromRGB(181, 181, 181)
+	spBarPrev.BorderSizePixel = 0
+	spBarPrev:SetAttribute("ZOffset", 7)
+	spBarPrev.Parent = spacesArea
+	bindLazyCatPageSprite(spBarPrev, "cat_pl_bg_bar")
+
+	-- Authentic Sulake `ctlg_spaces.window` vertical frame borders ON TOP of bars (ZOffset 8) so rounded corners are crisp!
 	local spBgLeft = Instance.new("ImageLabel")
 	spBgLeft.Name = "SpBgLeft"
 	spBgLeft.Size = UDim2.fromOffset(5, 220)
 	spBgLeft.Position = UDim2.fromOffset(7, 170)
 	spBgLeft.BackgroundTransparency = 1
-	spBgLeft:SetAttribute("ZOffset", 7)
+	spBgLeft:SetAttribute("ZOffset", 8)
 	spBgLeft.Parent = spacesArea
-	bindCatPageSprite(spBgLeft, "cat_sp_bg_left")
+	bindLazyCatPageSprite(spBgLeft, "cat_sp_bg_left")
 
 	local spBgMid = Instance.new("ImageLabel")
 	spBgMid.Name = "SpBgMid"
 	spBgMid.Size = UDim2.fromOffset(5, 222)
 	spBgMid.Position = UDim2.fromOffset(148, 169)
 	spBgMid.BackgroundTransparency = 1
-	spBgMid:SetAttribute("ZOffset", 7)
+	spBgMid:SetAttribute("ZOffset", 8)
 	spBgMid.Parent = spacesArea
-	bindCatPageSprite(spBgMid, "cat_sp_bg_mid")
+	bindLazyCatPageSprite(spBgMid, "cat_sp_bg_mid")
 
 	local spBgRight = Instance.new("ImageLabel")
 	spBgRight.Name = "SpBgRight"
 	spBgRight.Size = UDim2.fromOffset(5, 220)
 	spBgRight.Position = UDim2.fromOffset(293, 170)
 	spBgRight.BackgroundTransparency = 1
-	spBgRight:SetAttribute("ZOffset", 7)
+	spBgRight:SetAttribute("ZOffset", 8)
 	spBgRight.Parent = spacesArea
-	bindCatPageSprite(spBgRight, "cat_sp_bg_right")
-
-	local spBarWall = Instance.new("ImageLabel")
-	spBarWall.Name = "WallBar"
-	spBarWall.Size = UDim2.fromOffset(137, 19)
-	spBarWall.Position = UDim2.fromOffset(12, 169)
-	spBarWall.BackgroundTransparency = 1
-	spBarWall.ScaleType = Enum.ScaleType.Stretch
-	spBarWall:SetAttribute("ZOffset", 7)
-	spBarWall.Parent = spacesArea
-	bindCatPageSprite(spBarWall, "cat_pl_bg_bar")
-
-	local spBarFloor = Instance.new("ImageLabel")
-	spBarFloor.Name = "FloorBar"
-	spBarFloor.Size = UDim2.fromOffset(137, 19)
-	spBarFloor.Position = UDim2.fromOffset(12, 275)
-	spBarFloor.BackgroundTransparency = 1
-	spBarFloor.ScaleType = Enum.ScaleType.Stretch
-	spBarFloor:SetAttribute("ZOffset", 7)
-	spBarFloor.Parent = spacesArea
-	bindCatPageSprite(spBarFloor, "cat_pl_bg_bar")
-
-	local spBarPrev = Instance.new("ImageLabel")
-	spBarPrev.Name = "PreviewBar"
-	spBarPrev.Size = UDim2.fromOffset(140, 19)
-	spBarPrev.Position = UDim2.fromOffset(153, 169)
-	spBarPrev.BackgroundTransparency = 1
-	spBarPrev.ScaleType = Enum.ScaleType.Stretch
-	spBarPrev:SetAttribute("ZOffset", 7)
-	spBarPrev.Parent = spacesArea
-	bindCatPageSprite(spBarPrev, "cat_pl_bg_bar")
+	bindLazyCatPageSprite(spBgRight, "cat_sp_bg_right")
 
 	local spBottomLine = Instance.new("Frame")
 	spBottomLine.Name = "SpBottomLine"
@@ -1245,11 +1216,26 @@ function CatalogWindow.new(
 	spBottomLine:SetAttribute("ZOffset", 8)
 	spBottomLine.Parent = spacesArea
 
-	makeVolterLabel(spacesArea, "WallTitle", "Wall", 136, 19, 13, 169, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
-	makeVolterLabel(spacesArea, "FloorTitle", "Floor", 136, 19, 13, 275, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
+	makeVolterLabel(spacesArea, "WallTitle", "Wall", 136, 19, 12, 169, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
+	makeVolterLabel(spacesArea, "FloorTitle", "Floor", 136, 19, 12, 275, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
 	makeVolterLabel(spacesArea, "PreviewTitle", "Preview", 140, 19, 153, 169, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
 
-	-- WALL CONTROLS (exact `ctlg_spaces.window` coordinates!)
+	-- Authentic Sulake `cat_sm_prev`/`cat_sm_next` (`13x15`) arrow button helper
+	local function makeRealSpacesArrow(name: string, key: string, x: number, y: number): ImageButton
+		local btn = Instance.new("ImageButton")
+		btn.Name = name
+		btn.Size = UDim2.fromOffset(13, 15)
+		btn.Position = UDim2.fromOffset(x, y)
+		btn.BackgroundTransparency = 1
+		btn.BorderSizePixel = 0
+		btn.AutoButtonColor = false
+		btn:SetAttribute("ZOffset", 8)
+		btn.Parent = spacesArea
+		bindLazyCatPageSprite(btn, key)
+		return btn
+	end
+
+	-- WALL CONTROLS (exact `ctlg_spaces.window` & `image-29.png`!)
 	local wallSwatchImg = Instance.new("ImageLabel")
 	wallSwatchImg.Name = "WallSwatch"
 	wallSwatchImg.Size = UDim2.fromOffset(34, 34)
@@ -1259,19 +1245,19 @@ function CatalogWindow.new(
 	wallSwatchImg:SetAttribute("ZOffset", 8)
 	wallSwatchImg.Parent = spacesArea
 
-	local wallPatPrev = makeSpacesArrowBtn(spacesArea, "WallPatternPrev", false, UDim2.fromOffset(57, 193), 8)
-	makeVolterLabel(spacesArea, "WallPatternLbl", "Pattern", 61, 13, 70, 193, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 8)
-	local wallPatNext = makeSpacesArrowBtn(spacesArea, "WallPatternNext", true, UDim2.fromOffset(131, 193), 8)
+	local wallPatPrev = makeRealSpacesArrow("WallPatternPrev", "cat_sm_prev", 57, 193)
+	makeVolterLabel(spacesArea, "WallPatternLbl", "Pattern", 61, 15, 70, 193, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 8)
+	local wallPatNext = makeRealSpacesArrow("WallPatternNext", "cat_sm_next", 131, 193)
 
-	local wallColPrev = makeSpacesArrowBtn(spacesArea, "WallColourPrev", false, UDim2.fromOffset(57, 212), 8)
-	makeVolterLabel(spacesArea, "WallColourLbl", "Colour", 61, 13, 70, 212, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 8)
-	local wallColNext = makeSpacesArrowBtn(spacesArea, "WallColourNext", true, UDim2.fromOffset(131, 212), 8)
+	local wallColPrev = makeRealSpacesArrow("WallColourPrev", "cat_sm_prev", 57, 212)
+	makeVolterLabel(spacesArea, "WallColourLbl", "Colour", 61, 15, 70, 212, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 8)
+	local wallColNext = makeRealSpacesArrow("WallColourNext", "cat_sm_next", 131, 212)
 
 	local buyWallBtn = makeCatalogBuyBtn(spacesArea, "BuyWallBtn", 56, UDim2.fromOffset(15, 232), 8)
 	makeVolterLabel(spacesArea, "WallPrice", "3 Credits", 64, 14, 17, 255, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, false, 8)
-	local wallInfoLbl = makeVolterLabel(spacesArea, "WallInfoLbl", "Plain\nWhite", 68, 36, 76, 233, false, Color3.fromRGB(80, 80, 80), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, 8)
+	local wallInfoLbl = makeVolterLabel(spacesArea, "WallInfoLbl", "Plain\nWhite", 68, 34, 76, 234, false, Color3.fromRGB(92, 92, 92), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, 8)
 
-	-- FLOOR CONTROLS (exact `ctlg_spaces.window` coordinates!)
+	-- FLOOR CONTROLS (exact `ctlg_spaces.window` & `image-29.png`!)
 	local floorSwatchImg = Instance.new("ImageLabel")
 	floorSwatchImg.Name = "FloorSwatch"
 	floorSwatchImg.Size = UDim2.fromOffset(34, 34)
@@ -1281,20 +1267,19 @@ function CatalogWindow.new(
 	floorSwatchImg:SetAttribute("ZOffset", 8)
 	floorSwatchImg.Parent = spacesArea
 
-	local floorPatPrev = makeSpacesArrowBtn(spacesArea, "FloorPatternPrev", false, UDim2.fromOffset(57, 299), 8)
-	makeVolterLabel(spacesArea, "FloorPatternLbl", "Pattern", 61, 13, 70, 299, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 8)
-	local floorPatNext = makeSpacesArrowBtn(spacesArea, "FloorPatternNext", true, UDim2.fromOffset(131, 299), 8)
+	local floorPatPrev = makeRealSpacesArrow("FloorPatternPrev", "cat_sm_prev", 57, 299)
+	makeVolterLabel(spacesArea, "FloorPatternLbl", "Pattern", 61, 15, 70, 299, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 8)
+	local floorPatNext = makeRealSpacesArrow("FloorPatternNext", "cat_sm_next", 131, 299)
 
-	local floorColPrev = makeSpacesArrowBtn(spacesArea, "FloorColourPrev", false, UDim2.fromOffset(57, 318), 8)
-	makeVolterLabel(spacesArea, "FloorColourLbl", "Colour", 61, 13, 70, 318, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 8)
-	local floorColNext = makeSpacesArrowBtn(spacesArea, "FloorColourNext", true, UDim2.fromOffset(131, 318), 8)
+	local floorColPrev = makeRealSpacesArrow("FloorColourPrev", "cat_sm_prev", 57, 318)
+	makeVolterLabel(spacesArea, "FloorColourLbl", "Colour", 61, 15, 70, 318, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 8)
+	local floorColNext = makeRealSpacesArrow("FloorColourNext", "cat_sm_next", 131, 318)
 
 	local buyFloorBtn = makeCatalogBuyBtn(spacesArea, "BuyFloorBtn", 56, UDim2.fromOffset(15, 339), 8)
 	makeVolterLabel(spacesArea, "FloorPrice", "2 Credits", 64, 14, 17, 362, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, false, 8)
-	local floorInfoLbl = makeVolterLabel(spacesArea, "FloorInfoLbl", "Classic Tile\nWarm Cream", 68, 36, 76, 340, false, Color3.fromRGB(80, 80, 80), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, 8)
+	local floorInfoLbl = makeVolterLabel(spacesArea, "FloorInfoLbl", "Classic Tile\nWarm Cream", 68, 34, 76, 341, false, Color3.fromRGB(92, 92, 92), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, 8)
 
 	-- VIRTUAL ROOM PREVIEW (`(158, 193) 132x132` — exact `ctlg_spaces.window` pixel geometry!)
-	-- Wall L: (1, 1) 66x91, Wall R: (67, 1) 64x91, Floor: (1, 59) 130x73, Mask: (0, 0) 132x132!
 	local roomPrevBox = Instance.new("Frame")
 	roomPrevBox.Name = "VirtualRoomPreview"
 	roomPrevBox.Size = UDim2.fromOffset(132, 132)
@@ -1336,7 +1321,7 @@ function CatalogWindow.new(
 	roomPrevMask.BackgroundTransparency = 1
 	roomPrevMask:SetAttribute("ZOffset", 11)
 	roomPrevMask.Parent = roomPrevBox
-	bindCatPageSprite(roomPrevMask, "cat_sp_prev_mask")
+	bindLazyCatPageSprite(roomPrevMask, "cat_sp_prev_mask")
 
 	-- =========================================================================
 	-- 6. LAYOUT 3: PLASTO (`ctlg_plasto.window` + exact `image-35.png` 1:1!)
@@ -1357,7 +1342,7 @@ function CatalogWindow.new(
 		283,
 		66,
 		12,
-		74,
+		72,
 		false,
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Left,
@@ -1368,7 +1353,7 @@ function CatalogWindow.new(
 
 	-- White fills inside authentic Sulake `ctlg_plasto.window` chrome
 	local plFillProd = Instance.new("Frame")
-	plFillProd.Size = UDim2.fromOffset(137, 85)
+	plFillProd.Size = UDim2.fromOffset(136, 85)
 	plFillProd.Position = UDim2.fromOffset(12, 162)
 	plFillProd.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	plFillProd.BorderSizePixel = 0
@@ -1376,7 +1361,7 @@ function CatalogWindow.new(
 	plFillProd.Parent = plastoArea
 
 	local plFillCol = Instance.new("Frame")
-	plFillCol.Size = UDim2.fromOffset(137, 94)
+	plFillCol.Size = UDim2.fromOffset(136, 94)
 	plFillCol.Position = UDim2.fromOffset(12, 266)
 	plFillCol.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	plFillCol.BorderSizePixel = 0
@@ -1391,56 +1376,56 @@ function CatalogWindow.new(
 	plFillPrev:SetAttribute("ZOffset", 6)
 	plFillPrev.Parent = plastoArea
 
+	local plBarProd = Instance.new("ImageLabel")
+	plBarProd.Size = UDim2.fromOffset(136, 19)
+	plBarProd.Position = UDim2.fromOffset(12, 143)
+	plBarProd.BackgroundColor3 = Color3.fromRGB(181, 181, 181)
+	plBarProd.BorderSizePixel = 0
+	plBarProd:SetAttribute("ZOffset", 7)
+	plBarProd.Parent = plastoArea
+	bindLazyCatPageSprite(plBarProd, "cat_pl_bg_bar")
+
+	local plBarCol = Instance.new("ImageLabel")
+	plBarCol.Size = UDim2.fromOffset(136, 19)
+	plBarCol.Position = UDim2.fromOffset(12, 247)
+	plBarCol.BackgroundColor3 = Color3.fromRGB(181, 181, 181)
+	plBarCol.BorderSizePixel = 0
+	plBarCol:SetAttribute("ZOffset", 7)
+	plBarCol.Parent = plastoArea
+	bindLazyCatPageSprite(plBarCol, "cat_pl_bg_bar")
+
+	local plBarPrev = Instance.new("ImageLabel")
+	plBarPrev.Size = UDim2.fromOffset(140, 19)
+	plBarPrev.Position = UDim2.fromOffset(153, 143)
+	plBarPrev.BackgroundColor3 = Color3.fromRGB(181, 181, 181)
+	plBarPrev.BorderSizePixel = 0
+	plBarPrev:SetAttribute("ZOffset", 7)
+	plBarPrev.Parent = plastoArea
+	bindLazyCatPageSprite(plBarPrev, "cat_pl_bg_bar")
+
 	local plBgL = Instance.new("ImageLabel")
 	plBgL.Size = UDim2.fromOffset(5, 216)
 	plBgL.Position = UDim2.fromOffset(7, 144)
 	plBgL.BackgroundTransparency = 1
-	plBgL:SetAttribute("ZOffset", 7)
+	plBgL:SetAttribute("ZOffset", 8)
 	plBgL.Parent = plastoArea
-	bindCatPageSprite(plBgL, "cat_pl_bg_left")
+	bindLazyCatPageSprite(plBgL, "cat_pl_bg_left")
 
 	local plBgM = Instance.new("ImageLabel")
 	plBgM.Size = UDim2.fromOffset(5, 218)
 	plBgM.Position = UDim2.fromOffset(148, 143)
 	plBgM.BackgroundTransparency = 1
-	plBgM:SetAttribute("ZOffset", 7)
+	plBgM:SetAttribute("ZOffset", 8)
 	plBgM.Parent = plastoArea
-	bindCatPageSprite(plBgM, "cat_pl_bg_mid")
+	bindLazyCatPageSprite(plBgM, "cat_pl_bg_mid")
 
 	local plBgR = Instance.new("ImageLabel")
 	plBgR.Size = UDim2.fromOffset(5, 216)
 	plBgR.Position = UDim2.fromOffset(293, 144)
 	plBgR.BackgroundTransparency = 1
-	plBgR:SetAttribute("ZOffset", 7)
+	plBgR:SetAttribute("ZOffset", 8)
 	plBgR.Parent = plastoArea
-	bindCatPageSprite(plBgR, "cat_pl_bg_right")
-
-	local plBarProd = Instance.new("ImageLabel")
-	plBarProd.Size = UDim2.fromOffset(137, 19)
-	plBarProd.Position = UDim2.fromOffset(12, 143)
-	plBarProd.BackgroundTransparency = 1
-	plBarProd.ScaleType = Enum.ScaleType.Stretch
-	plBarProd:SetAttribute("ZOffset", 7)
-	plBarProd.Parent = plastoArea
-	bindCatPageSprite(plBarProd, "cat_pl_bg_bar")
-
-	local plBarCol = Instance.new("ImageLabel")
-	plBarCol.Size = UDim2.fromOffset(137, 19)
-	plBarCol.Position = UDim2.fromOffset(12, 247)
-	plBarCol.BackgroundTransparency = 1
-	plBarCol.ScaleType = Enum.ScaleType.Stretch
-	plBarCol:SetAttribute("ZOffset", 7)
-	plBarCol.Parent = plastoArea
-	bindCatPageSprite(plBarCol, "cat_pl_bg_bar")
-
-	local plBarPrev = Instance.new("ImageLabel")
-	plBarPrev.Size = UDim2.fromOffset(140, 19)
-	plBarPrev.Position = UDim2.fromOffset(153, 143)
-	plBarPrev.BackgroundTransparency = 1
-	plBarPrev.ScaleType = Enum.ScaleType.Stretch
-	plBarPrev:SetAttribute("ZOffset", 7)
-	plBarPrev.Parent = plastoArea
-	bindCatPageSprite(plBarPrev, "cat_pl_bg_bar")
+	bindLazyCatPageSprite(plBgR, "cat_pl_bg_right")
 
 	local plBottomLine = Instance.new("Frame")
 	plBottomLine.Size = UDim2.fromOffset(281, 1)
@@ -1450,11 +1435,11 @@ function CatalogWindow.new(
 	plBottomLine:SetAttribute("ZOffset", 8)
 	plBottomLine.Parent = plastoArea
 
-	makeVolterLabel(plastoArea, "PlProdTitle", "Product", 136, 19, 13, 143, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
-	makeVolterLabel(plastoArea, "PlColTitle", "Colour", 136, 19, 13, 247, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
+	makeVolterLabel(plastoArea, "PlProdTitle", "Product", 136, 19, 12, 143, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
+	makeVolterLabel(plastoArea, "PlColTitle", "Colour", 136, 19, 12, 247, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
 	makeVolterLabel(plastoArea, "PlPrevTitle", "Preview", 140, 19, 153, 143, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 9)
 
-	-- 3x2 Plasto shape slots (`(22, 166)`, 39px pitch!)
+	-- 3x2 Plasto shape slots (`(22, 166)`, 39px pitch — exact `image-35.png`: clean white with soft #E2E2E2 rounded pill on active!)
 	local plastoShapeBtns: { TextButton } = {}
 	local plastoShapeBgs: { Frame } = {}
 	local plastoShapeStrokes: { UIStroke } = {}
@@ -1473,15 +1458,22 @@ function CatalogWindow.new(
 		sBtn.Parent = plastoArea
 
 		local sBg = Instance.new("Frame")
-		sBg.Size = UDim2.fromOffset(36, 36)
-		sBg.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		sBg.Size = UDim2.fromOffset(34, 34)
+		sBg.Position = UDim2.fromOffset(1, 1)
+		sBg.BackgroundColor3 = Color3.fromRGB(224, 224, 224)
+		sBg.BackgroundTransparency = 1
 		sBg.BorderSizePixel = 0
 		sBg:SetAttribute("ZOffset", 8)
 		sBg.Parent = sBtn
 
+		local sCorner = Instance.new("UICorner")
+		sCorner.CornerRadius = UDim.new(0, 4)
+		sCorner.Parent = sBg
+
 		local sStroke = Instance.new("UIStroke")
-		sStroke.Color = Color3.fromRGB(210, 210, 210)
+		sStroke.Color = Color3.fromRGB(185, 185, 185)
 		sStroke.Thickness = 1
+		sStroke.Transparency = 1
 		sStroke.Parent = sBg
 
 		local sIcon = Instance.new("ImageLabel")
@@ -1496,7 +1488,7 @@ function CatalogWindow.new(
 		table.insert(plastoShapeStrokes, sStroke)
 	end
 
-	-- 4x3 Plasto colour swatches (`x=17, 50, 83, 116`, `y=270, 300, 330`, `24x24`!)
+	-- 4x3 Plasto colour swatches (`x=17, 50, 83, 116`, `y=270, 300, 330`, native `24x24` — ZERO square colour halo!)
 	local plastoColorBtns: { [string]: { btn: TextButton, img: ImageLabel, ring: Frame } } = {}
 	for i, cSpec in PLASTO_COLORS do
 		local col = (i - 1) % 4
@@ -1512,29 +1504,28 @@ function CatalogWindow.new(
 		cBtn:SetAttribute("ZOffset", 8)
 		cBtn.Parent = plastoArea
 
-		local cImg = Instance.new("ImageLabel")
-		cImg.Name = "Swatch"
-		cImg.Size = UDim2.fromOffset(22, 22)
-		cImg.Position = UDim2.fromOffset(1, 1)
-		cImg.BackgroundColor3 = cSpec.rgb
-		cImg.BorderSizePixel = 1
-		cImg.BorderColor3 = Color3.fromRGB(90, 90, 90)
-		cImg:SetAttribute("ZOffset", 8)
-		cImg.Parent = cBtn
-		bindCatPageSprite(cImg, "cat_plasto_swatch", cSpec.rgb)
-
 		local cRing = Instance.new("Frame")
 		cRing.Name = "ActiveRing"
-		cRing.Size = UDim2.fromOffset(24, 24)
-		cRing.BackgroundTransparency = 1
+		cRing.Size = UDim2.fromOffset(28, 28)
+		cRing.Position = UDim2.fromOffset(-2, -2)
+		cRing.BackgroundColor3 = Color3.fromRGB(205, 205, 205)
 		cRing.BorderSizePixel = 0
 		cRing.Visible = false
-		cRing:SetAttribute("ZOffset", 9)
+		cRing:SetAttribute("ZOffset", 7)
 		cRing.Parent = cBtn
-		local rStroke = Instance.new("UIStroke")
-		rStroke.Color = Color3.fromRGB(0, 0, 0)
-		rStroke.Thickness = 2
-		rStroke.Parent = cRing
+		local rCorner = Instance.new("UICorner")
+		rCorner.CornerRadius = UDim.new(0, 5)
+		rCorner.Parent = cRing
+
+		local cImg = Instance.new("ImageLabel")
+		cImg.Name = "Swatch"
+		cImg.Size = UDim2.fromOffset(24, 24)
+		cImg.Position = UDim2.fromOffset(0, 0)
+		cImg.BackgroundTransparency = 1
+		cImg.BorderSizePixel = 0
+		cImg:SetAttribute("ZOffset", 8)
+		cImg.Parent = cBtn
+		bindLazyCatPageSprite(cImg, "cat_plasto_swatch", cSpec.rgb)
 
 		plastoColorBtns[cSpec.id] = { btn = cBtn, img = cImg, ring = cRing }
 	end
@@ -1542,7 +1533,7 @@ function CatalogWindow.new(
 	-- Plasto right-column preview & details
 	local plastoPreviewStage = Instance.new("Frame")
 	plastoPreviewStage.Name = "PlastoPreviewStage"
-	plastoPreviewStage.Size = UDim2.fromOffset(132, 128)
+	plastoPreviewStage.Size = UDim2.fromOffset(132, 126)
 	plastoPreviewStage.Position = UDim2.fromOffset(157, 168)
 	plastoPreviewStage.BackgroundTransparency = 1
 	plastoPreviewStage:SetAttribute("ZOffset", 8)
@@ -1554,10 +1545,10 @@ function CatalogWindow.new(
 	plastoPreviewImg:SetAttribute("ZOffset", 9)
 	plastoPreviewImg.Parent = plastoPreviewStage
 
-	local plastoNameLbl = makeVolterLabel(plastoArea, "PlastoName", "White Chair", 132, 13, 158, 300, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, false, 8)
-	local plastoDescLbl = makeVolterLabel(plastoArea, "PlastoDesc", "Classic retro plastic seat.", 132, 24, 158, 313, false, Color3.fromRGB(34, 34, 34), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, 8)
-	local plastoPriceLbl = makeVolterLabel(plastoArea, "PlastoPrice", "3 Credits", 72, 14, 158, 341, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Left, Enum.TextYAlignment.Center, false, 8)
-	local plastoBuyBtn = makeCatalogBuyBtn(plastoArea, "PlastoBuyBtn", 54, UDim2.fromOffset(235, 338), 8)
+	local plastoNameLbl = makeVolterLabel(plastoArea, "PlastoName", "White Chair", 132, 13, 158, 298, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, false, 8)
+	local plastoDescLbl = makeVolterLabel(plastoArea, "PlastoDesc", "Classic retro plastic seat.", 132, 24, 158, 311, false, Color3.fromRGB(34, 34, 34), Enum.TextXAlignment.Left, Enum.TextYAlignment.Top, true, 8)
+	local plastoPriceLbl = makeVolterLabel(plastoArea, "PlastoPrice", "3 Credits", 72, 14, 158, 339, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Left, Enum.TextYAlignment.Center, false, 8)
+	local plastoBuyBtn = makeCatalogBuyBtn(plastoArea, "PlastoBuyBtn", 54, UDim2.fromOffset(235, 337), 8)
 
 	-- =========================================================================
 	-- 7. LAYOUT 4: TROPHIES (`ctlg_trophies.window` + exact `image-31.png` 1:1!)
@@ -1573,8 +1564,8 @@ function CatalogWindow.new(
 
 	local trStage = Instance.new("Frame")
 	trStage.Name = "TrophyStage"
-	trStage.Size = UDim2.fromOffset(80, 114)
-	trStage.Position = UDim2.fromOffset(18, 70)
+	trStage.Size = UDim2.fromOffset(80, 110)
+	trStage.Position = UDim2.fromOffset(18, 68)
 	trStage.BackgroundTransparency = 1
 	trStage:SetAttribute("ZOffset", 6)
 	trStage.Parent = trophiesArea
@@ -1585,6 +1576,7 @@ function CatalogWindow.new(
 	trophyPreviewImg:SetAttribute("ZOffset", 7)
 	trophyPreviewImg.Parent = trStage
 
+	-- Real `cat_trophy_prev` & `cat_trophy_next` (`30x30`) from `cat_pages`!
 	local trPrevBtn = Instance.new("ImageButton")
 	trPrevBtn.Name = "TrophyModelPrev"
 	trPrevBtn.Size = UDim2.fromOffset(30, 30)
@@ -1593,34 +1585,44 @@ function CatalogWindow.new(
 	trPrevBtn.AutoButtonColor = false
 	trPrevBtn:SetAttribute("ZOffset", 8)
 	trPrevBtn.Parent = trophiesArea
-	bindCatPageSprite(trPrevBtn, "cat_btn_left")
+	bindLazyCatPageSprite(trPrevBtn, "cat_trophy_prev")
 
 	local trNextBtn = Instance.new("ImageButton")
 	trNextBtn.Name = "TrophyModelNext"
 	trNextBtn.Size = UDim2.fromOffset(30, 30)
-	trNextBtn.Position = UDim2.fromOffset(82, 120)
+	trNextBtn.Position = UDim2.fromOffset(83, 120)
 	trNextBtn.BackgroundTransparency = 1
 	trNextBtn.AutoButtonColor = false
 	trNextBtn:SetAttribute("ZOffset", 8)
 	trNextBtn.Parent = trophiesArea
-	bindCatPageSprite(trNextBtn, "cat_btn_right")
+	bindLazyCatPageSprite(trNextBtn, "cat_trophy_next")
 
-	local trophyModelLbl = makeVolterLabel(trophiesArea, "TrophyModelLbl", "Classic Trophy", 110, 13, 3, 178, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 7)
+	local trophyModelLbl = makeVolterLabel(trophiesArea, "TrophyModelLbl", "Classic Trophy", 110, 13, 3, 176, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center, Enum.TextYAlignment.Center, false, 7)
 
-	-- Gold / Silver / Bronze ribbon medal seals (`y=194`)
+	-- Authentic Sulake red ribbon tails (`cat_trophy_ribbons` 94x11 at `(11, 215)`) under the 3 medal seals!
+	local trRibbons = Instance.new("ImageLabel")
+	trRibbons.Name = "TrophyRibbons"
+	trRibbons.Size = UDim2.fromOffset(94, 11)
+	trRibbons.Position = UDim2.fromOffset(11, 215)
+	trRibbons.BackgroundTransparency = 1
+	trRibbons:SetAttribute("ZOffset", 6)
+	trRibbons.Parent = trophiesArea
+	bindLazyCatPageSprite(trRibbons, "cat_trophy_ribbons")
+
+	-- Gold / Silver / Bronze medal seals (`cat_trophy_seal` 26x26 at `x=5, 46, 85`, `y=191` per `image-36.png` — ZERO square box over circular seal!)
 	local trophySealRings: { [string]: Frame } = {}
 	local trophySealBtns: { { metal: "gold" | "silver" | "bronze", btn: TextButton } } = {}
 	local medalSpecs: { { id: "gold" | "silver" | "bronze", x: number, rgb: Color3 } } = {
-		{ id = "gold", x = 10, rgb = Color3.fromRGB(238, 198, 42) },
+		{ id = "gold", x = 5, rgb = Color3.fromRGB(238, 198, 42) },
 		{ id = "silver", x = 46, rgb = Color3.fromRGB(210, 214, 222) },
-		{ id = "bronze", x = 82, rgb = Color3.fromRGB(196, 124, 58) },
+		{ id = "bronze", x = 85, rgb = Color3.fromRGB(196, 124, 58) },
 	}
 	for _, mSpec in medalSpecs do
 		local mBtn = Instance.new("TextButton")
 		mBtn.Name = "TrophyMetal_" .. mSpec.id
 		mBtn.Text = ""
-		mBtn.Size = UDim2.fromOffset(26, 28)
-		mBtn.Position = UDim2.fromOffset(mSpec.x, 194)
+		mBtn.Size = UDim2.fromOffset(26, 26)
+		mBtn.Position = UDim2.fromOffset(mSpec.x, 191)
 		mBtn.BackgroundTransparency = 1
 		mBtn.BorderSizePixel = 0
 		mBtn.AutoButtonColor = false
@@ -1632,19 +1634,17 @@ function CatalogWindow.new(
 		mImg.BackgroundTransparency = 1
 		mImg:SetAttribute("ZOffset", 7)
 		mImg.Parent = mBtn
-		bindCatPageSprite(mImg, "cat_trophy_seal", mSpec.rgb)
+		bindLazyCatPageSprite(mImg, "cat_trophy_seal", mSpec.rgb)
 
+		-- Clean subtle indicator bar beneath the selected seal's ribbon (never overlaps the round seal!)
 		local mRing = Instance.new("Frame")
-		mRing.Size = UDim2.fromOffset(26, 26)
-		mRing.BackgroundTransparency = 1
+		mRing.Size = UDim2.fromOffset(18, 2)
+		mRing.Position = UDim2.fromOffset(4, 37)
+		mRing.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 		mRing.BorderSizePixel = 0
 		mRing.Visible = (mSpec.id == "gold")
 		mRing:SetAttribute("ZOffset", 8)
 		mRing.Parent = mBtn
-		local mrStroke = Instance.new("UIStroke")
-		mrStroke.Color = Color3.fromRGB(0, 0, 0)
-		mrStroke.Thickness = 2
-		mrStroke.Parent = mRing
 
 		trophySealRings[mSpec.id] = mRing
 		table.insert(trophySealBtns, { metal = mSpec.id, btn = mBtn })
@@ -1653,9 +1653,9 @@ function CatalogWindow.new(
 	makeVolterLabel(
 		trophiesArea,
 		"TrophyCopy",
-		"Reward your Habbo friends or yourself with our glittering array of bronze, silver and gold trophies.\n\nChoose the style of trophy using the arrows and click on the colour you want.",
+		"Reward your Habbo friends, or yourself with one of our fabulous glittering array of bronze, silver and gold trophies.\n\nFirst choose the trophy model (click on the arrows to see all the different styles) and then the metal (click on the seal below the trophy). Type your inscription below and we'll engrave it on the trophy along with your name and today's date.",
 		174,
-		146,
+		154,
 		122,
 		72,
 		false,
@@ -1669,11 +1669,11 @@ function CatalogWindow.new(
 	makeVolterLabel(
 		trophiesArea,
 		"EngraveLabel",
-		"Write the inscription you would like to appear on the trophy. Once bought, this inscription is permanent!",
-		276,
-		26,
+		"Type your inscription CAREFULLY, it's permanent!",
+		280,
+		16,
 		13,
-		234,
+		242,
 		false,
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Left,
@@ -1682,14 +1682,24 @@ function CatalogWindow.new(
 		6
 	)
 
-	local plaqueBox = makeThinBorderFrame(
-		trophiesArea,
-		"PlaqueBox",
-		UDim2.fromOffset(286, 100),
-		UDim2.fromOffset(8, 266),
-		Color3.fromRGB(255, 255, 255),
-		6
-	)
+	-- Authentic `image-36.png` rounded light-grey `#CCCCCC` plaque box with crisp `1px #000000` border!
+	local plaqueBox = Instance.new("Frame")
+	plaqueBox.Name = "PlaqueBox"
+	plaqueBox.Size = UDim2.fromOffset(286, 100)
+	plaqueBox.Position = UDim2.fromOffset(8, 264)
+	plaqueBox.BackgroundColor3 = Color3.fromRGB(204, 204, 204)
+	plaqueBox.BorderSizePixel = 0
+	plaqueBox:SetAttribute("ZOffset", 6)
+	plaqueBox.Parent = trophiesArea
+
+	local plaqueCorner = Instance.new("UICorner")
+	plaqueCorner.CornerRadius = UDim.new(0, 6)
+	plaqueCorner.Parent = plaqueBox
+
+	local plaqueStroke = Instance.new("UIStroke")
+	plaqueStroke.Color = Color3.fromRGB(0, 0, 0)
+	plaqueStroke.Thickness = 1
+	plaqueStroke.Parent = plaqueBox
 
 	local trophyNoteBox = Instance.new("TextBox")
 	trophyNoteBox.Name = "TrophyInscription"
@@ -1700,7 +1710,7 @@ function CatalogWindow.new(
 	trophyNoteBox.Font = ClassicTheme.FontBold
 	trophyNoteBox.Text = ""
 	trophyNoteBox.PlaceholderText = "Type your dedication message here..."
-	trophyNoteBox.PlaceholderColor3 = Color3.fromRGB(150, 150, 150)
+	trophyNoteBox.PlaceholderColor3 = Color3.fromRGB(96, 96, 96)
 	trophyNoteBox.TextColor3 = Color3.fromRGB(0, 0, 0)
 	trophyNoteBox.TextSize = 10
 	trophyNoteBox.TextWrapped = true
@@ -1715,20 +1725,20 @@ function CatalogWindow.new(
 	local plaqueDiv = Instance.new("Frame")
 	plaqueDiv.Size = UDim2.fromOffset(268, 1)
 	plaqueDiv.Position = UDim2.fromOffset(9, 75)
-	plaqueDiv.BackgroundColor3 = Color3.fromRGB(185, 185, 185)
+	plaqueDiv.BackgroundColor3 = Color3.fromRGB(145, 145, 145)
 	plaqueDiv.BorderSizePixel = 0
 	plaqueDiv:SetAttribute("ZOffset", 7)
 	plaqueDiv.Parent = plaqueBox
 
 	local localName = if Players.LocalPlayer ~= nil then Players.LocalPlayer.Name else "Habbo"
-	makeVolterLabel(plaqueBox, "TrophyDate", formatTodayDMY(), 96, 16, 10, 80, true, Color3.fromRGB(51, 51, 51), Enum.TextXAlignment.Left, Enum.TextYAlignment.Center, false, 7)
-	makeVolterLabel(plaqueBox, "TrophySignature", "- " .. localName, 168, 16, 108, 80, true, Color3.fromRGB(51, 51, 51), Enum.TextXAlignment.Right, Enum.TextYAlignment.Center, false, 7)
+	makeVolterLabel(plaqueBox, "TrophyDate", formatTodayDMY(), 96, 16, 10, 80, true, Color3.fromRGB(34, 34, 34), Enum.TextXAlignment.Left, Enum.TextYAlignment.Center, false, 7)
+	makeVolterLabel(plaqueBox, "TrophySignature", "- " .. localName, 168, 16, 108, 80, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Right, Enum.TextYAlignment.Center, false, 7)
 
-	local trophyPriceLbl = makeVolterLabel(trophiesArea, "TrophyPrice", "12 Credits", 92, 18, 146, 375, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Left, Enum.TextYAlignment.Center, false, 7)
+	local trophyPriceLbl = makeVolterLabel(trophiesArea, "TrophyPrice", "12 Credits", 92, 18, 134, 375, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Left, Enum.TextYAlignment.Center, false, 7)
 	local trophyBuyBtn = makeCatalogBuyBtn(trophiesArea, "TrophyBuyBtn", 56, UDim2.fromOffset(242, 375), 7)
 
 	-- =========================================================================
-	-- 8. LAYOUT 5: STANDARD PRODUCT GRID (`ctlg_layout2.window` 1:1!)
+	-- 8. LAYOUT 5: STANDARD PRODUCT GRID (`ctlg_layout2.window` + `image-30/32/34.png` 1:1!)
 	-- =========================================================================
 	local furniArea = Instance.new("Frame")
 	furniArea.Name = "FurniArea"
@@ -1763,7 +1773,7 @@ function CatalogWindow.new(
 		12,
 		10,
 		126,
-		false,
+		true,
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Left,
 		Enum.TextYAlignment.Top,
@@ -1772,7 +1782,8 @@ function CatalogWindow.new(
 	)
 
 	-- Exact `ctlg_layout2.window` 3x5 slot grid (`40x40` slots at `39px` pitch: x=10,49,88; y=139,178,217,256,295)
-	local gridSlots: { { btn: TextButton, bg: ImageLabel, thumb: ImageLabel } } = {}
+	-- Uses resident `ui_chrome` `cat_slot` (36x36) & `cat_slot_sel` (40x40), plus authentic `#CCCCCC` rounded empty cells!
+	local gridSlots: { { btn: TextButton, bg: ImageLabel, emptyBg: Frame, thumb: ImageLabel } } = {}
 	for i = 1, ITEMS_PER_PAGE do
 		local col = (i - 1) % 3
 		local row = math.floor((i - 1) / 3)
@@ -1784,19 +1795,31 @@ function CatalogWindow.new(
 		sBtn.BackgroundTransparency = 1
 		sBtn.BorderSizePixel = 0
 		sBtn.AutoButtonColor = false
-		sBtn.Visible = false
+		sBtn.Visible = true
 		sBtn:SetAttribute("ZOffset", 7)
 		sBtn.Parent = furniArea
 
+		local emptyBg = Instance.new("Frame")
+		emptyBg.Name = "EmptySlotBg"
+		emptyBg.Size = UDim2.fromOffset(36, 36)
+		emptyBg.Position = UDim2.fromOffset(2, 2)
+		emptyBg.BackgroundColor3 = Color3.fromRGB(204, 204, 204)
+		emptyBg.BorderSizePixel = 0
+		emptyBg.Visible = false
+		emptyBg:SetAttribute("ZOffset", 7)
+		emptyBg.Parent = sBtn
+		local eCorner = Instance.new("UICorner")
+		eCorner.CornerRadius = UDim.new(0, 4)
+		eCorner.Parent = emptyBg
+
 		local sBg = Instance.new("ImageLabel")
 		sBg.Name = "SlotBg"
-		sBg.Size = UDim2.fromOffset(40, 40)
-		sBg.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-		sBg.BorderSizePixel = 1
-		sBg.BorderColor3 = Color3.fromRGB(145, 145, 145)
+		sBg.Size = UDim2.fromOffset(36, 36)
+		sBg.Position = UDim2.fromOffset(2, 2)
+		sBg.BackgroundTransparency = 1
 		sBg:SetAttribute("ZOffset", 7)
 		sBg.Parent = sBtn
-		bindCatPageSprite(sBg, "cat_slot")
+		RealV7SpriteCache.applySprite(sBg, "ui_chrome", "cat_slot")
 
 		local thumb = Instance.new("ImageLabel")
 		thumb.Name = "Thumb"
@@ -1804,10 +1827,10 @@ function CatalogWindow.new(
 		thumb:SetAttribute("ZOffset", 8)
 		thumb.Parent = sBtn
 
-		table.insert(gridSlots, { btn = sBtn, bg = sBg, thumb = thumb })
+		table.insert(gridSlots, { btn = sBtn, bg = sBg, emptyBg = emptyBg, thumb = thumb })
 	end
 
-	-- Exact `ctlg_layout2.window` circular `< page X/Y >` pagination (ONLY visible when >15 items!)
+	-- Exact `ctlg_layout2.window` circular `< page X/Y >` pagination (real `cat_page_prev` / `cat_page_next` 34x34!)
 	local pageNavWrap = Instance.new("Frame")
 	pageNavWrap.Name = "PageNav"
 	pageNavWrap.Size = UDim2.fromOffset(118, 36)
@@ -1825,7 +1848,7 @@ function CatalogWindow.new(
 	pagePrevBtn.AutoButtonColor = false
 	pagePrevBtn:SetAttribute("ZOffset", 8)
 	pagePrevBtn.Parent = pageNavWrap
-	bindCatPageSprite(pagePrevBtn, "cat_btn_left")
+	bindLazyCatPageSprite(pagePrevBtn, "cat_page_prev")
 
 	local pageLabel = makeVolterLabel(
 		pageNavWrap,
@@ -1835,7 +1858,7 @@ function CatalogWindow.new(
 		26,
 		37,
 		5,
-		false,
+		true,
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Center,
 		Enum.TextYAlignment.Center,
@@ -1851,13 +1874,13 @@ function CatalogWindow.new(
 	pageNextBtn.AutoButtonColor = false
 	pageNextBtn:SetAttribute("ZOffset", 8)
 	pageNextBtn.Parent = pageNavWrap
-	bindCatPageSprite(pageNextBtn, "cat_btn_right")
+	bindLazyCatPageSprite(pageNextBtn, "cat_page_next")
 
-	-- Right side A: Category teaser illustration before selection (includes Club Shop HC starburst!)
+	-- Right side A: Category teaser illustration before selection (native scale, ZERO starburst overlap!)
 	local teaserWrap = Instance.new("Frame")
 	teaserWrap.Name = "TeaserWrap"
-	teaserWrap.Size = UDim2.fromOffset(162, 240)
-	teaserWrap.Position = UDim2.fromOffset(140, 146)
+	teaserWrap.Size = UDim2.fromOffset(162, 256)
+	teaserWrap.Position = UDim2.fromOffset(138, 128)
 	teaserWrap.BackgroundTransparency = 1
 	teaserWrap.Visible = false
 	teaserWrap:SetAttribute("ZOffset", 6)
@@ -1865,31 +1888,29 @@ function CatalogWindow.new(
 
 	local teaserImg = Instance.new("ImageLabel")
 	teaserImg.Name = "TeaserArt"
-	teaserImg.Size = UDim2.fromOffset(152, 168)
-	teaserImg.Position = UDim2.fromOffset(5, 10)
+	teaserImg.Size = UDim2.fromOffset(140, 160)
+	teaserImg.Position = UDim2.fromOffset(11, 20)
 	teaserImg.BackgroundTransparency = 1
-	teaserImg.ScaleType = Enum.ScaleType.Fit
 	teaserImg:SetAttribute("ZOffset", 7)
 	teaserImg.Parent = teaserWrap
 
+	-- Real `cat_starburst` (`135x61` in resident `ui_chrome`!) sits cleanly ABOVE Club teaser art (`image-30.png`)!
 	local teaserStarburst = Instance.new("ImageLabel")
 	teaserStarburst.Name = "ClubStarburst"
-	teaserStarburst.Size = UDim2.fromOffset(118, 56)
-	teaserStarburst.Position = UDim2.fromOffset(42, 0)
 	teaserStarburst.BackgroundTransparency = 1
 	teaserStarburst.Visible = false
 	teaserStarburst:SetAttribute("ZOffset", 9)
 	teaserStarburst.Parent = teaserWrap
-	bindCatPageSprite(teaserStarburst, "cat_star_hc")
+	applyNativeSpriteInBox(teaserStarburst, "cat_starburst", 14, 0, 135, 61)
 
 	makeVolterLabel(
 		teaserStarburst,
 		"ClubStarText",
 		"For Habbo Club\nmembers only!",
-		110,
-		46,
-		4,
-		6,
+		120,
+		44,
+		8,
+		9,
 		true,
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Center,
@@ -1901,20 +1922,20 @@ function CatalogWindow.new(
 	local teaserHint = makeVolterLabel(
 		teaserWrap,
 		"TeaserHint",
-		"Click a product on the left to inspect and buy it.",
-		152,
+		"Click on the item you want\nfor more information.",
+		154,
 		34,
-		5,
-		186,
+		4,
+		214,
 		false,
-		Color3.fromRGB(68, 68, 68),
-		Enum.TextXAlignment.Center,
+		Color3.fromRGB(0, 0, 0),
+		Enum.TextXAlignment.Left,
 		Enum.TextYAlignment.Top,
 		true,
 		7
 	)
 
-	-- Right side B: Frameless 1:1 furni preview + Name + Description + single `cat_price_box` (`ctlg_layout2.window`)
+	-- Right side B: Frameless 1:1 furni preview + Name + Description + resident `cat_price_box` (`159x34`)
 	local previewBox = Instance.new("Frame")
 	previewBox.Name = "PreviewBox"
 	previewBox.Size = UDim2.fromOffset(164, 250)
@@ -1975,11 +1996,10 @@ function CatalogWindow.new(
 	priceBar.Name = "PriceBar"
 	priceBar.Size = UDim2.fromOffset(159, 34)
 	priceBar.Position = UDim2.fromOffset(5, 212)
-	priceBar.BackgroundColor3 = Color3.fromRGB(224, 224, 224)
-	priceBar.BorderSizePixel = 0
+	priceBar.BackgroundTransparency = 1
 	priceBar:SetAttribute("ZOffset", 7)
 	priceBar.Parent = previewBox
-	bindCatPageSprite(priceBar, "cat_price_box")
+	RealV7SpriteCache.applySprite(priceBar, "ui_chrome", "cat_price_box")
 
 	local priceLabel = makeVolterLabel(
 		priceBar,
@@ -2065,6 +2085,7 @@ function CatalogWindow.new(
 		_trophyNoteBox = trophyNoteBox,
 		_catPagesHydrated = false,
 		_hydrateCatPages = function() end,
+		_syncScrollThumbAndBridge = function() end,
 	}
 
 	local self = setmetatable(selfObj, CatalogWindow) :: any
@@ -2085,8 +2106,8 @@ function CatalogWindow.new(
 		end
 
 		local idx = tabIndices[self._activeTab] or 1
-		local bridgeY = 41 + (idx - 1) * TAB_ROW_H - curY
-		if bridgeY >= 40 and bridgeY <= (40 + TAB_VIEW_H - TAB_ROW_H + 2) then
+		local bridgeY = 40 + (idx - 1) * TAB_ROW_H - curY
+		if bridgeY >= 40 and bridgeY <= (40 + TAB_VIEW_H - TAB_ROW_H) then
 			activeTabBridge.Position = UDim2.fromOffset(323, bridgeY)
 			activeTabBridge.Visible = true
 		else
@@ -2118,22 +2139,17 @@ function CatalogWindow.new(
 	end)
 	tabsWrap:GetPropertyChangedSignal("CanvasPosition"):Connect(syncScrollThumbAndBridge)
 
+	self._syncScrollThumbAndBridge = syncScrollThumbAndBridge
+
 	self._hydrateCatPages = function()
 		if self._catPagesHydrated then
 			return
 		end
 		self._catPagesHydrated = true
-		for _, fn in lazySpriteBindings do
+		for _, fn in lazyBindings do
 			fn()
 		end
-		local hdrKey = TAB_HEADLINES[self._activeTab]
-		if hdrKey ~= nil and self._activeTab ~= "Frontpage" then
-			RealV7SpriteCache.applySprite(self._headlineImg, "cat_pages", hdrKey)
-		end
-		local teaserKey = TAB_TEASERS[self._activeTab]
-		if teaserKey ~= nil then
-			RealV7SpriteCache.applySprite(self._teaserImg, "cat_pages", teaserKey)
-		end
+		self:_applyTabArt(self._activeTab)
 		self:_refreshSpacesPreview()
 		self.window:focus()
 	end
@@ -2292,9 +2308,28 @@ function CatalogWindow.new(
 		self._callbacks.onAcquireFurni(defId)
 	end)
 
-	self._syncScrollThumbAndBridge = syncScrollThumbAndBridge
 	self:_selectTab("Frontpage")
 	return self :: CatalogWindowInstance
+end
+
+function CatalogWindow._applyTabArt(self: any, tab: string)
+	if tab ~= "Frontpage" then
+		local hdrKey = TAB_HEADLINES[tab] or "cat_hdr_rares"
+		if isUiChromeSprite(hdrKey) or self._catPagesHydrated then
+			applyNativeSpriteInBox(self._headlineImg, hdrKey, 9, 4, 286, 60)
+		end
+	end
+	local teaserKey = TAB_TEASERS[tab]
+	if teaserKey ~= nil and (isUiChromeSprite(teaserKey) or self._catPagesHydrated) then
+		if tab == "Habbo Club" then
+			-- Position Club teaser cleanly BELOW the `ClubStarburst` (y=0..61) so ZERO faces are covered!
+			applyNativeSpriteInBox(self._teaserImg, teaserKey, 10, 64, 142, 144)
+			self._teaserHint.Text = "Click on an item to see\nmore details"
+		else
+			applyNativeSpriteInBox(self._teaserImg, teaserKey, 4, 8, 154, 198)
+			self._teaserHint.Text = "Click on the item you want\nfor more information."
+		end
+	end
 end
 
 function CatalogWindow._refreshSpacesPreview(self: any)
@@ -2310,7 +2345,6 @@ function CatalogWindow._refreshSpacesPreview(self: any)
 	local wallRightCol = rgb(wallPal.rightRGB)
 	local floorCol = rgb(floorDef.topRGB)
 
-	-- Pure solid `cat_sp_wall_plain_*` for Plain walls (1:1 image-29.png!), patterned sprites for Stripes/Damask/Tiles!
 	local wallSwatchKey = "cat_sp_wall_plain_pat"
 	local wallLKey = "cat_sp_wall_plain_l"
 	local wallRKey = "cat_sp_wall_plain_r"
@@ -2363,21 +2397,19 @@ function CatalogWindow._refreshPlastoPreview(self: any)
 
 	for i, sBg in self._plastoShapeBgs do
 		local active = (i == self._plastoShapeIdx)
-		sBg.BackgroundColor3 = if active then Color3.fromRGB(230, 240, 248) else Color3.fromRGB(255, 255, 255)
+		sBg.BackgroundTransparency = if active then 0 else 1
 		local stroke = self._plastoShapeStrokes[i]
-		stroke.Color = if active then Color3.fromRGB(0, 0, 0) else Color3.fromRGB(210, 210, 210)
-		stroke.Thickness = if active then 2 else 1
+		stroke.Transparency = if active then 0.35 else 1
 	end
 
 	for colorId, entry in self._plastoColorBtns do
 		local available = (spec.variants[colorId] ~= nil)
 		entry.img.ImageTransparency = if available then 0 else 0.72
-		entry.img.BackgroundTransparency = if available then 0 else 0.72
 		entry.ring.Visible = available and (colorId == self._plastoColorId)
 	end
 
 	if def ~= nil then
-		applyScaledFurniPreview(self._plastoPreviewImg, def.defId, 128, 124)
+		applyScaledFurniPreview(self._plastoPreviewImg, def.defId, 128, 122)
 		self._plastoNameLbl.Text = def.name
 		self._plastoDescLbl.Text = def.description
 		self._plastoPriceLbl.Text = formatCredits(def.priceCredits)
@@ -2396,12 +2428,24 @@ function CatalogWindow._refreshTrophyPreview(self: any)
 	end
 	local def = FurniCatalog.get(defId)
 	if def ~= nil then
-		applyScaledFurniPreview(self._trophyPreviewImg, def.defId, 78, 108)
+		applyScaledFurniPreview(self._trophyPreviewImg, def.defId, 78, 106)
 		self._trophyModelLbl.Text = def.name
 		self._trophyPriceLbl.Text = formatCredits(def.priceCredits)
 	end
 	for metalId, ring in self._trophySealRings do
 		ring.Visible = (not m.hasMetals and metalId == "gold") or (m.hasMetals and metalId == self._trophyMetal)
+	end
+end
+
+local function updateSlotVisual(slot: { btn: TextButton, bg: ImageLabel, emptyBg: Frame, thumb: ImageLabel }, isSelected: boolean)
+	if isSelected then
+		slot.bg.Size = UDim2.fromOffset(40, 40)
+		slot.bg.Position = UDim2.fromOffset(0, 0)
+		RealV7SpriteCache.applySprite(slot.bg, "ui_chrome", "cat_slot_sel")
+	else
+		slot.bg.Size = UDim2.fromOffset(36, 36)
+		slot.bg.Position = UDim2.fromOffset(2, 2)
+		RealV7SpriteCache.applySprite(slot.bg, "ui_chrome", "cat_slot")
 	end
 end
 
@@ -2417,17 +2461,20 @@ function CatalogWindow._populateGridPage(self: any)
 	for i = 1, ITEMS_PER_PAGE do
 		local slot = self._gridSlots[i]
 		local def = items[startIdx + i]
+		slot.btn.Visible = true
 		if def ~= nil then
 			self._slotDefIds[i] = def.defId
 			slot.btn.Name = "Slot_" .. def.defId
-			slot.btn.Visible = true
+			slot.emptyBg.Visible = false
+			slot.bg.Visible = true
+			slot.thumb.Visible = true
 			applyCrispFurniIcon(slot.thumb, def.defId, 40)
-			local isSel = (def.defId == self._selectedDefId)
-			slot.bg.ImageColor3 = if isSel then Color3.fromRGB(220, 234, 246) else Color3.fromRGB(255, 255, 255)
-			slot.bg.BorderColor3 = if isSel then Color3.fromRGB(0, 0, 0) else Color3.fromRGB(145, 145, 145)
+			updateSlotVisual(slot, def.defId == self._selectedDefId)
 		else
 			slot.btn.Name = "Slot_empty_" .. tostring(i)
-			slot.btn.Visible = false
+			slot.emptyBg.Visible = true
+			slot.bg.Visible = false
+			slot.thumb.Visible = false
 		end
 	end
 
@@ -2452,10 +2499,7 @@ function CatalogWindow._selectFurni(self: any, defId: string)
 	applyScaledFurniPreview(self._previewImg, defId, 152, 156)
 
 	for i = 1, ITEMS_PER_PAGE do
-		local slot = self._gridSlots[i]
-		local isSel = (self._slotDefIds[i] == defId)
-		slot.bg.ImageColor3 = if isSel then Color3.fromRGB(220, 234, 246) else Color3.fromRGB(255, 255, 255)
-		slot.bg.BorderColor3 = if isSel then Color3.fromRGB(0, 0, 0) else Color3.fromRGB(145, 145, 145)
+		updateSlotVisual(self._gridSlots[i], self._slotDefIds[i] == defId)
 	end
 end
 
@@ -2468,10 +2512,7 @@ function CatalogWindow._selectTab(self: any, tab: string)
 		local btn = self._tabButtons[name]
 		local isActive = (name == tab)
 		btn.BackgroundColor3 = if isActive then PAPER_BG else TAB_IDLE_BG
-		btn.Font = if isActive then ClassicTheme.FontBold else ClassicTheme.FontMain
-		btn:SetAttribute("VolterBold", isActive)
 		if isActive then
-			-- Auto-scroll into view if active tab is outside visible 18-row window
 			local rowTop = (i - 1) * TAB_ROW_H
 			local rowBot = rowTop + TAB_ROW_H
 			local cp = self._tabsWrap.CanvasPosition
@@ -2498,12 +2539,7 @@ function CatalogWindow._selectTab(self: any, tab: string)
 	self._furniArea.Visible = isStandard
 	self._headlineImg.Visible = not isFront
 
-	if not isFront then
-		local hdrKey = TAB_HEADLINES[tab] or "cat_hdr_rares"
-		if self._catPagesHydrated then
-			RealV7SpriteCache.applySprite(self._headlineImg, "cat_pages", hdrKey)
-		end
-	end
+	self:_applyTabArt(tab)
 
 	if isSpaces then
 		self:_refreshSpacesPreview()
@@ -2516,10 +2552,6 @@ function CatalogWindow._selectTab(self: any, tab: string)
 		self._previewBox.Visible = false
 		self._teaserWrap.Visible = true
 		self._teaserStarburst.Visible = (tab == "Habbo Club")
-		local teaserKey = TAB_TEASERS[tab]
-		if self._catPagesHydrated and teaserKey ~= nil then
-			RealV7SpriteCache.applySprite(self._teaserImg, "cat_pages", teaserKey)
-		end
 		self:_populateGridPage()
 	end
 end

@@ -1325,6 +1325,28 @@ do
 	local trBox = catWin:FindFirstChild("TrophyInscription", true)
 	assert(trBox ~= nil and trBox:GetAttribute("_VolterAttached") == true and trBox.TextTransparency == 1,
 		"TrophyInscription TextBox must render strictly in Volter (Goldfish)!")
+	-- Verify EVERY visible ImageLabel/ImageButton across ALL 21 Catalogue tabs has a real loaded sprite!
+	for _, checkTab in {
+		"Frontpage", "Rares", "Spaces", "Habbo Club", "Area", "Candy", "Iced",
+		"Lodge", "Mode", "Plasto", "Pura", "Love", "Bathroom", "Asian",
+		"Plants", "Rugs", "Deco", "Trophies", "Sports", "Teleports", "Rollers",
+	} do
+		catWin:FindFirstChild("Tab_" .. checkTab, true).MouseButton1Click:_fire()
+		for _, desc in catWin:GetDescendants() do
+			if (desc:IsA("ImageLabel") or desc:IsA("ImageButton")) and desc.Visible == true then
+				local ancVisible = true
+				local p = desc.Parent
+				while p ~= nil and p ~= catWin do
+					if p.Visible == false then ancVisible = false; break end
+					p = p.Parent
+				end
+				if ancVisible then
+					assert(desc.ImageRectSize ~= nil and desc.ImageRectSize.X > 0 and desc.ImageRectSize.Y > 0,
+						"Broken/missing sprite on visible widget '" .. desc.Name .. "' in tab '" .. checkTab .. "'!")
+				end
+			end
+		end
+	end
 	-- Plasto shape + 12-colour picker (image-35.png)
 	catWin:FindFirstChild("Tab_Plasto", true).MouseButton1Click:_fire()
 	assert(catWin:FindFirstChild("PlastoArea", true).Visible == true, "PlastoArea not visible on Tab_Plasto!")

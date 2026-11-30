@@ -877,15 +877,15 @@ do
 			string.format("Clicking empty floor tile (6,4) beside rug did not walk to exact tile (64,150), got (%d,%d)!",
 				myAv.Position.X.Offset, myAv.Position.Y.Offset))
 
-		-- 4. Click chair seat plasto_chair_red at (8, 6, z=0): must walk to (8, 6) and sit (z=0.35)!
+		-- 4. Click chair seat plasto_chair_red at (8, 6, z=0): must walk to (8, 6) and sit flush (z=0.05)!
 		clickGridTile(8, 6, 0)
 		for _ = 1, 200 do
 			heartbeatSig:_fire(1 / 30)
 			renderSteppedSig:_fire(1 / 30)
 		end
-		-- At (8, 6, z=0.35): sx=64, sy=224 - 11.2 = 212.8 -> footY=203!
-		assert(math.abs(myAv.Position.X.Offset - 64) <= 1 and math.abs(myAv.Position.Y.Offset - 203) <= 2,
-			string.format("Clicking chair at (8,6) did not walk & sit at exact seat (64,203), got (%d,%d)!",
+		-- At (8, 6, z=0.05): sx=64, sy=224 - 1.6 = 222.4 -> footY=212!
+		assert(math.abs(myAv.Position.X.Offset - 64) <= 1 and math.abs(myAv.Position.Y.Offset - 212) <= 2,
+			string.format("Clicking chair at (8,6) did not walk & sit at exact seat (64,212), got (%d,%d)!",
 				myAv.Position.X.Offset, myAv.Position.Y.Offset))
 
 		-- 5. Click raised balcony tile (6, 2, z=1) up the grand staircase: must climb stairs cleanly to z=1!
@@ -1154,6 +1154,29 @@ do
 	assert(infoStand ~= nil and infoStand.ZIndex >= 580000, string.format("InfoStand ZIndex must be >= 580000 above RoomStage (got %d)!", infoStand and infoStand.ZIndex or -1))
 	assert(infoStand:FindFirstChild("Part_sd", true) ~= nil, "InfoStand missing real V7 avatar drop shadow Part_sd!")
 	assert(infoStand:FindFirstChild("AddFriend", true) ~= nil and infoStand:FindFirstChild("Trade", true) ~= nil, "InfoStand missing AddFriend/Trade action buttons!")
+end
+-- Verify 1:1 Furni InfoStand (image-23.png), Giant Hand Pixelated Palm (image-24.png) & Multi-Tile Footprint Highlights
+do
+	local fStand = vp:FindFirstChild("FurniInfoStand")
+	assert(fStand ~= nil and fStand.ZIndex >= 580000, "FurniInfoStand missing or ZIndex below 580000!")
+	local fPlate = fStand:FindFirstChild("InfoPlate", true)
+	local fSprite = fStand:FindFirstChild("FurniSprite", true)
+	local fPill = fStand:FindFirstChild("NamePill", true)
+	local fDesc = fStand:FindFirstChild("Desc", true)
+	local fUse = fStand:FindFirstChild("Use", true)
+	assert(fPlate ~= nil and fSprite ~= nil and fPill ~= nil and fDesc ~= nil and fUse ~= nil, "FurniInfoStand 1:1 elements missing!")
+	assert(fSprite.ResampleMode == Enum.ResamplerMode.Pixelated, "FurniInfoStand FurniSprite must use ResamplerMode.Pixelated!")
+	assert(fDesc.TextXAlignment == Enum.TextXAlignment.Right, "FurniInfoStand Desc must be right-aligned like image-23.png!")
+	assert(fUse.Position.X.Offset + fUse.Size.X.Offset <= fStand.Size.X.Offset, "FurniInfoStand Use button overflows container!")
+	local handWin = vp:FindFirstChild("Win_hand", true)
+	assert(handWin ~= nil and handWin:FindFirstChild("HandHoverPill", true) ~= nil, "Giant Hand missing HandHoverPill!")
+	local handArt = handWin:FindFirstChild("GiantHandSprite", true)
+	local slot1Spr = handWin:FindFirstChild("Slot_1", true):FindFirstChild("FurniSprite")
+	assert(handArt.ResampleMode == Enum.ResamplerMode.Pixelated, "GiantHandSprite must use ResamplerMode.Pixelated!")
+	assert(slot1Spr ~= nil and slot1Spr.ResampleMode == Enum.ResamplerMode.Pixelated, "Giant Hand palm FurniSprite must use ResamplerMode.Pixelated!")
+	local floorLayer = vp:FindFirstChild("FloorLayer", true)
+	assert(floorLayer ~= nil and floorLayer:FindFirstChild("FootprintHighlight_1") ~= nil and floorLayer:FindFirstChild("FootprintHighlight_4") ~= nil,
+		"FloorWallView multi-tile FootprintHighlight_* overlays missing!")
 end
 -- Verify 1:1 Habbo Purse & Hotel Navigator centering
 do

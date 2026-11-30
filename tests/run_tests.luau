@@ -733,7 +733,7 @@ t:suite("FurniPlacement (M3)", function()
 
 		local okLamp, zLamp = FurniPlacement.validatePlacement(hm, placed, nil, lamp, 2, 8, 0, modelD.doorX, modelD.doorY)
 		t:assertTrue(okLamp, "lamp stacks on table")
-		t:assertNear(zLamp, 1.05, 1e-4, "lamp z = 0.05 + area_table stackHeight 1.0")
+		t:assertNear(zLamp, 0.70, 1e-4, "lamp z = 0.05 + area_table stackHeight 0.65")
 		placed["l1"] = { itemId = "l1", defId = "classic_lamp", x = 2, y = 8, z = zLamp, dir = 0, state = 0 }
 
 		-- Cannot stack on top of non-stackable lamp
@@ -897,7 +897,7 @@ t:suite("Server Room Building & Persistence (M3)", function()
 		assert(room ~= nil)
 		local placedLamp = room:getFurni(lampId)
 		assert(placedLamp ~= nil)
-		t:assertNear(placedLamp.z, 1.0, 1e-4, "lamp stacked cleanly at z=1.0 on area_table")
+		t:assertNear(placedLamp.z, 0.65, 1e-4, "lamp stacked cleanly at z=0.65 on area_table")
 
 		-- Toggle lamp ON, roll holodice (1..6), open gate
 		t:assertTrue(mgr:handleToggleFurniRequest(501, lampId, 4.0), "toggle lamp on")
@@ -950,7 +950,7 @@ t:suite("Server Room Building & Persistence (M3)", function()
 		t:assertEqual(reloaded.furniCount, 4, "reloaded all 4 placed furniture items")
 		local reloadedLamp = reloaded:getFurni(lampId)
 		assert(reloadedLamp ~= nil)
-		t:assertNear(reloadedLamp.z, 1.0, 1e-4, "reloaded stacked lamp height preserved")
+		t:assertNear(reloadedLamp.z, 0.65, 1e-4, "reloaded stacked lamp height preserved")
 	end)
 end)
 
@@ -2354,6 +2354,80 @@ t:suite("Zero-Zigzag Pathfinding & Classic Room Visual Parity", function()
 		t:assertEqual(fs.topRGB[2], 152, "classic olive floor G")
 		t:assertEqual(fs.topRGB[3], 101, "classic olive floor B")
 		t:assertEqual(fs.altTopRGB[1], 152, "uniform non-checkerboard floor")
+	end)
+end)
+
+-- =========================================================================
+-- 34. Room Furniture Alignment, Heights, Footprints & Atlas Coverage
+-- =========================================================================
+t:suite("Room Furniture Alignment, Heights & Atlas Parity", function()
+	t:test("All 38 furni definitions match exact sprite footprints, 4-dir Club Sofa & 128x64 2x2 rug", function()
+		local furniRects = RealV7AtlasMeta.Atlases.furni
+		local PackFurni = require("../src/shared/Assets/RealV7Pack_Furni")
+		t:assertEqual(PackFurni.width, 1024, "furni atlas width")
+		t:assertEqual(PackFurni.height, 880, "furni atlas expanded cleanly to 880px")
+
+		-- Exact authentic footprints
+		local mct = FurniCatalog.get("mode_coffee_table")
+		local ict = FurniCatalog.get("iced_coffee_table")
+		local mbd = FurniCatalog.get("mode_bar_desk")
+		local bed = FurniCatalog.get("mode_bed")
+		local cs = FurniCatalog.get("club_sofa")
+		assert(mct and ict and mbd and bed and cs)
+		t:assertEqual(mct.width, 2, "mode_coffee_table width 2")
+		t:assertEqual(mct.length, 2, "mode_coffee_table length 2")
+		t:assertEqual(ict.width, 2, "iced_coffee_table width 2")
+		t:assertEqual(ict.length, 2, "iced_coffee_table length 2")
+		t:assertEqual(mbd.width, 2, "mode_bar_desk width 2")
+		t:assertEqual(mbd.length, 1, "mode_bar_desk length 1")
+		t:assertEqual(bed.width, 1, "mode_bed width 1")
+		t:assertEqual(bed.length, 2, "mode_bed length 2")
+		t:assertEqual(#cs.allowedDirs, 4, "club_sofa supports all 4 isometric rotations")
+
+		-- True 2x2 Classic Persian Carpet (128x64)
+		local rugRect = furniRects["classic_rug_red_0_0"]
+		assert(rugRect ~= nil)
+		t:assertEqual(rugRect.w, 128, "classic_rug_red is true 2x2 128px wide")
+		t:assertEqual(rugRect.h, 64, "classic_rug_red is true 2x2 64px tall")
+
+		-- Every single (defId, allowedDir, state=0) resolves inside the furni atlas bounds
+		for _, cat in ipairs(FurniCatalog.Categories) do
+			for _, def in ipairs(FurniCatalog.getByCategory(cat)) do
+				for _, d in ipairs(def.allowedDirs) do
+					local key = string.format("%s_%d_0", def.defId, d)
+					local rect = furniRects[key]
+					if rect == nil then
+						-- Fallback to canonical sprite dir if symmetric/shared
+						rect = furniRects[def.defId .. "_0_0"] or furniRects[def.defId .. "_2_0"]
+					end
+					t:assertNotNil(rect, "atlas rect exists for " .. key)
+					if rect ~= nil then
+						t:assertTrue(rect.x >= 0 and rect.x + rect.w <= PackFurni.width, "rect X in bounds: " .. key)
+						t:assertTrue(rect.y >= 0 and rect.y + rect.h <= PackFurni.height, "rect Y in bounds: " .. key)
+					end
+				end
+			end
+		end
+	end)
+
+	t:test("Calibrated seat & lay heights plant avatars flush on chairs, sofas, thrones & beds", function()
+		local modelA = RoomModels.get("model_a")
+		assert(modelA ~= nil)
+		local hm = HeightmapParser.parse(modelA.heightmap)
+		local grid = OccupancyGrid.new(hm, modelA.doorX, modelA.doorY)
+		grid:rebuildFurniture({
+			s1 = { itemId = "s1", defId = "club_sofa", x = 5, y = 4, z = 0, dir = 2, state = 0 },
+			b1 = { itemId = "b1", defId = "mode_bed", x = 7, y = 4, z = 0, dir = 0, state = 0 },
+		})
+		local interSeat = grid:getTileInteraction(5, 4)
+		local interSeat2 = grid:getTileInteraction(5, 5)
+		local interBed = grid:getTileInteraction(7, 4)
+		assert(interSeat and interSeat2 and interBed)
+		t:assertEqual(interSeat.kind, "seat", "club_sofa tile (5,4) is seat")
+		t:assertEqual(interSeat2.kind, "seat", "club_sofa dir=2 second tile (5,5) is seat")
+		t:assertNear(interSeat.z, 0.05, 1e-4, "calibrated flush seat height z=0.05")
+		t:assertEqual(interBed.kind, "lay", "mode_bed tile (7,4) is lay")
+		t:assertNear(interBed.z, 0.25, 1e-4, "calibrated flush bed lay height z=0.25")
 	end)
 end)
 

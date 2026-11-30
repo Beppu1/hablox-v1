@@ -239,13 +239,13 @@ function OccupancyGrid.rebuildFurniture(
 							cell.isSeat = false
 							cell.isLay = true
 							cell.interactDir = item.dir
-							cell.effectiveZ = item.z + 0.45
+							cell.effectiveZ = item.z + 0.25
 						elseif def.canSit then
 							cell.blocked = false
 							cell.isSeat = true
 							cell.isLay = false
 							cell.interactDir = item.dir
-							cell.effectiveZ = item.z + 0.35
+							cell.effectiveZ = item.z + 0.05
 						else
 							cell.blocked = true
 							cell.isSeat = false

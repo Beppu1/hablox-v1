@@ -371,14 +371,14 @@ function OccupancyGrid.canStepBetween(
 	end
 
 	local dz = toCell.effectiveZ - fromCell.effectiveZ
-	if dz > Constants.MAX_STEP_UP then
+	if dz > Constants.MAX_STEP_UP + 1e-4 then
 		return false
 	end
-	if -dz > Constants.MAX_STEP_DOWN then
+	if -dz > Constants.MAX_STEP_DOWN + 1e-4 then
 		return false
 	end
 
-	-- Strict Habbo diagonal corner-blocking
+	-- Strict Habbo diagonal corner-blocking + elevation safety on both orthogonal corners
 	local dx = toX - fromX
 	local dy = toY - fromY
 	if dx ~= 0 and dy ~= 0 then
@@ -390,8 +390,17 @@ function OccupancyGrid.canStepBetween(
 		local s1z = OccupancyGrid.getEffectiveZ(self, fromX + dx, fromY)
 		local s2z = OccupancyGrid.getEffectiveZ(self, fromX, fromY + dy)
 		local cz = fromCell.effectiveZ
-		local s1Reachable = s1z ~= nil and (s1z - cz) <= Constants.MAX_STEP_UP + 1e-4 and (s1z - cz) >= -(Constants.MAX_STEP_DOWN + 1e-4)
-		local s2Reachable = s2z ~= nil and (s2z - cz) <= Constants.MAX_STEP_UP + 1e-4 and (s2z - cz) >= -(Constants.MAX_STEP_DOWN + 1e-4)
+		local nz = toCell.effectiveZ
+		local s1Reachable = s1z ~= nil
+			and (s1z - cz) <= Constants.MAX_STEP_UP + 1e-4
+			and (s1z - cz) >= -(Constants.MAX_STEP_DOWN + 1e-4)
+			and (nz - s1z) <= Constants.MAX_STEP_UP + 1e-4
+			and (nz - s1z) >= -(Constants.MAX_STEP_DOWN + 1e-4)
+		local s2Reachable = s2z ~= nil
+			and (s2z - cz) <= Constants.MAX_STEP_UP + 1e-4
+			and (s2z - cz) >= -(Constants.MAX_STEP_DOWN + 1e-4)
+			and (nz - s2z) <= Constants.MAX_STEP_UP + 1e-4
+			and (nz - s2z) >= -(Constants.MAX_STEP_DOWN + 1e-4)
 		if not s1Reachable or not s2Reachable then
 			return false
 		end

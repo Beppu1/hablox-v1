@@ -309,19 +309,20 @@ local function seedPublicSpaceDecor(self: RoomManagerState)
 	local lounge = self._rooms["pub_welcome_lounge"]
 	if lounge ~= nil then
 		lounge:setRoomStyle(0, "202", "101")
-		-- Classic Welcome Lounge reception seating, HC Club Sofa, Lodge Fireplace, Cola Machine & Frank!
-		lounge:placeFurni(nextItemId(self, "pub"), "classic_rug_red", 0, "Hotel Staff", 4, 3, 0, true)
-		lounge:placeFurni(nextItemId(self, "pub"), "club_sofa", 0, "Hotel Staff", 4, 2, 2, true)
-		lounge:placeFurni(nextItemId(self, "pub"), "mode_coffee_table", 0, "Hotel Staff", 4, 4, 0, true)
-		lounge:placeFurni(nextItemId(self, "pub"), "area_table", 0, "Hotel Staff", 2, 2, 0, true)
-		lounge:placeFurni(nextItemId(self, "pub"), "classic_lamp", 0, "Hotel Staff", 2, 2, 0, true)
+		-- Upper mezzanine balcony (z=1, y=1..2; y=3 is the full-width grand staircase!)
+		lounge:placeFurni(nextItemId(self, "pub"), "area_table", 0, "Hotel Staff", 2, 1, 0, true)
+		lounge:placeFurni(nextItemId(self, "pub"), "classic_lamp", 0, "Hotel Staff", 2, 1, 0, true)
 		local fpId = nextItemId(self, "pub")
 		lounge:placeFurni(fpId, "lodge_fireplace", 0, "Hotel Staff", 7, 1, 2, true)
 		lounge:toggleFurniState(0, fpId)
-		lounge:placeFurni(nextItemId(self, "pub"), "cola_machine", 0, "Hotel Staff", 9, 1, 4, true)
-		lounge:placeFurni(nextItemId(self, "pub"), "yucca_plant", 0, "Hotel Staff", 10, 1, 0, true)
-		lounge:placeFurni(nextItemId(self, "pub"), "plasto_chair_red", 0, "Hotel Staff", 6, 3, 6, true)
-		lounge:placeFurni(nextItemId(self, "pub"), "plasto_chair_blue", 0, "Hotel Staff", 6, 4, 6, true)
+		lounge:placeFurni(nextItemId(self, "pub"), "cola_machine", 0, "Hotel Staff", 10, 1, 4, true)
+		lounge:placeFurni(nextItemId(self, "pub"), "yucca_plant", 0, "Hotel Staff", 12, 1, 0, true)
+		-- Lower reception lounge (z=0, y=5..9, completely clear of stairs at y=3 and doorway at 0,6!)
+		lounge:placeFurni(nextItemId(self, "pub"), "classic_rug_red", 0, "Hotel Staff", 5, 5, 0, true)
+		lounge:placeFurni(nextItemId(self, "pub"), "club_sofa", 0, "Hotel Staff", 5, 5, 2, true)
+		lounge:placeFurni(nextItemId(self, "pub"), "mode_coffee_table", 0, "Hotel Staff", 5, 7, 0, true)
+		lounge:placeFurni(nextItemId(self, "pub"), "plasto_chair_red", 0, "Hotel Staff", 8, 6, 6, true)
+		lounge:placeFurni(nextItemId(self, "pub"), "plasto_chair_blue", 0, "Hotel Staff", 8, 7, 6, true)
 		lounge:spawnNpcBot({
 			userId = -1001,
 			name = "Frank",
@@ -329,7 +330,7 @@ local function seedPublicSpaceDecor(self: RoomManagerState)
 			gender = "M",
 			motto = "Bellhop & Welcome Host since 2005!",
 			badgeCode = "ADM",
-			x = 3,
+			x = 4,
 			y = 2,
 			dir = 4,
 			carryItem = "",
@@ -339,17 +340,19 @@ local function seedPublicSpaceDecor(self: RoomManagerState)
 	local cafe = self._rooms["pub_cafe_ole"]
 	if cafe ~= nil then
 		cafe:setRoomStyle(0, "206", "104")
-		cafe:placeFurni(nextItemId(self, "pub"), "samovar", 0, "Hotel Staff", 2, 1, 0, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "cola_machine", 0, "Hotel Staff", 4, 1, 4, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "ice_cream_maker", 0, "Hotel Staff", 6, 1, 4, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "plasto_round_table", 0, "Hotel Staff", 3, 4, 0, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "plasto_chair_red", 0, "Hotel Staff", 2, 4, 2, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "plasto_chair_blue", 0, "Hotel Staff", 4, 4, 6, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "lodge_table", 0, "Hotel Staff", 7, 3, 0, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "lodge_chair", 0, "Hotel Staff", 6, 3, 2, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "lodge_chair", 0, "Hotel Staff", 9, 3, 6, true)
-		cafe:placeFurni(nextItemId(self, "pub"), "area_sofa", 0, "Hotel Staff", 5, 7, 0, true)
+		-- Raised espresso bar (z=1, y=1..2; y=3 is the staircase!)
 		cafe:placeFurni(nextItemId(self, "pub"), "yucca_plant", 0, "Hotel Staff", 1, 1, 0, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "samovar", 0, "Hotel Staff", 3, 1, 0, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "cola_machine", 0, "Hotel Staff", 5, 1, 4, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "ice_cream_maker", 0, "Hotel Staff", 7, 1, 4, true)
+		-- Main cafe floor (z=0, y=4..9, clear of stairs at y=3 and doorway at 0,5!)
+		cafe:placeFurni(nextItemId(self, "pub"), "plasto_round_table", 0, "Hotel Staff", 3, 5, 0, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "plasto_chair_red", 0, "Hotel Staff", 2, 5, 2, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "plasto_chair_blue", 0, "Hotel Staff", 4, 5, 6, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "lodge_table", 0, "Hotel Staff", 8, 5, 0, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "lodge_chair", 0, "Hotel Staff", 7, 5, 2, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "lodge_chair", 0, "Hotel Staff", 10, 5, 6, true)
+		cafe:placeFurni(nextItemId(self, "pub"), "area_sofa", 0, "Hotel Staff", 5, 8, 0, true)
 		cafe:spawnNpcBot({
 			userId = -1002,
 			name = "Barista Chloe",
@@ -357,8 +360,8 @@ local function seedPublicSpaceDecor(self: RoomManagerState)
 			gender = "F",
 			motto = "Say 'coffee', 'tea', 'cola' or 'ice cream'!",
 			badgeCode = "SHA",
-			x = 3,
-			y = 1,
+			x = 4,
+			y = 2,
 			dir = 4,
 			carryItem = "coffee",
 		})
@@ -367,11 +370,12 @@ local function seedPublicSpaceDecor(self: RoomManagerState)
 	local lido = self._rooms["pub_sun_terrace"]
 	if lido ~= nil then
 		lido:setRoomStyle(0, "204", "112")
+		-- Upper entrance deck (z=2, x=1..4), mid terrace (z=1, x=6..7; x=5 is stairs), lower deck (z=0, x=9..13; x=8 is stairs)
 		lido:placeFurni(nextItemId(self, "pub"), "ice_cream_maker", 0, "Hotel Staff", 2, 2, 4, true)
-		lido:placeFurni(nextItemId(self, "pub"), "iced_sofa", 0, "Hotel Staff", 8, 2, 2, true)
-		lido:placeFurni(nextItemId(self, "pub"), "iced_coffee_table", 0, "Hotel Staff", 8, 4, 0, true)
-		lido:placeFurni(nextItemId(self, "pub"), "lodge_bench", 0, "Hotel Staff", 10, 5, 0, true)
-		lido:placeFurni(nextItemId(self, "pub"), "plasto_pod_green", 0, "Hotel Staff", 9, 6, 6, true)
+		lido:placeFurni(nextItemId(self, "pub"), "iced_sofa", 0, "Hotel Staff", 9, 2, 2, true)
+		lido:placeFurni(nextItemId(self, "pub"), "iced_coffee_table", 0, "Hotel Staff", 9, 4, 0, true)
+		lido:placeFurni(nextItemId(self, "pub"), "lodge_bench", 0, "Hotel Staff", 10, 6, 0, true)
+		lido:placeFurni(nextItemId(self, "pub"), "plasto_pod_green", 0, "Hotel Staff", 10, 7, 6, true)
 		lido:placeFurni(nextItemId(self, "pub"), "cola_machine", 0, "Hotel Staff", 11, 1, 4, true)
 		lido:placeFurni(nextItemId(self, "pub"), "yucca_plant", 0, "Hotel Staff", 12, 1, 0, true)
 		lido:spawnNpcBot({

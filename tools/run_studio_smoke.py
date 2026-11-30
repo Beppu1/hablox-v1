@@ -482,16 +482,32 @@ rawget(Players, "_props").GetPlayerByUserId = function(_, uid)
 end
 
 local RunService = makeService("RunService")
+local _simClockOffset = 0
+local _origOsClock = os.clock
+os = setmetatable({
+	clock = function()
+		return _origOsClock() + _simClockOffset
+	end,
+}, { __index = os })
 local heartbeatSig = makeSignal()
+local _origHbFire = heartbeatSig._fire
+function heartbeatSig:_fire(dt)
+	_simClockOffset += (dt or 0)
+	_origHbFire(self, dt)
+end
 local renderSteppedSig = makeSignal()
 rawget(RunService, "_props").Heartbeat = heartbeatSig
 rawget(RunService, "_props").RenderStepped = renderSteppedSig
 rawget(RunService, "_props").IsStudio = function() return true end
 
 local UserInputService = makeService("UserInputService")
+local _mouseLoc = Vector2.new(0, 0)
 rawget(UserInputService, "_props").InputBegan = makeSignal()
 rawget(UserInputService, "_props").InputChanged = makeSignal()
 rawget(UserInputService, "_props").InputEnded = makeSignal()
+rawget(UserInputService, "_props").GetMouseLocation = function()
+	return _mouseLoc
+end
 
 local GuiService = makeService("GuiService")
 rawget(GuiService, "_props").GetGuiInset = function()
@@ -677,13 +693,40 @@ do
 	assert(bus1 ~= nil and taxi1 ~= nil and cloud1 ~= nil, "HotelView animated bus/taxi/cloud missing!")
 	local busPos0 = bus1.Position
 	local taxiPos0 = taxi1.Position
-	local cloudPos0 = cloud1.Position
+	local cloud3 = hvBoot:FindFirstChild("SkyCloud_3", true)
+	local bus2 = hvBoot:FindFirstChild("HotelBus_2", true)
+	local taxi2 = hvBoot:FindFirstChild("HotelTaxi_2", true)
+	local leftSkyClip = hvBoot:FindFirstChild("LeftSkyFill", true)
+	local rightSkyClip = hvBoot:FindFirstChild("RightCloudClip", true)
+	local bdArtBoot = hvBoot:FindFirstChild("HabboUKBackdrop", true)
+	assert(cloud3 ~= nil and bus2 ~= nil and taxi2 ~= nil, "Missing directional HotelView cloud/bus/taxi sprites!")
+	assert(leftSkyClip ~= nil and leftSkyClip.ClipsDescendants == true and cloud1.Parent == leftSkyClip, "Left cloud must clip inside LeftSkyFill!")
+	assert(rightSkyClip ~= nil and rightSkyClip.ClipsDescendants == true and cloud3.Parent == rightSkyClip, "Right cloud must clip inside RightCloudClip!")
+	assert(bdArtBoot ~= nil and cloud1.ZIndex < bdArtBoot.ZIndex and cloud3.ZIndex < bdArtBoot.ZIndex, "Clouds must drift BEHIND the transparent-sky Hotel backdrop!")
+	local cloud1Pos0 = cloud1.Position
+	local cloud3Pos0 = cloud3.Position
+	local bus2Pos0 = bus2.Position
+	local taxi2Pos0 = taxi2.Position
 	for _ = 1, 20 do
 		renderSteppedSig:_fire(1 / 30)
 	end
-	assert(bus1.Position.X.Offset ~= busPos0.X.Offset or bus1.Position.Y.Offset ~= busPos0.Y.Offset, "HotelBus_1 is stuck and did not move!")
-	assert(taxi1.Position.X.Offset ~= taxiPos0.X.Offset or taxi1.Position.Y.Offset ~= taxiPos0.Y.Offset, "HotelTaxi_1 is stuck and did not move!")
-	assert(cloud1.Position.X.Scale ~= cloudPos0.X.Scale, "SkyCloud_1 is stuck and did not drift!")
+	-- Verify exact 2:1 isometric cloud directions: Left cloud UP-RIGHT (+dx, -dy), Right cloud DOWN-RIGHT (+dx, +dy)!
+	local c1dx = cloud1.Position.X.Offset - cloud1Pos0.X.Offset
+	local c1dy = cloud1.Position.Y.Offset - cloud1Pos0.Y.Offset
+	local c3dx = cloud3.Position.X.Offset - cloud3Pos0.X.Offset
+	local c3dy = cloud3.Position.Y.Offset - cloud3Pos0.Y.Offset
+	assert(c1dx > 0 and c1dy < 0, string.format("Left cloud must drift UP-RIGHT (+dx, -dy), got (%d, %d)!", c1dx, c1dy))
+	assert(c3dx > 0 and c3dy > 0, string.format("Right cloud must drift DOWN-RIGHT (+dx, +dy), got (%d, %d)!", c3dx, c3dy))
+	-- Verify exact directional car motion matching sprite facing:
+	-- HotelBus_1 = SW (-dx, +dy), HotelBus_2 = NE (+dx, -dy), HotelTaxi_1 = SE (+dx, +dy), HotelTaxi_2 = NW (-dx, -dy)!
+	local b1dx, b1dy = bus1.Position.X.Offset - busPos0.X.Offset, bus1.Position.Y.Offset - busPos0.Y.Offset
+	local b2dx, b2dy = bus2.Position.X.Offset - bus2Pos0.X.Offset, bus2.Position.Y.Offset - bus2Pos0.Y.Offset
+	local t1dx, t1dy = taxi1.Position.X.Offset - taxiPos0.X.Offset, taxi1.Position.Y.Offset - taxiPos0.Y.Offset
+	local t2dx, t2dy = taxi2.Position.X.Offset - taxi2Pos0.X.Offset, taxi2.Position.Y.Offset - taxi2Pos0.Y.Offset
+	assert(b1dx < 0 and b1dy > 0, string.format("HotelBus_1 (SW) moved wrong direction (%d, %d)!", b1dx, b1dy))
+	assert(b2dx > 0 and b2dy < 0, string.format("HotelBus_2 (NE) moved wrong direction (%d, %d)!", b2dx, b2dy))
+	assert(t1dx > 0 and t1dy > 0, string.format("HotelTaxi_1 (SE) moved wrong direction (%d, %d)!", t1dx, t1dy))
+	assert(t2dx < 0 and t2dy < 0, string.format("HotelTaxi_2 (NW) moved wrong direction (%d, %d)!", t2dx, t2dy))
 
 	-- Verify Navigator occupancy color coding: empty rooms/categories are Gray (#C0C0C0) on Hotel View boot!
 	local wlRowBoot = navBoot:FindFirstChild("PubRoom_pub_welcome_lounge", true)
@@ -727,6 +770,80 @@ do
 	end
 	assert(stage.Visible == true and hvBoot.Visible == false and toolbar.Visible == true,
 		"Failed to transition cleanly from Hotel View boot into Welcome Lounge!")
+
+	-- Verify exact click-to-tile accuracy in Welcome Lounge (floor tile, rug tile, chair seat, and empty tile next to rug!)
+	do
+		local ox = stage.Position.X.Offset
+		local oy = stage.Position.Y.Offset
+		local topInset = GuiService:GetGuiInset()
+		local function clickGridTile(gx, gy, gz)
+			local sx = ox + (gx - gy) * 32
+			local sy = oy + (gx + gy) * 16 - gz * 32
+			-- Set both GetMouseLocation() (full screen-space, IgnoreGuiInset=true) and InputBegan Position (GuiInset-relative)
+			_mouseLoc = Vector2.new(sx, sy)
+			UserInputService.InputBegan:_fire({
+				UserInputType = Enum.UserInputType.MouseButton1,
+				Position = Vector3.new(sx - topInset.X, sy - topInset.Y, 0),
+			}, false)
+		end
+		-- 1. Click empty floor tile (3, 6, z=0): player spawns at (0, 6) and walks straight to (3, 6)!
+		clickGridTile(3, 6, 0)
+		for _ = 1, 140 do
+			heartbeatSig:_fire(1 / 30)
+			renderSteppedSig:_fire(1 / 30)
+		end
+		local myAv = stage:FindFirstChild("Avatar_" .. tostring(_localPlayer.UserId))
+		assert(myAv ~= nil, "Local player AvatarView missing on RoomStage!")
+		-- Exact expected foot position at (3, 6, 0): sx=(3-6)*32=-96, sy=(3+6)*16=144, footY=sy-10=134!
+		assert(myAv.Position.X.Offset == -96 and myAv.Position.Y.Offset == 134,
+			string.format("Clicking floor tile (3,6) did not walk player to exact tile center (-96,134), got (%d,%d)!",
+				myAv.Position.X.Offset, myAv.Position.Y.Offset))
+
+		-- 2. Click on classic_rug_red tile (6, 6, z=0): must NOT crash (FurniPlacement.getFootprintTiles) & must walk to (6, 6)!
+		clickGridTile(6, 6, 0)
+		for _ = 1, 140 do
+			heartbeatSig:_fire(1 / 30)
+			renderSteppedSig:_fire(1 / 30)
+		end
+		-- At (6, 6, z=0.05 on rug): sx=0, sy=192 - 1.6 = 190.4 -> footY=180!
+		assert(math.abs(myAv.Position.X.Offset - 0) <= 1 and math.abs(myAv.Position.Y.Offset - 180) <= 2,
+			string.format("Clicking rug tile (6,6) did not walk player to exact rug tile (0,180), got (%d,%d)!",
+				myAv.Position.X.Offset, myAv.Position.Y.Offset))
+
+		-- 3. Click empty floor tile (6, 4, z=0) immediately beside classic_rug_red (at 5..6, 5..6): must NOT be stolen by rug AABB!
+		clickGridTile(6, 4, 0)
+		for _ = 1, 120 do
+			heartbeatSig:_fire(1 / 30)
+			renderSteppedSig:_fire(1 / 30)
+		end
+		-- At (6, 4, z=0): sx=(6-4)*32=64, sy=(6+4)*16=160, footY=150!
+		assert(myAv.Position.X.Offset == 64 and myAv.Position.Y.Offset == 150,
+			string.format("Clicking empty floor tile (6,4) beside rug did not walk to exact tile (64,150), got (%d,%d)!",
+				myAv.Position.X.Offset, myAv.Position.Y.Offset))
+
+		-- 4. Click chair seat plasto_chair_red at (8, 6, z=0): must walk to (8, 6) and sit (z=0.35)!
+		clickGridTile(8, 6, 0)
+		for _ = 1, 200 do
+			heartbeatSig:_fire(1 / 30)
+			renderSteppedSig:_fire(1 / 30)
+		end
+		-- At (8, 6, z=0.35): sx=64, sy=224 - 11.2 = 212.8 -> footY=203!
+		assert(math.abs(myAv.Position.X.Offset - 64) <= 1 and math.abs(myAv.Position.Y.Offset - 203) <= 2,
+			string.format("Clicking chair at (8,6) did not walk & sit at exact seat (64,203), got (%d,%d)!",
+				myAv.Position.X.Offset, myAv.Position.Y.Offset))
+
+		-- 5. Click raised balcony tile (6, 2, z=1) up the grand staircase: must climb stairs cleanly to z=1!
+		clickGridTile(6, 2, 1)
+		for _ = 1, 260 do
+			heartbeatSig:_fire(1 / 30)
+			renderSteppedSig:_fire(1 / 30)
+		end
+		-- At (6, 2, z=1): sx=(6-2)*32=128, sy=(6+2)*16 - 32 = 96, footY=86!
+		assert(myAv.Position.X.Offset == 128 and myAv.Position.Y.Offset == 86,
+			string.format("Clicking raised balcony tile (6,2,z=1) did not climb stairs to exact tile (128,86), got (%d,%d)!",
+				myAv.Position.X.Offset, myAv.Position.Y.Offset))
+		print("OK: Click-to-tile accuracy verified live (empty floor (3,6), rug tile (6,6), rug-adjacent floor (6,4), chair seat (8,6), staircase climb to balcony (6,2,z=1))!")
+	end
 	print("OK: Boot-to-Hotel-View verified (TopBlackBar, HotelBlackBar, Avatar Head Portrait, Navigator/Wardrobe/Console/Purse/HC/Help all floating & working above Hotel View)!")
 end
 

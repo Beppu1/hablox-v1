@@ -56,9 +56,10 @@ export type HotelViewInstance = {
 
 type CloudItem = {
 	sprite: ImageLabel,
-	xScale: number,
-	yOffset: number,
-	speed: number,
+	side: "left" | "right",
+	localX: number, -- Native scene pixels relative to container left edge (0 for left sky, SKY_SPLIT_X for right sky)
+	baseY: number, -- Native y (relative to backdrop top) at localX == 0
+	speedPx: number, -- Native horizontal drift pixels per second (dy = -0.5*dx left, +0.5*dx right)
 	baseW: number,
 	baseH: number,
 }
@@ -68,6 +69,8 @@ type RoadSegment = {
 	y0: number,
 	x1: number,
 	y1: number,
+	useRightEdgeX0: boolean?,
+	useRightEdgeX1: boolean?,
 	spriteKey: string,
 	w: number,
 	h: number,
@@ -86,6 +89,7 @@ type HotelViewState = {
 	_root: Frame,
 	_sceneBand: Frame,
 	_leftSky: Frame,
+	_rightCloudClip: Frame,
 	_bgArt: ImageLabel,
 	_rightTiles: { ImageLabel },
 	_doorHotspot: TextButton,
@@ -100,6 +104,7 @@ type HotelViewState = {
 	_scale: number,
 	_bgX: number,
 	_bgY: number,
+	_rightExitX: number,
 	_lastFigure: string,
 	_lastGender: "M" | "F",
 }
@@ -177,6 +182,23 @@ local function populateHeadPortrait(box: Frame, figure: string, gender: "M" | "F
 	end
 end
 
+local function resolveSegEndpoints(self: HotelViewState, seg: RoadSegment): (number, number, number, number)
+	local x0 = if seg.useRightEdgeX0 then self._rightExitX else seg.x0
+	local x1 = if seg.useRightEdgeX1 then self._rightExitX else seg.x1
+	return x0, seg.y0, x1, seg.y1
+end
+
+local function syncCloudTransform(self: HotelViewState, c: CloudItem)
+	local s = self._scale
+	local slope = if c.side == "left" then -0.5 else 0.5
+	local nativeY = c.baseY + c.localX * slope
+	c.sprite.Size = UDim2.fromOffset(c.baseW * s, c.baseH * s)
+	c.sprite.Position = UDim2.fromOffset(
+		math.floor(c.localX * s + 0.5),
+		math.floor(self._bgY + nativeY * s + 0.5)
+	)
+end
+
 local function syncVehicleTransform(self: HotelViewState, v: VehicleItem)
 	local seg = v.segments[v.segIndex]
 	if seg == nil then
@@ -187,12 +209,13 @@ local function syncVehicleTransform(self: HotelViewState, v: VehicleItem)
 		RealV7SpriteCache.applySprite(v.sprite, "hotel_view", seg.spriteKey)
 	end
 	local s = self._scale
-	local nx = seg.x0 + (seg.x1 - seg.x0) * v.t
-	local ny = seg.y0 + (seg.y1 - seg.y0) * v.t
+	local x0, y0, x1, y1 = resolveSegEndpoints(self, seg)
+	local nx = x0 + (x1 - x0) * v.t
+	local ny = y0 + (y1 - y0) * v.t
 	v.sprite.Size = UDim2.fromOffset(seg.w * s, seg.h * s)
 	v.sprite.Position = UDim2.fromOffset(
 		math.floor(self._bgX + (nx - seg.w * 0.5) * s + 0.5),
-		math.floor(self._bgY + (ny - seg.h) * s + 0.5)
+		math.floor(self._bgY + (ny - seg.h + 4) * s + 0.5)
 	)
 end
 
@@ -213,10 +236,16 @@ local function updateSceneLayout(self: HotelViewState)
 	self._scale = scale
 	self._bgX = bgX
 	self._bgY = bgY
+	self._rightExitX = math.max(BACKDROP_W + 48, math.ceil(sw / scale) + 48)
 
 	-- Exact sky color corner seam (#84CCE8 left / #6FAECA right) aligned to pixel 331 * scale
-	self._leftSky.Size = UDim2.new(0, SKY_SPLIT_X * scale, 1, 0)
+	-- Both sky containers clip descendants at the corner seam so left/right clouds never cross the isometric wall!
+	local splitPx = SKY_SPLIT_X * scale
+	self._leftSky.Size = UDim2.new(0, splitPx, 1, 0)
 	self._leftSky.Position = UDim2.fromOffset(bgX, 0)
+
+	self._rightCloudClip.Position = UDim2.fromOffset(bgX + splitPx, 0)
+	self._rightCloudClip.Size = UDim2.new(1, -(bgX + splitPx), 1, 0)
 
 	self._bgArt.Size = UDim2.fromOffset(bgW, bgH)
 	self._bgArt.Position = UDim2.fromOffset(bgX, bgY)
@@ -230,9 +259,9 @@ local function updateSceneLayout(self: HotelViewState)
 		tile.Visible = tx < sw
 	end
 
-	-- Keep clouds scaled crisply at integer pixel scale
+	-- Keep clouds scaled crisply at integer pixel scale & locked to their 2:1 isometric sky wall
 	for _, c in self._clouds do
-		c.sprite.Size = UDim2.fromOffset(c.baseW * scale, c.baseH * scale)
+		syncCloudTransform(self, c)
 	end
 
 	-- Keep animated vehicles locked to the exact isometric road lanes
@@ -282,16 +311,63 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	sceneBand.Parent = root
 
 	-- Left sky fill (#84CCE8) matching left half of hh_entry_uk backdrop up to exact pixel 331
+	-- Clips left-wall isometric clouds cleanly at the x=331 sky corner seam!
 	local leftSky = Instance.new("Frame")
 	leftSky.Name = "LeftSkyFill"
 	leftSky.Size = UDim2.new(0, SKY_SPLIT_X, 1, 0)
 	leftSky.Position = UDim2.fromOffset(0, 0)
 	leftSky.BackgroundColor3 = Color3.fromRGB(132, 204, 232)
 	leftSky.BorderSizePixel = 0
+	leftSky.ClipsDescendants = true
 	leftSky.ZIndex = HV_Z + 1
 	leftSky.Parent = sceneBand
 
-	-- REAL 720x434 October 2005 Habbo UK Isometric Hotel View artwork (spotless cloud-free & car-free!)
+	-- Right sky cloud clipping container (starts at x = SKY_SPLIT_X * scale, sits behind skyline!)
+	local rightCloudClip = Instance.new("Frame")
+	rightCloudClip.Name = "RightCloudClip"
+	rightCloudClip.Size = UDim2.new(1, -SKY_SPLIT_X, 1, 0)
+	rightCloudClip.Position = UDim2.fromOffset(SKY_SPLIT_X, 0)
+	rightCloudClip.BackgroundTransparency = 1
+	rightCloudClip.BorderSizePixel = 0
+	rightCloudClip.ClipsDescendants = true
+	rightCloudClip.ZIndex = HV_Z + 1
+	rightCloudClip.Parent = sceneBand
+
+	-- Real Shockwave drifting pixel-art clouds (`cloud_0/1/2`) drifting BEHIND the Hotel Tower & Skyline!
+	-- Left clouds slant UP-RIGHT (dy = -0.5 * dx) inside LeftSkyFill; right clouds slant DOWN-RIGHT (dy = +0.5 * dx) inside RightCloudClip!
+	local clouds: { CloudItem } = {}
+	local cloudConfigs: { { spriteKey: string, side: "left" | "right", localX: number, baseY: number, speedPx: number } } = {
+		{ spriteKey = "cloud_0_left",  side = "left",  localX = 48,  baseY = 82,  speedPx = 9.0 },
+		{ spriteKey = "cloud_1_left",  side = "left",  localX = 240, baseY = 148, speedPx = 7.2 },
+		{ spriteKey = "cloud_0_right", side = "right", localX = 95,  baseY = -12, speedPx = 10.5 },
+		{ spriteKey = "cloud_2_right", side = "right", localX = 285, baseY = -58, speedPx = 7.8 },
+		{ spriteKey = "cloud_0_right", side = "right", localX = 470, baseY = -182, speedPx = 9.2 },
+	}
+	for i, cfg in ipairs(cloudConfigs) do
+		local cImg = Instance.new("ImageLabel")
+		cImg.Name = "SkyCloud_" .. tostring(i)
+		cImg.BackgroundTransparency = 1
+		cImg.BorderSizePixel = 0
+		cImg.ScaleType = Enum.ScaleType.Stretch
+		cImg.ResampleMode = Enum.ResamplerMode.Pixelated
+		cImg.ZIndex = HV_Z + 2
+		local rect = RealV7SpriteCache.applySprite(cImg, "ui_chrome", cfg.spriteKey)
+		local cw = if rect ~= nil then rect.w else 42
+		local ch = if rect ~= nil then rect.h else 31
+		cImg.Size = UDim2.fromOffset(cw, ch)
+		cImg.Parent = if cfg.side == "left" then leftSky else rightCloudClip
+		table.insert(clouds, {
+			sprite = cImg,
+			side = cfg.side,
+			localX = cfg.localX,
+			baseY = cfg.baseY,
+			speedPx = cfg.speedPx,
+			baseW = cw,
+			baseH = ch,
+		})
+	end
+
+	-- REAL 720x434 October 2005 Habbo UK Isometric Hotel View artwork (transparent sky so clouds drift BEHIND the Hotel!)
 	local bgArt = Instance.new("ImageLabel")
 	bgArt.Name = "HabboUKBackdrop"
 	bgArt.Size = UDim2.fromOffset(BACKDROP_W, BACKDROP_H)
@@ -299,11 +375,11 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	bgArt.BackgroundTransparency = 1
 	bgArt.ScaleType = Enum.ScaleType.Stretch
 	bgArt.ResampleMode = Enum.ResamplerMode.Pixelated
-	bgArt.ZIndex = HV_Z + 2
+	bgArt.ZIndex = HV_Z + 3
 	RealV7SpriteCache.applySprite(bgArt, "hotel_view", "backdrop")
 	bgArt.Parent = sceneBand
 
-	-- Seamless pixel-art widescreen right-extension tiles (exact integer pixel scale, zero flat stripes!)
+	-- Seamless pixel-art widescreen right-extension tiles (exact integer pixel scale, transparent sky!)
 	local rightTiles: { ImageLabel } = {}
 	for i = 1, 4 do
 		local tile = Instance.new("ImageLabel")
@@ -313,81 +389,59 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		tile.BackgroundTransparency = 1
 		tile.ScaleType = Enum.ScaleType.Stretch
 		tile.ResampleMode = Enum.ResamplerMode.Pixelated
-		tile.ZIndex = HV_Z + 2
+		tile.ZIndex = HV_Z + 3
 		RealV7SpriteCache.applySprite(tile, "hotel_view", "backdrop_right")
 		tile.Parent = sceneBand
 		table.insert(rightTiles, tile)
 	end
 
-	-- Real Shockwave drifting pixel-art clouds (`cloud_0/1/2`) gliding smoothly across the sky!
-	local clouds: { CloudItem } = {}
-	local cloudConfigs = {
-		{ spriteKey = "cloud_0_left",  x = 0.06, y = 14, speed = 0.0095 },
-		{ spriteKey = "cloud_1_left",  x = 0.34, y = 26, speed = 0.0072 },
-		{ spriteKey = "cloud_0_right", x = 0.56, y = 12, speed = 0.0110 },
-		{ spriteKey = "cloud_2_right", x = 0.78, y = 34, speed = 0.0064 },
-		{ spriteKey = "cloud_1_left",  x = 0.94, y = 18, speed = 0.0084 },
-	}
-	for i, cfg in ipairs(cloudConfigs) do
-		local cImg = Instance.new("ImageLabel")
-		cImg.Name = "SkyCloud_" .. tostring(i)
-		cImg.BackgroundTransparency = 1
-		cImg.BorderSizePixel = 0
-		cImg.ScaleType = Enum.ScaleType.Stretch
-		cImg.ResampleMode = Enum.ResamplerMode.Pixelated
-		cImg.ZIndex = HV_Z + 3
-		local rect = RealV7SpriteCache.applySprite(cImg, "ui_chrome", cfg.spriteKey)
-		local cw = if rect ~= nil then rect.w else 42
-		local ch = if rect ~= nil then rect.h else 31
-		cImg.Size = UDim2.fromOffset(cw, ch)
-		cImg.Position = UDim2.new(cfg.x, 0, 0, cfg.y)
-		cImg.Parent = sceneBand
-		table.insert(clouds, {
-			sprite = cImg,
-			xScale = cfg.x,
-			yOffset = cfg.y,
-			speed = cfg.speed,
-			baseW = cw,
-			baseH = ch,
-		})
-	end
-
-	-- Live Animated London Vehicles (Red Double-Decker Bus + Black London Cabs) cruising the isometric roads!
-	-- All paths follow the exact 2:1 isometric road lane slopes (dy = +/- 0.5 * dx)
+	-- Live Animated London Vehicles (Red Double-Decker Buses + Black London Cabs) cruising continuous UK left-hand routes!
+	-- Eastbound (NE -> SE -> E): upper-left diagonal -> T-intersection (490,300) -> upper-right diagonal -> (710,410) -> east road
+	-- Westbound (W -> NW -> SW): west road -> (700,425) -> lower-left diagonal -> T-intersection (491,320.5) -> lower-right diagonal
 	local vehicles: { VehicleItem } = {}
 	local vehicleDefs: { { name: string, speedPx: number, startSeg: number, startT: number, segments: { RoadSegment } } } = {
 		{
 			name = "HotelBus_1",
 			speedPx = 28,
-			startSeg = 1,
-			startT = 0.48,
+			startSeg = 3,
+			startT = 0.36,
 			segments = {
-				-- SW down-left along front hotel boulevard (dead-center of upper/SW lane: 2y + x = 1098)
-				{ x0 = 492, y0 = 303, x1 = 212, y1 = 443, spriteKey = "hv_bus_sw", w = 32, h = 31 },
-				-- SE down-right along right park boulevard (dead-center of lower/SE lane: 2y - x = 134)
-				{ x0 = 500, y0 = 317, x1 = 740, y1 = 437, spriteKey = "hv_bus_se", w = 32, h = 31 },
+				{ x0 = 1320, y0 = 425, x1 = 700, y1 = 425, useRightEdgeX0 = true, spriteKey = "hv_bus_w", w = 32, h = 21 },
+				{ x0 = 700, y0 = 425, x1 = 491, y1 = 320.5, spriteKey = "hv_bus_nw", w = 32, h = 31 },
+				{ x0 = 491, y0 = 320.5, x1 = 220, y1 = 456, spriteKey = "hv_bus_sw", w = 32, h = 31 },
+			},
+		},
+		{
+			name = "HotelBus_2",
+			speedPx = 26,
+			startSeg = 1,
+			startT = 0.52,
+			segments = {
+				{ x0 = 190, y0 = 450, x1 = 490, y1 = 300, spriteKey = "hv_bus_ne", w = 32, h = 31 },
+				{ x0 = 490, y0 = 300, x1 = 710, y1 = 410, spriteKey = "hv_bus_se", w = 32, h = 31 },
+				{ x0 = 710, y0 = 410, x1 = 1320, y1 = 410, useRightEdgeX1 = true, spriteKey = "hv_bus_e", w = 32, h = 21 },
 			},
 		},
 		{
 			name = "HotelTaxi_1",
 			speedPx = 42,
-			startSeg = 1,
-			startT = 0.62,
+			startSeg = 2,
+			startT = 0.38,
 			segments = {
-				-- NE up-right along front hotel boulevard (dead-center of lower/NE oncoming lane: 2y + x = 1128)
-				{ x0 = 232, y0 = 448, x1 = 498, y1 = 315, spriteKey = "hv_taxi_ne", w = 21, h = 16 },
-				-- NW up-left along right park boulevard (dead-center of upper/NW lane: 2y - x = 116)
-				{ x0 = 736, y0 = 426, x1 = 496, y1 = 306, spriteKey = "hv_taxi_nw", w = 21, h = 16 },
+				{ x0 = 190, y0 = 450, x1 = 490, y1 = 300, spriteKey = "hv_taxi_ne", w = 21, h = 16 },
+				{ x0 = 490, y0 = 300, x1 = 710, y1 = 410, spriteKey = "hv_taxi_se", w = 21, h = 16 },
+				{ x0 = 710, y0 = 410, x1 = 1320, y1 = 410, useRightEdgeX1 = true, spriteKey = "hv_taxi_e", w = 22, h = 11 },
 			},
 		},
 		{
 			name = "HotelTaxi_2",
 			speedPx = 38,
 			startSeg = 2,
-			startT = 0.25,
+			startT = 0.50,
 			segments = {
-				{ x0 = 232, y0 = 448, x1 = 498, y1 = 315, spriteKey = "hv_taxi_ne", w = 21, h = 16 },
-				{ x0 = 736, y0 = 426, x1 = 496, y1 = 306, spriteKey = "hv_taxi_nw", w = 21, h = 16 },
+				{ x0 = 1320, y0 = 425, x1 = 700, y1 = 425, useRightEdgeX0 = true, spriteKey = "hv_taxi_w", w = 22, h = 11 },
+				{ x0 = 700, y0 = 425, x1 = 491, y1 = 320.5, spriteKey = "hv_taxi_nw", w = 21, h = 16 },
+				{ x0 = 491, y0 = 320.5, x1 = 220, y1 = 456, spriteKey = "hv_taxi_sw", w = 21, h = 16 },
 			},
 		},
 	}
@@ -398,7 +452,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		vImg.BorderSizePixel = 0
 		vImg.ScaleType = Enum.ScaleType.Stretch
 		vImg.ResampleMode = Enum.ResamplerMode.Pixelated
-		vImg.ZIndex = HV_Z + 3
+		vImg.ZIndex = HV_Z + 4
 		local initSeg = vd.segments[vd.startSeg]
 		RealV7SpriteCache.applySprite(vImg, "hotel_view", initSeg.spriteKey)
 		vImg.Size = UDim2.fromOffset(initSeg.w, initSeg.h)
@@ -422,7 +476,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	doorHotspot.BorderSizePixel = 0
 	doorHotspot.Size = UDim2.fromOffset(48, 46)
 	doorHotspot.Position = UDim2.fromOffset(214, 372)
-	doorHotspot.ZIndex = HV_Z + 4
+	doorHotspot.ZIndex = HV_Z + 5
 	doorHotspot.Parent = sceneBand
 
 	doorHotspot.MouseButton1Click:Connect(function()
@@ -778,6 +832,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		_root = root,
 		_sceneBand = sceneBand,
 		_leftSky = leftSky,
+		_rightCloudClip = rightCloudClip,
 		_bgArt = bgArt,
 		_rightTiles = rightTiles,
 		_doorHotspot = doorHotspot,
@@ -792,6 +847,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		_scale = 1,
 		_bgX = 0,
 		_bgY = 0,
+		_rightExitX = BACKDROP_W + 48,
 		_lastFigure = "",
 		_lastGender = "M",
 	}
@@ -821,18 +877,27 @@ function HotelView.update(self: HotelViewState, dt: number)
 		return
 	end
 	local safeDt = math.min(dt, 0.1)
+	local rightSpan = math.max(540, self._rightExitX - SKY_SPLIT_X)
 	for _, c in self._clouds do
-		c.xScale += c.speed * safeDt
-		if c.xScale > 1.08 then
-			c.xScale = -0.14
+		c.localX += c.speedPx * safeDt
+		if c.side == "left" then
+			if c.localX > SKY_SPLIT_X + 12 then
+				c.localX = -c.baseW - 12
+			end
+		else
+			local nativeY = c.baseY + c.localX * 0.5
+			if c.localX > rightSpan + 16 or nativeY > 210 then
+				c.localX = -c.baseW - 12
+			end
 		end
-		c.sprite.Position = UDim2.new(c.xScale, 0, 0, c.yOffset)
+		syncCloudTransform(self, c)
 	end
 	for _, v in self._vehicles do
 		local seg = v.segments[v.segIndex]
 		if seg ~= nil then
-			local dx = seg.x1 - seg.x0
-			local dy = seg.y1 - seg.y0
+			local x0, y0, x1, y1 = resolveSegEndpoints(self, seg)
+			local dx = x1 - x0
+			local dy = y1 - y0
 			local dist = math.sqrt(dx * dx + dy * dy)
 			if dist > 0 then
 				v.t += (v.speedPx * safeDt) / dist

@@ -699,7 +699,8 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 	local frame = self._animator:getSnapshot()
 	local danceOffX, danceOffY = computeDanceOffset(frame)
 	local footX = sx + danceOffX
-	local footY = sy + 12 + danceOffY
+	-- Canonical V7 Human Class EX reg-Y offset (-10): centers avatar shadow & shoes dead-center on tile diamond (sx, sy)!
+	local footY = sy + Constants.AVATAR_STD_REG_Y_OFFSET + danceOffY
 
 	self._root.Position = UDim2.fromOffset(math.round(footX * zoom), math.round(footY * zoom))
 
@@ -771,10 +772,11 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 end
 
 function AvatarView.hitTestStage(self: AvatarViewState, stageX: number, stageY: number): boolean
-	return stageX >= (self._lastStageX - 20)
-		and stageX <= (self._lastStageX + 20)
-		and stageY >= (self._lastStageY - 82)
-		and stageY <= (self._lastStageY + 14)
+	-- Tight avatar body/head silhouette so clicking adjacent foreground floor tiles always walks there!
+	return stageX >= (self._lastStageX - 14)
+		and stageX <= (self._lastStageX + 14)
+		and stageY >= (self._lastStageY - 88)
+		and stageY <= (self._lastStageY + 4)
 end
 
 function AvatarView.getShirtRgb(self: AvatarViewState): { number }
@@ -782,7 +784,7 @@ function AvatarView.getShirtRgb(self: AvatarViewState): { number }
 end
 
 function AvatarView.getStageHeadPosition(self: AvatarViewState): (number, number)
-	return self._lastStageX, self._lastStageY - 78
+	return self._lastStageX, self._lastStageY - 94
 end
 
 function AvatarView.destroy(self: AvatarViewState)

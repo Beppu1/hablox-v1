@@ -59,6 +59,7 @@ export type RoomRendererInstance = {
 	pickAvatarAtScreen: (self: RoomRendererInstance, screenX: number, screenY: number) -> number?,
 	pickFurniAtScreen: (self: RoomRendererInstance, screenX: number, screenY: number) -> string?,
 	pickTileAtScreen: (self: RoomRendererInstance, screenX: number, screenY: number) -> (number?, number?),
+	screenToStage: (self: RoomRendererInstance, screenX: number, screenY: number) -> (number, number),
 	getDoorTile: (self: RoomRendererInstance) -> (number?, number?),
 	getAvatarInspectData: (self: RoomRendererInstance, userId: number) -> any?,
 	getFurniInspectData: (self: RoomRendererInstance, itemId: string) -> any?,
@@ -86,6 +87,7 @@ type RendererState = {
 	_floorId: string,
 	_heightmap: HeightmapParser.ParsedHeightmap?,
 	_geometry: RoomGeometry.BuiltRoomGeometry?,
+	_stairTiles: { [string]: number },
 	_doorX: number?,
 	_doorY: number?,
 	_hoverX: number?,
@@ -126,6 +128,7 @@ function RoomRenderer.new(viewport: Frame, camera: any): RoomRendererInstance
 		_floorId = "203",
 		_heightmap = nil,
 		_geometry = nil,
+		_stairTiles = {},
 		_doorX = nil,
 		_doorY = nil,
 		_hoverX = nil,
@@ -167,6 +170,7 @@ function RoomRenderer.clearRoom(self: RendererState)
 	self._floorWallView:updateHiliter(nil, nil, self._camera.zoom)
 	self._heightmap = nil
 	self._geometry = nil
+	table.clear(self._stairTiles)
 	self._doorX = nil
 	self._doorY = nil
 	self._hoverX = nil
@@ -186,6 +190,12 @@ function RoomRenderer.loadRoom(self: RendererState, snapshot: any)
 	local geom = RoomGeometry.build(parsed, snapshot.doorX, snapshot.doorY)
 	self._heightmap = parsed
 	self._geometry = geom
+	table.clear(self._stairTiles)
+	for _, tile in ipairs(geom.tiles) do
+		if tile.stairDir ~= "none" then
+			self._stairTiles[string.format("%d_%d", tile.x, tile.y)] = tile.z
+		end
+	end
 	self._doorX = snapshot.doorX
 	self._doorY = snapshot.doorY
 	self._wallId = snapshot.wallId or "201"
@@ -448,8 +458,19 @@ function RoomRenderer.setSelectedFurni(self: RendererState, itemId: string?)
 	end
 end
 
+function RoomRenderer.screenToStage(self: RendererState, screenX: number, screenY: number): (number, number)
+	local ox = self._camera.originX
+	local oy = self._camera.originY
+	local vpAbs = self._viewport.AbsolutePosition
+	if vpAbs ~= nil then
+		ox += vpAbs.X
+		oy += vpAbs.Y
+	end
+	return (screenX - ox) / self._camera.zoom, (screenY - oy) / self._camera.zoom
+end
+
 function RoomRenderer.pickAvatarAtScreen(self: RendererState, screenX: number, screenY: number): number?
-	local stageX, stageY = self._camera:screenToStage(screenX, screenY)
+	local stageX, stageY = RoomRenderer.screenToStage(self, screenX, screenY)
 	local bestId: number? = nil
 	local bestDepth = -math.huge
 	for uid, av in self._avatars do
@@ -465,12 +486,15 @@ function RoomRenderer.pickAvatarAtScreen(self: RendererState, screenX: number, s
 end
 
 function RoomRenderer.pickFurniAtScreen(self: RendererState, screenX: number, screenY: number): string?
-	local stageX, stageY = self._camera:screenToStage(screenX, screenY)
+	local stageX, stageY = RoomRenderer.screenToStage(self, screenX, screenY)
 	local bestId: string? = nil
 	local bestDepth = -math.huge
 	for fid, fv in self._furniViews do
 		if fv:hitTestStage(stageX, stageY) then
-			local depth = fv.x + fv.y + fv.z * 0.25
+			local def = FurniCatalog.get(fv.defId)
+			local isRug = def ~= nil and def.isRug
+			-- 3D furniture on top of a rug always wins over the rug underneath
+			local depth = fv.x + fv.y + fv.z * 0.25 + (if isRug then -100 else 0)
 			if depth > bestDepth then
 				bestDepth = depth
 				bestId = fid
@@ -485,10 +509,24 @@ function RoomRenderer.pickTileAtScreen(self: RendererState, screenX: number, scr
 	if hm == nil then
 		return nil, nil
 	end
-	local stageX, stageY = self._camera:screenToStage(screenX, screenY)
-	return IsoCoord.pickTile(stageX, stageY, hm.distinctHeightsDesc, function(x: number, y: number): number?
-		return hm:getHeight(x, y)
-	end)
+	local stageX, stageY = RoomRenderer.screenToStage(self, screenX, screenY)
+	local stairTiles = self._stairTiles
+
+	-- Front-to-back / top-to-bottom elevation pick (including mid-elevation +0.5 stair surfaces!)
+	for i = 1, #hm.distinctHeightsDesc do
+		local h = hm.distinctHeightsDesc[i]
+		local sx, sy = IsoCoord.stageToTilePlane(stageX, stageY, h + 0.5)
+		local stairZ = stairTiles[string.format("%d_%d", sx, sy)]
+		if stairZ ~= nil and math.abs(stairZ - h) < 1e-4 then
+			return sx, sy
+		end
+		local tx, ty = IsoCoord.stageToTilePlane(stageX, stageY, h)
+		local actualH = hm:getHeight(tx, ty)
+		if actualH ~= nil and math.abs(actualH - h) < 1e-4 then
+			return tx, ty
+		end
+	end
+	return nil, nil
 end
 
 function RoomRenderer.getDoorTile(self: RendererState): (number?, number?)

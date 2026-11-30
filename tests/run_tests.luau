@@ -2182,6 +2182,120 @@ t:suite("31. Habbo Console Search & Social Overhaul", function()
 	end)
 end)
 
+-- =========================================================================
+-- 32. Hotel View Directions, Room Models, Stairs & Pathfinding Audit
+-- =========================================================================
+t:suite("32. Hotel View Directions, Room Models, Stairs & Pathfinding", function()
+	t:test("All 12 directional Hotel View bus & taxi sprites lie inside hotel_view atlas bounds", function()
+		local AtlasMeta = require("../src/shared/Assets/RealV7AtlasMeta")
+		local PackHV = require("../src/shared/Assets/RealV7Pack_HotelView")
+		local hv = AtlasMeta.Atlases.hotel_view
+		local keys = {
+			"backdrop",
+			"backdrop_right",
+			"hv_bus_sw",
+			"hv_bus_se",
+			"hv_bus_ne",
+			"hv_bus_nw",
+			"hv_bus_e",
+			"hv_bus_w",
+			"hv_taxi_se",
+			"hv_taxi_sw",
+			"hv_taxi_ne",
+			"hv_taxi_nw",
+			"hv_taxi_e",
+			"hv_taxi_w",
+		}
+		for _, k in keys do
+			local r = hv[k]
+			t:assertTrue(r ~= nil and r.w > 0 and r.h > 0, "hotel_view missing sprite: " .. k)
+			t:assertTrue(r.x >= 0 and r.y >= 0 and r.x + r.w <= PackHV.width and r.y + r.h <= PackHV.height,
+				"hotel_view sprite out of bounds: " .. k)
+		end
+	end)
+
+	t:test("All 9 room models have 100% reachable tiles, clean stairs & zero steep cliffs", function()
+		for _, modelId in RoomModels.OrderedIds do
+			local m = RoomModels.get(modelId)
+			t:assertNotNil(m, "model exists: " .. modelId)
+			if m ~= nil then
+				local hm = HeightmapParser.parse(m.heightmap)
+				local geom = RoomGeometry.build(hm, m.doorX, m.doorY)
+				local grid = OccupancyGrid.new(hm, m.doorX, m.doorY)
+				local stairCount = 0
+				for _, tile in ipairs(geom.tiles) do
+					if tile.stairDir ~= "none" then
+						stairCount += 1
+					end
+					if not tile.isDoor then
+						local p = Pathfinder.findPath(grid, m.doorX, m.doorY, tile.x, tile.y)
+						t:assertTrue(p ~= nil and #p > 0, string.format("%s tile (%d,%d) unreachable from door!", modelId, tile.x, tile.y))
+					end
+				end
+				if geom.maxZ > 0 then
+					t:assertTrue(stairCount > 0, modelId .. " multi-level room must generate stairDir tiles")
+				end
+			end
+		end
+	end)
+
+	t:test("Mid-walk unreachable goal clicks do not cancel an active walk", function()
+		local m = RoomModels.get("model_b")
+		assert(m ~= nil, "model_b")
+		local room = RoomState.new({
+			Constants = Constants,
+			IsoCoord = IsoCoord,
+			HeightmapParser = HeightmapParser,
+			OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder,
+			FurniCatalog = FurniCatalog,
+			FurniPlacement = FurniPlacement,
+			RoomStyles = RoomStyles,
+		}, {
+			roomId = "r_midwalk",
+			name = "Midwalk Test",
+			description = "",
+			ownerUserId = 1,
+			ownerName = "Tester",
+			roomType = "private",
+			modelId = m.id,
+			heightmapRaw = m.heightmap,
+			doorX = m.doorX,
+			doorY = m.doorY,
+			doorZ = m.doorZ,
+			doorDir = m.doorDir,
+			floorId = m.defaultFloorId,
+			wallId = m.defaultWallId,
+			maxUsers = 10,
+		}, {})
+		room:addAvatar({
+			userId = 1,
+			name = "Tester",
+			figure = FigureCodec.DEFAULT_FIGURE_M,
+			gender = "M",
+			motto = "",
+			badgeCode = "",
+			badgeVisible = false,
+			ownedBadges = {},
+		})
+		-- Start walking from door (0,3) to (5,3)
+		local okStart = room:requestWalk(1, 5, 3, 10.0)
+		t:assertTrue(okStart, "initial walk starts cleanly")
+		-- Mid-step click on void/blocked tile (0,0) must be rejected and NOT cancel the walk to (5,3)!
+		local okBad = room:requestWalk(1, 0, 0, 10.1)
+		t:assertTrue(not okBad, "mid-walk unreachable click rejected")
+		for step = 1, 12 do
+			room:stepSimulation(10.0 + step * 0.55)
+		end
+		local av = room:getAvatar(1)
+		t:assertNotNil(av, "avatar exists")
+		if av ~= nil then
+			t:assertEqual(av.x, 5, "avatar still reaches original x=5")
+			t:assertEqual(av.y, 3, "avatar still reaches original y=3")
+		end
+	end)
+end)
+
 local _, failed = t:summary()
 if failed > 0 then
 	error("Automated test suite failed!")

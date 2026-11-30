@@ -179,11 +179,15 @@ local REAL_BADGE_SPRITES: { [string]: string } = {
 	HC2 = "badge_HC2",
 }
 
-local DRINK_TINTS: { [string]: Color3 } = {
-	cola = Color3.fromRGB(134, 212, 62),
-	coffee = Color3.fromRGB(152, 92, 52),
-	tea = Color3.fromRGB(232, 178, 56),
-	icecream = Color3.fromRGB(246, 152, 188),
+-- Authentic full-color Sulake hh_people_1/2.cst hand item models (rendered with zero muddy tinting!)
+local CARRY_MODEL_BY_ITEM: { [string]: string } = {
+	cola = "001",
+	water = "001",
+	juice = "001",
+	soda = "001",
+	icecream = "003",
+	coffee = "006",
+	tea = "006",
 }
 
 local function colorFromRgb(rgb: { number }): Color3
@@ -577,7 +581,8 @@ local function partTint(self: AvatarViewState, part: string): Color3?
 	elseif part == "sh" then
 		return self._palette.shoes
 	elseif part == "ri" then
-		return DRINK_TINTS[self.carryItem] or Color3.fromRGB(238, 224, 188)
+		-- Authentic hh_people_1/2.cst hand items (001 glass, 003 ice cream cone, 006 mug) are full-color!
+		return nil
 	end
 	return nil
 end
@@ -618,10 +623,15 @@ local function resolveAvatarSpriteKey(
 		if self.carryItem == "" or frame.posture == "lay" then
 			return nil
 		end
+		local riModel = CARRY_MODEL_BY_ITEM[string.lower(self.carryItem)] or "006"
 		local riAct = if self._drinkTimer > 0 then "drk" else "crr"
-		local riKey = string.format("%s_ri_006_%d_0", riAct, bodyDir)
+		local riKey = string.format("%s_ri_%s_%d_0", riAct, riModel, bodyDir)
 		if RealV7SpriteCache.getRect("avatars", riKey) ~= nil then
 			return riKey
+		end
+		local fbKey = string.format("%s_ri_006_%d_0", riAct, bodyDir)
+		if RealV7SpriteCache.getRect("avatars", fbKey) ~= nil then
+			return fbKey
 		end
 		return nil
 	end
@@ -650,7 +660,12 @@ local function resolveAvatarSpriteKey(
 		end
 	else
 		-- Body, legs, shoes, arms, sleeves
-		if (part == "lh" or part == "ls") and frame.isWaving then
+		if (part == "rh" or part == "rs") and self.carryItem ~= "" then
+			-- Right arm/sleeve holds the carried drink cleanly while standing, sitting, OR walking,
+			-- and lifts smoothly to the mouth whenever the 30s sip animation plays!
+			act = if self._drinkTimer > 0 then "drk" else "crr"
+			frm = 0
+		elseif (part == "lh" or part == "ls") and frame.isWaving then
 			act = "wav"
 			frm = frame.waveFrame % 2
 		elseif frame.posture == "sit" then
@@ -714,12 +729,19 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 	self._root.Position = UDim2.fromOffset(math.round(footX * zoom), math.round(footY * zoom))
 
 	-- Authentic V7 Shockwave part z-ordering from AvatarAnimator.getV7LayerOrder
-	local upperAction: AvatarAnimator.UpperAction = if frame.isWaving then "wav" else "none"
-	local order = AvatarAnimator.getV7LayerOrder(frame.bodyDir, frame.posture, upperAction)
-	local zRank: { [string]: number } = { sd = 0, ri = 14 }
-	for idx, key in order do
-		zRank[key] = idx
+	local upperAction: AvatarAnimator.UpperAction = "none"
+	if self.carryItem ~= "" and frame.posture ~= "lay" then
+		upperAction = if self._drinkTimer > 0 then "drk" else "crr"
+	elseif frame.isWaving then
+		upperAction = "wav"
 	end
+	local order = AvatarAnimator.getV7LayerOrder(frame.bodyDir, frame.posture, upperAction)
+	local zRank: { [string]: number } = { sd = 0 }
+	for idx, key in order do
+		zRank[key] = idx * 2
+	end
+	-- Keep held hand item directly paired with the right hand/sleeve depth (so facing away hides behind body!)
+	zRank.ri = math.max(zRank.rh or 24, zRank.rs or 24) + 1
 
 	for _, part in PART_KEYS do
 		local img = self._layers[part]

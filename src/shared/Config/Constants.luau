@@ -37,6 +37,7 @@ Constants.WALK_TICK_SEC = 0.5
 Constants.SLIDE_TICK_MS = 500 -- Verified: pSlideTimePerTile = 500 in Active Object Class.ls
 Constants.ANIM_FPS = 12 -- Verified classic Shockwave client animation rate
 Constants.ANIM_FRAME_SEC = 1 / 12
+Constants.DRINK_SIP_INTERVAL_SEC = 30.0 -- Authentic Habbo auto-sip cadence while holding a drink/treat
 
 -- Pathfinding & Elevation Constraints
 Constants.MAX_STEP_UP = 1.5

@@ -1570,24 +1570,83 @@ t:suite("22. Milestone 5 Historical Fidelity & Content", function()
 			t:assertTrue(foundBot, rid .. " has its classic NPC bot spawned")
 		end
 
-		-- Test player entering Cafe Ole, using Samovar dispenser -> tea, and ordering coffee from Barista Chloe!
+		-- Test player entering Cafe Ole, using Samovar dispenser:
+		-- Must walk up in front of it, turn to face it, receive tea in hand, carry it while walking, and auto-sip every 30s!
 		mgr:onPlayerAdded(501, "VintageHabbo")
 		t:assertTrue(mgr:joinRoom(501, "pub_cafe_ole"), "501 joins Cafe Ole")
 		local cafe = mgr:getRoom("pub_cafe_ole")
 		assert(cafe ~= nil, "cafe exists")
 
+		local drinkEvents: { any } = {}
+		local cafeEvents = (cafe :: any)._callbacks
+		local origUpdated = cafeEvents.onAvatarUpdated
+		cafeEvents.onAvatarUpdated = function(roomId: string, packet: any)
+			if packet.userId == 501 and packet.drink == true then
+				table.insert(drinkEvents, packet)
+			end
+			if origUpdated ~= nil then
+				origUpdated(roomId, packet)
+			end
+		end
 		local samovarId: string? = nil
+		local samovarRec: any = nil
 		for itemId, f in cafe:getAllFurniMap() do
 			if f.defId == "samovar" then
 				samovarId = itemId
+				samovarRec = f
 				break
 			end
 		end
-		assert(samovarId ~= nil, "Cafe Ole has a Russian Samovar dispenser")
+		assert(samovarId ~= nil and samovarRec ~= nil, "Cafe Ole has a Russian Samovar dispenser")
 		t:assertTrue(mgr:handleToggleFurniRequest(501, samovarId, 10), "visitor uses Samovar dispenser")
 		local av = cafe:getAvatar(501)
 		assert(av ~= nil, "avatar exists")
-		t:assertEqual(av.carryItem, "tea", "Samovar dispenses hot tea into avatar hand")
+		-- Not standing in front yet: must be walking toward front tile (3, 2) instead of teleporting tea!
+		t:assertEqual(av.carryItem, "", "Samovar does not teleport tea before avatar walks in front")
+		t:assertTrue(av.isMoving, "avatar walks toward front of Samovar")
+		local simT = 10.0
+		for _ = 1, 60 do
+			simT += 0.5
+			cafe:stepSimulation(simT)
+			if not av.isMoving then
+				break
+			end
+		end
+		t:assertTrue(not av.isMoving, "avatar arrived in front of Samovar")
+		t:assertEqual(av.x, samovarRec.x, "avatar stands directly in front X of Samovar")
+		t:assertEqual(av.y, samovarRec.y + 1, "avatar stands directly in front Y of Samovar")
+		t:assertEqual(av.bodyDir, 0, "avatar body faces North toward Samovar")
+		t:assertEqual(av.headDir, 0, "avatar head faces North toward Samovar")
+		t:assertEqual(av.carryItem, "tea", "Samovar places hot tea into avatar hand on arrival")
+		local receivedAt = simT
+
+		-- Walk away across the room while holding the tea — hand item MUST persist while walking!
+		t:assertTrue(cafe:requestWalk(501, 4, 6, simT + 0.1), "avatar walks around while carrying tea")
+		for _ = 1, 30 do
+			simT += 0.5
+			cafe:stepSimulation(simT)
+			t:assertEqual(av.carryItem, "tea", "carryItem persists while walking around")
+			if not av.isMoving then
+				break
+			end
+		end
+
+		-- Auto-sip every 30 seconds!
+		local sipBefore = #drinkEvents
+		cafe:stepSimulation(receivedAt + 29.5)
+		t:assertEqual(#drinkEvents, sipBefore, "no auto-sip before 30s elapsed")
+		cafe:stepSimulation(receivedAt + 30.1)
+		t:assertEqual(#drinkEvents, sipBefore + 1, "avatar automatically sips hand item at 30s")
+		cafe:stepSimulation(receivedAt + 60.2)
+		t:assertEqual(#drinkEvents, sipBefore + 2, "avatar automatically sips again every 30s")
+
+		-- Verify ALL 8 drink machines are registered as dispensers with normalized lowercase drink items
+		for _, dispId in { "cola_machine", "samovar", "ice_cream_maker", "mode_minibar", "lodge_minibar", "purity_fridge", "hc_mocchamaster", "drinks_tray" } do
+			local d = FurniCatalog.get(dispId)
+			assert(d ~= nil, dispId .. " exists")
+			t:assertEqual(d.interactionType, "dispenser", dispId .. " is a drink dispenser")
+			t:assertTrue(d.dispenseItem ~= nil and d.dispenseItem == string.lower(d.dispenseItem), dispId .. " has lowercase dispenseItem")
+		end
 
 		-- Ask Barista Chloe for coffee in chat!
 		t:assertTrue(mgr:handlePublicBotChat(501, "pub_cafe_ole", "Could I get a coffee please?"), "Barista Chloe responds to coffee order")
@@ -1595,7 +1654,7 @@ t:suite("22. Milestone 5 Historical Fidelity & Content", function()
 		t:assertTrue(#botReplies >= 1, "Barista Chloe broadcasts classic bot reply bubble")
 
 		-- Drop carried drink via :drop action
-		t:assertTrue(mgr:handleAvatarActionRequest(501, "drop", nil, 15), ":drop action accepted")
+		t:assertTrue(mgr:handleAvatarActionRequest(501, "drop", nil, simT + 5), ":drop action accepted")
 		t:assertEqual(av.carryItem, "", "carryItem cleared after :drop")
 
 		-- Verify :drink / :drop colon command parsing

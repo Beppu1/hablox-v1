@@ -2,15 +2,17 @@
 --[[
 	FurniStand.luau
 	Authentic 1:1 2005-2007 Habbo Shockwave Bottom-Right Furni Info-Stand
-	(pixel-exact match to classic `info_stand.window` + `object_interface.window` / reference image-26.png):
-	- Floating transparent 226x124 container anchored flush bottom-right directly above the 50px bottom toolbar
+	(pixel-exact match to classic `info_stand.window` + `object_interface.window`):
+	- Floating transparent 270x124 container anchored flush bottom-right directly above the 50px bottom toolbar
 	- Right-aligned isometric gray display pedestal (`info_plate`, native 94x50 pixelated)
 	- Exact 1:1 native `hh_furni_small.cst` furni sprite centered cleanly on top of the gray pedestal
 	- Rounded dark translucent gray nameplate pill (154x19) with crisp 1px #FFFFFF border overlapping front corner
 	- Pure white (#FFFFFF) rounded pill action buttons with true 1px #000000 Frame UIStroke border,
 	  crisp black pixel icons (`act_pick_blk`, `act_rotate_blk`, `act_move_blk` embedded natively in `ui_chrome`),
-	  and bold black text in exact left-to-right order right above the bottom bar:
-	  [Hand] Pick up  |  [Rotate] Rotate  |  [Move] Move
+	  all packed tightly right-aligned on ONE single bottom row with 4px spacing and ZERO empty gaps:
+	  [Hand] Pick up | [Rotate] Rotate (if rotatable) | [Move] Move | Use (if interactive)
+	- Never displays secondary rows or floating state text ("Click Roll!", "Roll Dice", "Get Habbo Cola", etc.)
+	- If the furni does not belong to you (`canModify == false`), ZERO buttons are displayed at all!
 ]]
 
 local ClassicTheme = require(script.Parent.ClassicTheme)
@@ -51,15 +53,26 @@ local FurniStand = {}
 FurniStand.__index = FurniStand
 
 local Z_BASE = 580000
-local STAND_W = 226
+local STAND_W = 270
 local STAND_H = 124
--- Right-aligned isometric gray display pedestal (`info_plate`, 94x50 at x=124, y=12)
-local PLATE_X = 124
-local PLATE_Y = 12
+local RIGHT_EDGE = STAND_W - 8 -- 262px (exact 16px total right margin matching classic Habbo!)
+local BOTTOM_ROW_Y = 100
+local BTN_GAP = 4
+-- Right-aligned isometric gray display pedestal (`info_plate`, 94x50 anchored cleanly to RIGHT_EDGE)
 local PLATE_W = 94
 local PLATE_H = 50
+local PLATE_X = RIGHT_EDGE - PLATE_W -- 168
+local PLATE_Y = 12
+local NAME_PILL_W = 154
+local NAME_PILL_X = RIGHT_EDGE - NAME_PILL_W -- 108
 local SPRITE_BASE_CX = PLATE_X + math.floor(PLATE_W * 0.5)
 local SPRITE_BASE_Y = PLATE_Y + 32
+
+-- Bottom-row white pill button widths (max 4 together = 72+4+68+4+62+4+48 = 262 <= RIGHT_EDGE!)
+local PICKUP_W = 72
+local ROTATE_W = 68
+local MOVE_W = 62
+local USE_W = 48
 
 local function setPillText(btn: TextButton, txt: string)
 	local lbl = btn:FindFirstChild("Label")
@@ -70,7 +83,7 @@ local function setPillText(btn: TextButton, txt: string)
 	end
 end
 
--- Authentic 1:1 2005-2007 Habbo white rounded pill command button (matching image-26.png!):
+-- Authentic 1:1 2005-2007 Habbo white rounded pill command button:
 -- Uses a child `Frame` (`PillBg`) for `UIStroke` so Roblox ALWAYS renders the crisp 1px #000000
 -- outer border (a `UIStroke` directly on a `TextButton` defaults to Contextual text stroke!).
 local function makeWhitePillBtn(
@@ -121,7 +134,8 @@ local function makeWhitePillBtn(
 	bevel.ZIndex = Z_BASE + 23
 	bevel.Parent = pillBg
 
-	local textOffsetX = 6
+	local textOffsetX = 0
+	local textWidthPad = 0
 	if iconKey ~= nil then
 		local ico = Instance.new("ImageLabel")
 		ico.Name = "Icon"
@@ -135,6 +149,7 @@ local function makeWhitePillBtn(
 			ico.Size = UDim2.fromOffset(rect.w, rect.h)
 			ico.Position = UDim2.fromOffset(6, math.floor((20 - rect.h) * 0.5))
 			textOffsetX = 6 + rect.w + 4
+			textWidthPad = textOffsetX + 4
 		else
 			ico.Visible = false
 		end
@@ -145,7 +160,7 @@ local function makeWhitePillBtn(
 	lbl.Name = "Label"
 	lbl.BackgroundTransparency = 1
 	lbl.BorderSizePixel = 0
-	lbl.Size = UDim2.new(1, -(textOffsetX + 4), 1, -1)
+	lbl.Size = UDim2.new(1, -textWidthPad, 1, -1)
 	lbl.Position = UDim2.fromOffset(textOffsetX, 0)
 	lbl.Font = ClassicTheme.FontBold
 	lbl.TextSize = 11
@@ -194,7 +209,7 @@ local function resolvePreviewSpriteKey(defId: string, dir: number?, state: numbe
 end
 
 function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): FurniStandInstance
-	-- Floating transparent 226x124 container anchored flush bottom-right directly above the 50px bottom toolbar
+	-- Floating transparent 270x124 container anchored flush bottom-right directly above the 50px bottom toolbar
 	local frame = Instance.new("Frame")
 	frame.Name = "FurniInfoStand"
 	frame.Size = UDim2.fromOffset(STAND_W, STAND_H)
@@ -227,11 +242,10 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	furniSprite.Parent = frame
 
 	-- Iconic rounded dark-gray translucent nameplate pill (154x19) with crisp 1px #FFFFFF border
-	-- overlapping the bottom-front tip of `info_plate` (1:1 match to reference image-26.png!)
 	local namePill = Instance.new("Frame")
 	namePill.Name = "NamePill"
-	namePill.Size = UDim2.fromOffset(154, 19)
-	namePill.Position = UDim2.fromOffset(64, 50)
+	namePill.Size = UDim2.fromOffset(NAME_PILL_W, 19)
+	namePill.Position = UDim2.fromOffset(NAME_PILL_X, 50)
 	namePill.BackgroundColor3 = Color3.fromRGB(72, 72, 72)
 	namePill.BackgroundTransparency = 0.22
 	namePill.BorderSizePixel = 0
@@ -261,7 +275,7 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	titleLabel.ZIndex = Z_BASE + 12
 
-	-- Kept hidden cleanly to match image-26.png's uncluttered empty space above the white pills
+	-- Kept permanently hidden to preserve the clean authentic Habbo InfoStand layout
 	local descLabel = ClassicTheme.createLabel(
 		frame,
 		"Desc",
@@ -276,7 +290,6 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	descLabel.Visible = false
 	descLabel.ZIndex = Z_BASE + 12
 
-	-- Compact interactive state badge (only visible for interactive dice/gate/power items)
 	local stateLabel = ClassicTheme.createLabel(
 		frame,
 		"State",
@@ -288,17 +301,14 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 		Color3.fromRGB(255, 224, 110),
 		Enum.TextXAlignment.Right
 	)
-	stateLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	stateLabel.TextStrokeTransparency = 0.15
 	stateLabel.Visible = false
 	stateLabel.ZIndex = Z_BASE + 12
 
-	-- Exact 1:1 white rounded pill buttons sitting 4px above the bottom bar (matching image-26.png!):
-	-- [Hand] Pick up  |  [Rotate arrow] Rotate  |  [4-way move] Move
-	local pickupBtn = makeWhitePillBtn(frame, "Pickup", "Pick up", 74, UDim2.fromOffset(2, 100), "act_pick_blk")
-	local rotateBtn = makeWhitePillBtn(frame, "Rotate", "Rotate", 70, UDim2.fromOffset(80, 100), "act_rotate_blk")
-	local moveBtn = makeWhitePillBtn(frame, "Move", "Move", 64, UDim2.fromOffset(154, 100), "act_move_blk")
-	local useBtn = makeWhitePillBtn(frame, "Use", "Use", 104, UDim2.fromOffset(114, 75), nil)
+	-- Single bottom row of white rounded pills (`y = 100`, dynamically right-packed with 4px gap & ZERO empty holes!)
+	local pickupBtn = makeWhitePillBtn(frame, "Pickup", "Pick up", PICKUP_W, UDim2.fromOffset(0, BOTTOM_ROW_Y), "act_pick_blk")
+	local rotateBtn = makeWhitePillBtn(frame, "Rotate", "Rotate", ROTATE_W, UDim2.fromOffset(0, BOTTOM_ROW_Y), "act_rotate_blk")
+	local moveBtn = makeWhitePillBtn(frame, "Move", "Move", MOVE_W, UDim2.fromOffset(0, BOTTOM_ROW_Y), "act_move_blk")
+	local useBtn = makeWhitePillBtn(frame, "Use", "Use", USE_W, UDim2.fromOffset(0, BOTTOM_ROW_Y), nil)
 
 	local self: StandState = {
 		_callbacks = callbacks,
@@ -363,10 +373,11 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 	self._titleLabel.Text = def.name
 	self._descLabel.Text = def.description
 	self._descLabel.Visible = false
+	self._stateLabel.Text = ""
+	self._stateLabel.Visible = false
 
 	-- Render EXACT 1:1 authentic Sulake hh_furni_small.cst pixel-art icon centered cleanly on top
-	-- of the isometric gray `info_plate` (exact 1:1 match to reference image-26.png!).
-	-- Never stretches or pixel-distorts oversized room sprites!
+	-- of the isometric gray `info_plate`.
 	local smallRect = RealV7SpriteCache.applySprite(self._furniSprite, "furni_small", def.defId .. "_small")
 	if smallRect ~= nil then
 		local sw = smallRect.w
@@ -395,47 +406,55 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 		end
 	end
 
-	local isInteractive = (def.interactionType ~= "none" and def.stateCount > 1)
-	if def.interactionType == "dispenser" then
-		local itemName = if def.dispenseItem == "cola" or def.dispenseItem == "Cola"
-			then "Habbo Cola"
-			elseif def.dispenseItem == "tea" or def.dispenseItem == "Tea" then "Hot Tea"
-			elseif def.dispenseItem == "icecream" then "Ice Cream"
-			else "Drink"
-		self._stateLabel.Text = ""
-		self._stateLabel.Visible = false
-		setPillText(self._useBtn, "Get " .. itemName)
-		self._useBtn.Visible = true
-	elseif def.interactionType == "gate" then
-		self._stateLabel.Text = if data.state == 1 then "Gate: OPEN" else "Gate: CLOSED"
-		self._stateLabel.Visible = true
-		setPillText(self._useBtn, if data.state == 1 then "Close Gate" else "Open Gate")
-		self._useBtn.Visible = canModify
-	elseif def.interactionType == "dice" then
-		self._stateLabel.Text = if data.state >= 1 then ("Rolled: " .. tostring(data.state)) else "Click Roll!"
-		self._stateLabel.Visible = true
-		setPillText(self._useBtn, "Roll Dice")
-		self._useBtn.Visible = true
-	elseif isInteractive then
-		self._stateLabel.Text = if data.state == 1 then "Power: ON" else "Power: OFF"
-		self._stateLabel.Visible = true
-		setPillText(self._useBtn, if data.state == 1 then "Turn Off" else "Turn On")
-		self._useBtn.Visible = true
-	else
-		self._stateLabel.Text = ""
-		self._stateLabel.Visible = false
-		self._useBtn.Visible = false
+	-- Hide all buttons initially; pack ONLY applicable buttons tightly on the bottom row with ZERO gaps!
+	self._pickupBtn.Visible = false
+	self._rotateBtn.Visible = false
+	self._moveBtn.Visible = false
+	self._useBtn.Visible = false
+	setPillText(self._useBtn, "Use")
+
+	local isInteractive = (
+		def.interactionType == "dispenser"
+		or def.interactionType == "dice"
+		or def.interactionType == "gate"
+		or (def.interactionType ~= "none" and def.stateCount > 1)
+	)
+
+	-- If the furni does NOT belong to you (`canModify == false`), show ZERO buttons at all!
+	local visibleBtns: { { btn: TextButton, w: number } } = {}
+	if canModify then
+		table.insert(visibleBtns, { btn = self._pickupBtn, w = PICKUP_W })
+		if #def.allowedDirs > 1 then
+			table.insert(visibleBtns, { btn = self._rotateBtn, w = ROTATE_W })
+		end
+		table.insert(visibleBtns, { btn = self._moveBtn, w = MOVE_W })
+		if isInteractive then
+			table.insert(visibleBtns, { btn = self._useBtn, w = USE_W })
+		end
 	end
 
-	self._moveBtn.Visible = canModify
-	self._rotateBtn.Visible = canModify and #def.allowedDirs > 1
-	self._pickupBtn.Visible = canModify
-	-- Sit Use pill cleanly above the main row when owner controls are visible, or flush on bottom row for guests
-	if canModify then
-		self._useBtn.Position = UDim2.fromOffset(114, 75)
+	if #visibleBtns > 0 then
+		local totalW = 0
+		for i, entry in visibleBtns do
+			totalW += entry.w
+			if i > 1 then
+				totalW += BTN_GAP
+			end
+		end
+		local cursorX = RIGHT_EDGE - totalW
+		for _, entry in visibleBtns do
+			entry.btn.Size = UDim2.fromOffset(entry.w, 20)
+			entry.btn.Position = UDim2.fromOffset(cursorX, BOTTOM_ROW_Y)
+			entry.btn.Visible = true
+			cursorX += entry.w + BTN_GAP
+		end
+		-- Standard position with bottom-row buttons sitting 4px above the 50px toolbar
+		self._frame.Position = UDim2.new(1, -(STAND_W + 8), 1, -(STAND_H + 50))
 	else
-		self._useBtn.Position = UDim2.fromOffset(114, 100)
+		-- No buttons shown: tuck pedestal + nameplate neatly down above the 50px toolbar (no dead void!)
+		self._frame.Position = UDim2.new(1, -(STAND_W + 8), 1, -(78 + 50))
 	end
+
 	self._frame.Visible = true
 end
 

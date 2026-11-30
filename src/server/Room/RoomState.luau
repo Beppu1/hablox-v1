@@ -15,6 +15,14 @@ export type PathStep = {
 	z: number,
 }
 
+export type PendingFurniInteract = {
+	itemId: string,
+	targetX: number,
+	targetY: number,
+	furniX: number,
+	furniY: number,
+}
+
 export type ServerAvatar = {
 	userId: number,
 	name: string,
@@ -32,6 +40,8 @@ export type ServerAvatar = {
 	action: string, -- "std" | "wlk" | "sit" | "lay" | "dance"
 	danceStyle: number,
 	carryItem: string,
+	nextSipAt: number,
+	pendingInteract: PendingFurniInteract?,
 	isBot: boolean,
 	isMoving: boolean,
 	path: { PathStep },
@@ -196,10 +206,21 @@ export type RoomStateInstance = {
 		dir: number
 	) -> (boolean, PlacedFurni?, string?),
 	pickupFurni: (self: RoomStateInstance, actorUserId: number, itemId: string) -> (boolean, PlacedFurni?, string?),
-	toggleFurniState: (self: RoomStateInstance, actorUserId: number, itemId: string) -> (boolean, PlacedFurni?, string?),
+	toggleFurniState: (
+		self: RoomStateInstance,
+		actorUserId: number,
+		itemId: string,
+		nowSec: number?
+	) -> (boolean, PlacedFurni?, string?),
 	setRoomStyle: (self: RoomStateInstance, actorUserId: number, wallId: string?, floorId: string?) -> (boolean, string?),
 	spawnNpcBot: (self: RoomStateInstance, bot: NpcBotSpec) -> boolean,
-	setAvatarCarryItem: (self: RoomStateInstance, userId: number, carryItem: string) -> boolean,
+	setAvatarCarryItem: (
+		self: RoomStateInstance,
+		userId: number,
+		carryItem: string,
+		nowSec: number?,
+		triggerDrink: boolean?
+	) -> boolean,
 	getFurni: (self: RoomStateInstance, itemId: string) -> PlacedFurni?,
 	getAllFurniMap: (self: RoomStateInstance) -> { [string]: PlacedFurni },
 	loadSavedLayout: (self: RoomStateInstance, wallId: string, floorId: string, furniList: { any }) -> (),
@@ -371,6 +392,8 @@ function RoomState.addAvatar(self: RoomStateInternal, profile: AvatarJoinProfile
 		action = "std",
 		danceStyle = 0,
 		carryItem = "",
+		nextSipAt = 0,
+		pendingInteract = nil,
 		isBot = false,
 		isMoving = false,
 		path = {},
@@ -411,6 +434,8 @@ function RoomState.spawnNpcBot(self: RoomStateInternal, bot: NpcBotSpec): boolea
 		action = "std",
 		danceStyle = 0,
 		carryItem = bot.carryItem or "",
+		nextSipAt = 0,
+		pendingInteract = nil,
 		isBot = true,
 		isMoving = false,
 		path = {},
@@ -573,6 +598,7 @@ function RoomState.triggerAvatarAction(
 		if avatar.carryItem == "" then
 			avatar.carryItem = "coffee"
 		end
+		avatar.nextSipAt = os.clock() + self._deps.Constants.DRINK_SIP_INTERVAL_SEC
 		emitUpdated(self, {
 			userId = userId,
 			carryItem = avatar.carryItem,
@@ -581,6 +607,7 @@ function RoomState.triggerAvatarAction(
 		return true
 	elseif actionType == "drop" then
 		avatar.carryItem = ""
+		avatar.nextSipAt = 0
 		emitUpdated(self, {
 			userId = userId,
 			carryItem = "",
@@ -590,16 +617,24 @@ function RoomState.triggerAvatarAction(
 	return false
 end
 
-function RoomState.setAvatarCarryItem(self: RoomStateInternal, userId: number, carryItem: string): boolean
+function RoomState.setAvatarCarryItem(
+	self: RoomStateInternal,
+	userId: number,
+	carryItem: string,
+	nowSec: number?,
+	triggerDrink: boolean?
+): boolean
 	local avatar = self.avatars[userId]
 	if avatar == nil then
 		return false
 	end
+	local now = nowSec or os.clock()
 	avatar.carryItem = carryItem
+	avatar.nextSipAt = if carryItem ~= "" then (now + self._deps.Constants.DRINK_SIP_INTERVAL_SEC) else 0
 	emitUpdated(self, {
 		userId = userId,
 		carryItem = carryItem,
-		drink = if carryItem ~= "" then true else nil,
+		drink = if carryItem ~= "" and triggerDrink == true then true else nil,
 	})
 	return true
 end
@@ -824,10 +859,149 @@ function RoomState.pickupFurni(
 	return true, existing, nil
 end
 
+local function findDispenserStandTile(
+	self: RoomStateInternal,
+	furni: PlacedFurni,
+	def: any,
+	avatar: ServerAvatar
+): (number?, number?, boolean)
+	local rotW, rotH = self._deps.IsoCoord.rotateFootprint(def.width, def.length, furni.dir)
+	local frontCandidates: { { x: number, y: number } } = {}
+	local d = furni.dir % 8
+	if d == 2 then
+		for dy = 0, rotH - 1 do
+			table.insert(frontCandidates, { x = furni.x + rotW, y = furni.y + dy })
+		end
+	elseif d == 4 then
+		for dx = 0, rotW - 1 do
+			table.insert(frontCandidates, { x = furni.x + dx, y = furni.y + rotH })
+		end
+	elseif d == 6 then
+		for dy = 0, rotH - 1 do
+			table.insert(frontCandidates, { x = furni.x - 1, y = furni.y + dy })
+		end
+	else
+		for dx = 0, rotW - 1 do
+			table.insert(frontCandidates, { x = furni.x + dx, y = furni.y - 1 })
+		end
+	end
+
+	-- 1. Already standing directly on a primary front tile!
+	for _, tile in frontCandidates do
+		if avatar.x == tile.x and avatar.y == tile.y then
+			return tile.x, tile.y, true
+		end
+	end
+
+	-- 2. Walk to the closest reachable primary front tile directly in front of the machine!
+	local bestFrontX: number? = nil
+	local bestFrontY: number? = nil
+	local bestFrontSteps = math.huge
+	for _, tile in frontCandidates do
+		if self.occupancy:isWalkable(tile.x, tile.y, true, avatar.userId) then
+			local path = self._deps.Pathfinder.findPath(
+				self.occupancy,
+				avatar.x,
+				avatar.y,
+				tile.x,
+				tile.y,
+				{ ignoreUserId = avatar.userId }
+			)
+			if path ~= nil and #path > 0 and #path < bestFrontSteps then
+				bestFrontSteps = #path
+				bestFrontX = tile.x
+				bestFrontY = tile.y
+			end
+		end
+	end
+	if bestFrontX ~= nil and bestFrontY ~= nil then
+		return bestFrontX, bestFrontY, false
+	end
+
+	-- 3. Fallback when primary front tile is blocked (wall/corner/table/occupant):
+	--    check cardinal adjacent tiles around the footprint first, then diagonal adjacent tiles.
+	local cardinalCandidates: { { x: number, y: number } } = {}
+	local diagCandidates: { { x: number, y: number } } = {}
+	local minX = furni.x - 1
+	local maxX = furni.x + rotW
+	local minY = furni.y - 1
+	local maxY = furni.y + rotH
+	for tx = minX, maxX do
+		for ty = minY, maxY do
+			local insideX = tx >= furni.x and tx < furni.x + rotW
+			local insideY = ty >= furni.y and ty < furni.y + rotH
+			if not (insideX and insideY) then
+				if insideX or insideY then
+					table.insert(cardinalCandidates, { x = tx, y = ty })
+				else
+					table.insert(diagCandidates, { x = tx, y = ty })
+				end
+			end
+		end
+	end
+
+	for _, list in { cardinalCandidates, diagCandidates } do
+		for _, tile in list do
+			if avatar.x == tile.x and avatar.y == tile.y then
+				return tile.x, tile.y, true
+			end
+		end
+		local bx: number? = nil
+		local by: number? = nil
+		local bestSteps = math.huge
+		for _, tile in list do
+			if self.occupancy:isWalkable(tile.x, tile.y, true, avatar.userId) then
+				local path = self._deps.Pathfinder.findPath(
+					self.occupancy,
+					avatar.x,
+					avatar.y,
+					tile.x,
+					tile.y,
+					{ ignoreUserId = avatar.userId }
+				)
+				if path ~= nil and #path > 0 and #path < bestSteps then
+					bestSteps = #path
+					bx = tile.x
+					by = tile.y
+				end
+			end
+		end
+		if bx ~= nil and by ~= nil then
+			return bx, by, false
+		end
+	end
+
+	return nil, nil, false
+end
+
+local function dispenseHandItemToAvatar(
+	self: RoomStateInternal,
+	avatar: ServerAvatar,
+	furni: PlacedFurni,
+	def: any,
+	nowSec: number
+)
+	local faceDir = self._deps.IsoCoord.directionBetween(avatar.x, avatar.y, furni.x, furni.y)
+	if faceDir ~= nil then
+		avatar.bodyDir = faceDir
+		avatar.headDir = faceDir
+	end
+	local itemKey = string.lower(def.dispenseItem or "cola")
+	avatar.carryItem = itemKey
+	avatar.nextSipAt = nowSec + self._deps.Constants.DRINK_SIP_INTERVAL_SEC
+	emitUpdated(self, {
+		userId = avatar.userId,
+		bodyDir = avatar.bodyDir,
+		headDir = avatar.headDir,
+		carryItem = itemKey,
+	})
+end
+
 function RoomState.toggleFurniState(
 	self: RoomStateInternal,
 	actorUserId: number,
-	itemId: string
+	itemId: string,
+	nowSec: number?
 ): (boolean, PlacedFurni?, string?)
 	local existing = self.placedFurni[itemId]
 	if existing == nil then
@@ -838,14 +1012,44 @@ function RoomState.toggleFurniState(
 		return false, nil, "NOT_INTERACTIVE"
 	end
 
-	-- Milestone 5: Drink / Treat Dispensers (Cola Machine, Samovar, Ice Cream Machine)
+	-- Authentic Habbo Drink / Treat Dispensers (Cola Machine, Samovar, Ice Cream Machine, Minibars, Fridge, Mocchamaster):
+	-- Walk the avatar up in front of the machine, turn to look at it, and place the hand item in their hand!
 	if def.interactionType == "dispenser" then
-		local itemKey = def.dispenseItem or "cola"
-		RoomState.setAvatarCarryItem(self, actorUserId, itemKey)
-		if self._callbacks.onFurniUpdated ~= nil then
-			self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(existing))
+		local avatar = self.avatars[actorUserId]
+		if avatar == nil then
+			return false, nil, "AVATAR_NOT_FOUND"
 		end
-		return true, existing, nil
+		local now = nowSec or os.clock()
+		local tx, ty, alreadyThere = findDispenserStandTile(self, existing, def, avatar)
+		if tx == nil or ty == nil then
+			return false, nil, "UNREACHABLE"
+		end
+		if alreadyThere then
+			avatar.pendingInteract = nil
+			avatar.pendingGoalX = nil
+			avatar.pendingGoalY = nil
+			if avatar.isMoving then
+				avatar.path = {}
+				avatar.pathIndex = 0
+			end
+			dispenseHandItemToAvatar(self, avatar, existing, def, now)
+			if self._callbacks.onFurniUpdated ~= nil then
+				self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(existing))
+			end
+			return true, existing, nil
+		end
+		local started = RoomState.requestWalk(self, actorUserId, tx, ty, now)
+		if started then
+			avatar.pendingInteract = {
+				itemId = existing.itemId,
+				targetX = tx,
+				targetY = ty,
+				furniX = existing.x,
+				furniY = existing.y,
+			}
+			return true, existing, nil
+		end
+		return false, nil, "UNREACHABLE"
 	end
 
 	if def.stateCount <= 1 then
@@ -954,13 +1158,32 @@ end
 -- Movement & Automatic Seat / Bed Arrival
 -- =========================================================================
 
-local function emitStop(self: RoomStateInternal, avatar: ServerAvatar)
+local function emitStop(self: RoomStateInternal, avatar: ServerAvatar, nowSec: number)
 	avatar.isMoving = false
 	avatar.danceStyle = 0
 	avatar.path = {}
 	avatar.pathIndex = 0
 	avatar.pendingGoalX = nil
 	avatar.pendingGoalY = nil
+
+	-- Check if avatar just arrived in front of a drink machine they double-clicked / used!
+	local pending = avatar.pendingInteract
+	avatar.pendingInteract = nil
+	local arrivedDispenser: PlacedFurni? = nil
+	local arrivedDef: any = nil
+	if pending ~= nil and avatar.x == pending.targetX and avatar.y == pending.targetY then
+		local furni = self.placedFurni[pending.itemId]
+		local def = if furni ~= nil then self._deps.FurniCatalog.get(furni.defId) else nil
+		if furni ~= nil and def ~= nil and def.interactionType == "dispenser" then
+			arrivedDispenser = furni
+			arrivedDef = def
+			local faceDir = self._deps.IsoCoord.directionBetween(avatar.x, avatar.y, furni.x, furni.y)
+			if faceDir ~= nil then
+				avatar.bodyDir = faceDir
+				avatar.headDir = faceDir
+			end
+		end
+	end
 
 	-- Classic Habbo behavior: arriving on a chair/sofa auto-sits facing seat dir; arriving on a bed auto-lays!
 	local inter = self.occupancy:getTileInteraction(avatar.x, avatar.y)
@@ -996,6 +1219,14 @@ local function emitStop(self: RoomStateInternal, avatar: ServerAvatar)
 			action = avatar.action,
 		})
 	end
+
+	-- Place the dispensed hand item into the avatar's hand now that they are standing in front and facing it!
+	if arrivedDispenser ~= nil and arrivedDef ~= nil then
+		dispenseHandItemToAvatar(self, avatar, arrivedDispenser, arrivedDef, nowSec)
+		if self._callbacks.onFurniUpdated ~= nil then
+			self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(arrivedDispenser))
+		end
+	end
 end
 
 local function advanceOneStep(self: RoomStateInternal, avatar: ServerAvatar, nowSec: number)
@@ -1013,7 +1244,7 @@ local function advanceOneStep(self: RoomStateInternal, avatar: ServerAvatar, now
 			{ ignoreUserId = avatar.userId }
 		)
 		if newPath == nil or #newPath == 0 then
-			emitStop(self, avatar)
+			emitStop(self, avatar, nowSec)
 			return
 		end
 		avatar.path = newPath
@@ -1021,7 +1252,7 @@ local function advanceOneStep(self: RoomStateInternal, avatar: ServerAvatar, now
 	end
 
 	if avatar.pathIndex < 1 or avatar.pathIndex > #avatar.path then
-		emitStop(self, avatar)
+		emitStop(self, avatar, nowSec)
 		return
 	end
 
@@ -1040,7 +1271,7 @@ local function advanceOneStep(self: RoomStateInternal, avatar: ServerAvatar, now
 			{ ignoreUserId = avatar.userId }
 		)
 		if replanned == nil or #replanned == 0 then
-			emitStop(self, avatar)
+			emitStop(self, avatar, nowSec)
 			return
 		end
 		avatar.path = replanned
@@ -1101,6 +1332,8 @@ function RoomState.requestWalk(
 	if avatar == nil then
 		return false
 	end
+	-- Any new walk request supersedes a prior pending furni walk-up interaction
+	avatar.pendingInteract = nil
 	if goalX == avatar.x and goalY == avatar.y then
 		avatar.pendingGoalX = nil
 		avatar.pendingGoalY = nil
@@ -1152,9 +1385,19 @@ function RoomState.requestWalk(
 end
 
 function RoomState.stepSimulation(self: RoomStateInternal, nowSec: number)
+	local sipInterval = self._deps.Constants.DRINK_SIP_INTERVAL_SEC
 	for _, avatar in self.avatars do
 		if avatar.isMoving and nowSec >= avatar.nextStepAt then
 			advanceOneStep(self, avatar, nowSec)
+		end
+		-- Authentic Habbo behavior: automatically sip held hand item every 30 seconds (even while walking or sitting!)
+		if avatar.carryItem ~= "" and avatar.action ~= "lay" and avatar.nextSipAt > 0 and nowSec >= avatar.nextSipAt then
+			avatar.nextSipAt = nowSec + sipInterval
+			emitUpdated(self, {
+				userId = avatar.userId,
+				carryItem = avatar.carryItem,
+				drink = true,
+			})
 		end
 	end
 end

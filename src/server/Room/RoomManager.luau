@@ -1696,7 +1696,7 @@ function RoomManager.handleToggleFurniRequest(
 	if not okId or cleanId == nil then
 		return false
 	end
-	local okToggle = room:toggleFurniState(userId, cleanId)
+	local okToggle = room:toggleFurniState(userId, cleanId, nowSec)
 	if okToggle then
 		persistRoomConfig(self, room)
 	end

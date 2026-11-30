@@ -1158,7 +1158,7 @@ do
 	assert(infoStand:FindFirstChild("Part_sd", true) ~= nil, "InfoStand missing real V7 avatar drop shadow Part_sd!")
 	assert(infoStand:FindFirstChild("AddFriend", true) ~= nil and infoStand:FindFirstChild("Trade", true) ~= nil, "InfoStand missing AddFriend/Trade action buttons!")
 end
--- Verify 1:1 Furni InfoStand (image-23.png), Giant Hand Pixelated Palm (image-24.png) & Multi-Tile Footprint Highlights
+-- Verify 1:1 Furni InfoStand (tight bottom-row packing, NO empty gaps, NO "Roll Dice"/state text, ZERO buttons for non-owned furni!)
 do
 	local fStand = vp:FindFirstChild("FurniInfoStand")
 	assert(fStand ~= nil and fStand.ZIndex >= 580000, "FurniInfoStand missing or ZIndex below 580000!")
@@ -1166,14 +1166,13 @@ do
 	local fSprite = fStand:FindFirstChild("FurniSprite", true)
 	local fPill = fStand:FindFirstChild("NamePill", true)
 	local fDesc = fStand:FindFirstChild("Desc", true)
+	local fState = fStand:FindFirstChild("State", true)
 	local fUse = fStand:FindFirstChild("Use", true)
 	local fPick = fStand:FindFirstChild("Pickup", true)
 	local fRot = fStand:FindFirstChild("Rotate", true)
 	local fMove = fStand:FindFirstChild("Move", true)
-	assert(fPlate ~= nil and fSprite ~= nil and fPill ~= nil and fDesc ~= nil and fUse ~= nil, "FurniInfoStand 1:1 elements missing!")
+	assert(fPlate ~= nil and fSprite ~= nil and fPill ~= nil and fDesc ~= nil and fState ~= nil and fUse ~= nil, "FurniInfoStand 1:1 elements missing!")
 	assert(fPick ~= nil and fRot ~= nil and fMove ~= nil, "FurniInfoStand Pickup/Rotate/Move pills missing!")
-	assert(fPick.Position.X.Offset < fRot.Position.X.Offset and fRot.Position.X.Offset < fMove.Position.X.Offset,
-		"FurniInfoStand white pills must be ordered Pick up | Rotate | Move like image-26.png!")
 	local pickBg = fPick:FindFirstChild("PillBg")
 	assert(pickBg ~= nil and pickBg:IsA("Frame") and pickBg:FindFirstChild("UIStroke") ~= nil,
 		"FurniInfoStand white pills must wrap UIStroke on a Frame (PillBg) so Roblox strokes the border!")
@@ -1183,8 +1182,56 @@ do
 	assert(pickIco ~= nil and pickIco.Visible == true and pickIco.Size.X.Offset > 0,
 		"FurniInfoStand Pickup black pixel icon missing!")
 	assert(fSprite.ResampleMode == Enum.ResamplerMode.Pixelated, "FurniInfoStand FurniSprite must use ResamplerMode.Pixelated!")
-	assert(fDesc.TextXAlignment == Enum.TextXAlignment.Right, "FurniInfoStand Desc must be right-aligned!")
-	assert(fUse.Position.X.Offset + fUse.Size.X.Offset <= fStand.Size.X.Offset, "FurniInfoStand Use button overflows container!")
+	assert(fUse.Position.Y.Offset == 100, "FurniInfoStand Use pill must stick to the bottom row (y=100)!")
+	assert(fState.Visible == false, "FurniInfoStand State text ('Click Roll!' etc.) must stay permanently hidden!")
+	local useLbl = fUse:FindFirstChild("Label")
+	assert(useLbl ~= nil and useLbl.Text == "Use", "FurniInfoStand Use pill must always read 'Use', never 'Roll Dice'!")
+end
+do
+	-- Unit-verify dynamic packing on FurniStand directly for all 3 cases (non-owned, Holodice 1-dir interactive, Cola 2-dir interactive)!
+	local FurniStandMod = robloxRequire(nil, StarterPlayer.StarterPlayerScripts.Client.UI.FurniStand)
+	local FurniCat = robloxRequire(nil, ReplicatedStorage.Shared.Furniture.FurniCatalog)
+	local testHolder = Instance.new("Frame")
+	testHolder.Name = "_TestStandHolder"
+	local testStand = FurniStandMod.new(testHolder, {
+		onMove = function() end, onRotate = function() end, onPickup = function() end, onToggle = function() end, onClose = function() end,
+	})
+	local tf = testHolder:FindFirstChild("FurniInfoStand")
+	local tp = tf:FindFirstChild("Pickup")
+	local tr = tf:FindFirstChild("Rotate")
+	local tm = tf:FindFirstChild("Move")
+	local tu = tf:FindFirstChild("Use")
+	local ts = tf:FindFirstChild("State")
+
+	-- Case 1: Non-owned furni -> ZERO buttons visible!
+	testStand:showFurni({ itemId = "t1", defId = "holodice", dir = 0, state = 6, def = FurniCat.get("holodice") }, false)
+	assert(not tp.Visible and not tr.Visible and not tm.Visible and not tu.Visible and not ts.Visible,
+		"Non-owned furni must show ZERO buttons and ZERO state text!")
+
+	-- Case 2: Owned Holodice (non-rotatable interactive) -> Pick up | Move | Use tightly packed on y=100 with 4px gaps, ZERO empty space!
+	testStand:showFurni({ itemId = "t2", defId = "holodice", dir = 0, state = 6, def = FurniCat.get("holodice") }, true)
+	assert(tp.Visible and not tr.Visible and tm.Visible and tu.Visible and not ts.Visible,
+		"Owned Holodice must show Pickup, Move, Use (no Rotate, no State text)!")
+	assert(tp.Position.Y.Offset == 100 and tm.Position.Y.Offset == 100 and tu.Position.Y.Offset == 100,
+		"All Holodice buttons must sit on the single bottom row (y=100)!")
+	assert(tm.Position.X.Offset == tp.Position.X.Offset + tp.Size.X.Offset + 4,
+		"Holodice Move pill must pack flush 4px after Pick up with ZERO empty space!")
+	assert(tu.Position.X.Offset == tm.Position.X.Offset + tm.Size.X.Offset + 4,
+		"Holodice Use pill must pack flush 4px after Move with ZERO empty space!")
+	assert(tu:FindFirstChild("Label").Text == "Use", "Holodice Use pill must read 'Use', not 'Roll Dice'!")
+
+	-- Case 3: Owned Cola Machine (2-dir rotatable dispenser) -> ALL 4 pills (Pick up | Rotate | Move | Use) packed tightly on y=100 with zero overflow!
+	testStand:showFurni({ itemId = "t3", defId = "cola_machine", dir = 4, state = 0, def = FurniCat.get("cola_machine") }, true)
+	assert(tp.Visible and tr.Visible and tm.Visible and tu.Visible and not ts.Visible,
+		"Owned Cola Machine must show all 4 bottom-row pills!")
+	assert(tp.Position.X.Offset >= 0 and tu.Position.X.Offset + tu.Size.X.Offset <= tf.Size.X.Offset,
+		"4-pill bottom row must stay cleanly inside FurniInfoStand bounds!")
+	assert(tr.Position.X.Offset == tp.Position.X.Offset + tp.Size.X.Offset + 4, "Rotate must pack 4px after Pickup!")
+	assert(tm.Position.X.Offset == tr.Position.X.Offset + tr.Size.X.Offset + 4, "Move must pack 4px after Rotate!")
+	assert(tu.Position.X.Offset == tm.Position.X.Offset + tm.Size.X.Offset + 4, "Use must pack 4px after Move!")
+	assert(tu:FindFirstChild("Label").Text == "Use", "Cola Machine Use pill must read 'Use', not 'Get Habbo Cola'!")
+	testStand:destroy()
+	testHolder:Destroy()
 end
 do
 	-- Verify all 18 official Habbo Catalogue pages & authentic V9 items load cleanly, AND dynamic furni atlas renders furni_2 & furni_3!

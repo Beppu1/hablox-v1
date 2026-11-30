@@ -203,6 +203,23 @@ local function canModifyCurrentRoom(): boolean
 	return false
 end
 
+local function canEditFurni(data: any): boolean
+	if not canModifyCurrentRoom() then
+		return false
+	end
+	if data == nil then
+		return false
+	end
+	-- Strict ownership: only show furni control buttons if the furni belongs to you (or your own room)
+	local ownerId = data.ownerUserId
+	if type(ownerId) == "number" and ownerId > 0 and ownerId ~= localPlayer.UserId then
+		if currentRoomMeta == nil or currentRoomMeta.ownerUserId ~= localPlayer.UserId then
+			return false
+		end
+	end
+	return true
+end
+
 local function refreshRoomSettings()
 	if currentRoomMeta == nil then
 		return
@@ -729,7 +746,7 @@ inputController = RoomInputController.new(renderer, camera, {
 		renderer:setSelectedFurni(itemId)
 		local data = renderer:getFurniInspectData(itemId)
 		if data ~= nil then
-			furniStand:showFurni(data, canModifyCurrentRoom())
+			furniStand:showFurni(data, canEditFurni(data))
 			if isDoubleClick and data.def ~= nil and data.def.interactionType ~= "none" then
 				net:sendToggleFurni(itemId)
 			end
@@ -875,11 +892,11 @@ net = ClientNet.new({
 		renderer:updateFurni(packet)
 		local data = renderer:getFurniInspectData(packet.itemId)
 		if data ~= nil then
-			furniStand:refreshIfShowing(data, canModifyCurrentRoom())
+			furniStand:refreshIfShowing(data, canEditFurni(data))
 			if data.def ~= nil and data.def.interactionType == "dice" then
 				sfx:play("dice_roll")
 			elseif data.def ~= nil and data.def.interactionType == "dispenser" then
-				sfx:play("drink_sip")
+				sfx:play("ui_click")
 			else
 				sfx:play("ui_click")
 			end

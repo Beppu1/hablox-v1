@@ -249,6 +249,16 @@ function VolterText.attach(guiObj: TextGui)
 			return
 		end
 
+		-- Normalize common UTF-8 punctuation to crisp Volter ASCII equivalents (never render stray '?')
+		txt = string.gsub(txt, "\226\128\148", "-") -- em dash
+		txt = string.gsub(txt, "\226\128\147", "-") -- en dash
+		txt = string.gsub(txt, "\226\128\152", "'") -- left single quote
+		txt = string.gsub(txt, "\226\128\153", "'") -- right single quote
+		txt = string.gsub(txt, "\226\128\156", '"') -- left double quote
+		txt = string.gsub(txt, "\226\128\157", '"') -- right double quote
+		txt = string.gsub(txt, "\226\128\166", "...") -- ellipsis
+		txt = string.gsub(txt, "\226\128\162", "-") -- bullet
+
 		-- Hide native blurry Roblox text while preserving .Text for logic & tests
 		if (guiObj.TextTransparency or 0) < 1 then
 			guiObj.TextTransparency = 1

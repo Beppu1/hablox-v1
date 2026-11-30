@@ -119,8 +119,12 @@ function FloorWallView.new(_pool: any, stageFrame: Frame): FloorWallViewInstance
 	hover.Name = "TileHoverHighlight"
 	hover.BackgroundTransparency = 1
 	hover.BorderSizePixel = 0
+	hover.ScaleType = Enum.ScaleType.Stretch
+	hover.ResampleMode = Enum.ResamplerMode.Pixelated
 	hover.Visible = false
-	hover.ZIndex = 900
+	-- Strictly above floors (10000..18999), walls (20000..29999), and flat rugs (40000..44999),
+	-- and strictly below 3D furniture & avatars (ENTITY_MIN = 50000+), matching classic Habbo Shockwave.
+	hover.ZIndex = 49000
 	RealV7SpriteCache.applySprite(hover, "room_arch", "blockhilite")
 	hover.Parent = floorLayer
 
@@ -208,10 +212,9 @@ local function rebuildVisuals(self: FloorWallViewState)
 	local slabTint = rgbColor(fs.topRGB)
 	local maxZ = geom.maxZ or 0
 
-	-- Index walls by (side, x, y) so we detect exact exposed wall ends + longest clean right-wall run for windows
+	-- Index walls by (side, x, y) so we detect exact exposed wall ends
 	local leftWallMap: { [string]: RoomGeometry.WallSegmentDesc } = {}
 	local rightWallMap: { [string]: RoomGeometry.WallSegmentDesc } = {}
-	local rightWallRows: { [number]: { RoomGeometry.WallSegmentDesc } } = {}
 
 	for _, wall in ipairs(geom.walls) do
 		local key = string.format("%d_%d", wall.x, wall.y)
@@ -219,12 +222,6 @@ local function rebuildVisuals(self: FloorWallViewState)
 			leftWallMap[key] = wall
 		elseif wall.side == "right" then
 			rightWallMap[key] = wall
-			local row = rightWallRows[wall.y]
-			if row == nil then
-				row = {}
-				rightWallRows[wall.y] = row
-			end
-			table.insert(row, wall)
 		end
 	end
 
@@ -355,7 +352,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 					wall.stageY,
 					zoom,
 					zIdx + 4,
-					nil
+					wallLeftColor
 				)
 				if dropLevels >= 2 then
 					placeArchSprite(
@@ -366,7 +363,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 						wall.stageY - dropLevels * 32,
 						zoom,
 						zIdx + 5,
-						nil
+						wallLeftColor
 					)
 				end
 			end
@@ -424,7 +421,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 					wall.stageY,
 					zoom,
 					zIdx + 4,
-					nil
+					wallRightColor
 				)
 				if dropLevels >= 2 then
 					placeArchSprite(
@@ -435,53 +432,14 @@ local function rebuildVisuals(self: FloorWallViewState)
 						wall.stageY - dropLevels * 32,
 						zoom,
 						zIdx + 5,
-						nil
+						wallRightColor
 					)
 				end
 			end
 		end
 	end
 
-	-- 2. CLASSIC DOUBLE WINDOW ON LONG CLEAN RIGHT-WALL RUNS (just like model_a / image-2 / image-3!)
-	local bestRun: { RoomGeometry.WallSegmentDesc } = {}
-	for _, row in pairs(rightWallRows) do
-		table.sort(row, function(a, b)
-			return a.x < b.x
-		end)
-		local current: { RoomGeometry.WallSegmentDesc } = {}
-		for _, seg in ipairs(row) do
-			if not seg.isDoorCutout then
-				if #current == 0 or (seg.x == current[#current].x + 1 and seg.z == current[#current].z) then
-					table.insert(current, seg)
-				else
-					if #current > #bestRun then
-						bestRun = current
-					end
-					current = { seg }
-				end
-			end
-		end
-		if #current > #bestRun then
-			bestRun = current
-		end
-	end
-	if #bestRun >= 5 then
-		-- Center double window cleanly across 2 contiguous right-wall tiles
-		local winTile = bestRun[math.floor(#bestRun * 0.5)]
-		local winZIdx = DepthSortEngine.wallZIndex(winTile.x, winTile.y) + 8
-		placeArchSprite(
-			self._wallLayer,
-			string.format("WindowDouble_%d_%d", winTile.x, winTile.y),
-			"window_double",
-			winTile.stageX,
-			winTile.stageY,
-			zoom,
-			winZIdx,
-			nil
-		)
-	end
-
-	-- 3. REAL SHOCKWAVE FLOOR TILES + PERIMETER 3D SLABS + REAL 4-STEP STAIRS
+	-- 2. REAL SHOCKWAVE FLOOR TILES + PERIMETER 3D SLABS + REAL 4-STEP STAIRS
 	for _, tile in ipairs(geom.tiles) do
 		-- Recessed doorway tile sits INSIDE the left doorway threshold (no protruding tile outside wall!)
 		if tile.isDoor then

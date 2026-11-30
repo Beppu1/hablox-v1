@@ -1066,7 +1066,13 @@ local function advanceOneStep(self: RoomStateInternal, avatar: ServerAvatar, now
 	avatar.action = "wlk"
 	avatar.danceStyle = 0
 	avatar.pathIndex += 1
-	avatar.nextStepAt = nowSec + self._deps.Constants.WALK_TICK_SEC
+	-- Preserve exact metronomic WALK_TICK_SEC rhythm when stepping continuously (avoids +16ms heartbeat drift!)
+	local walkTick = self._deps.Constants.WALK_TICK_SEC
+	if avatar.nextStepAt > 0 and nowSec >= avatar.nextStepAt and (nowSec - avatar.nextStepAt) < (walkTick * 0.5) then
+		avatar.nextStepAt += walkTick
+	else
+		avatar.nextStepAt = nowSec + walkTick
+	end
 
 	if self._callbacks.onAvatarStep ~= nil then
 		self._callbacks.onAvatarStep(self.roomId, {

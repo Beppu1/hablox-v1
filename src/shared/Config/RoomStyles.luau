@@ -47,8 +47,8 @@ local WallStyles: { [string]: WallStyleDef } = {
 		name = "Classic Plaster",
 		description = "Default 2005 Habbo neutral grey-blue plaster.",
 		wallPattern = "solid" :: WallPattern,
-		rightRGB = table.freeze({ 182, 184, 199 }),
-		topRGB = table.freeze({ 112, 114, 128 }),
+		rightRGB = table.freeze({ 185, 188, 203 }),
+		topRGB = table.freeze({ 108, 110, 120 }),
 		trimRGB = table.freeze({ 90, 92, 104 }),
 	}),
 	["202"] = table.freeze({

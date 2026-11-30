@@ -59,6 +59,7 @@ export type RoomRendererInstance = {
 	pickAvatarAtScreen: (self: RoomRendererInstance, screenX: number, screenY: number) -> number?,
 	pickFurniAtScreen: (self: RoomRendererInstance, screenX: number, screenY: number) -> string?,
 	pickTileAtScreen: (self: RoomRendererInstance, screenX: number, screenY: number) -> (number?, number?),
+	isTileHoverWalkable: (self: RoomRendererInstance, tx: number, ty: number) -> boolean,
 	screenToStage: (self: RoomRendererInstance, screenX: number, screenY: number) -> (number, number),
 	getDoorTile: (self: RoomRendererInstance) -> (number?, number?),
 	getAvatarInspectData: (self: RoomRendererInstance, userId: number) -> any?,
@@ -459,6 +460,10 @@ function RoomRenderer.setSelectedFurni(self: RendererState, itemId: string?)
 end
 
 function RoomRenderer.screenToStage(self: RendererState, screenX: number, screenY: number): (number, number)
+	-- screenX, screenY are in Roblox's canonical GuiInset-relative space (input.Position, or
+	-- GetMouseLocation() - GuiService:GetGuiInset()). self._viewport.AbsolutePosition is in
+	-- that exact same GuiInset-relative space (e.g. (0, -58) when IgnoreGuiInset=true), so
+	-- subtracting (vpAbs + origin) cancels GuiInset identically to 0.0px across Studio & live!
 	local ox = self._camera.originX
 	local oy = self._camera.originY
 	local vpAbs = self._viewport.AbsolutePosition
@@ -467,6 +472,52 @@ function RoomRenderer.screenToStage(self: RendererState, screenX: number, screen
 		oy += vpAbs.Y
 	end
 	return (screenX - ox) / self._camera.zoom, (screenY - oy) / self._camera.zoom
+end
+
+function RoomRenderer.isTileHoverWalkable(self: RendererState, tx: number, ty: number): boolean
+	local hm = self._heightmap
+	if hm == nil then
+		return false
+	end
+	if hm:getHeight(tx, ty) == nil then
+		return false
+	end
+	if self._doorX == tx and self._doorY == ty then
+		return true
+	end
+	-- Determine whether the topmost furniture covering (tx, ty) allows walking/sitting/laying
+	local topFurni: any = nil
+	local topZ = -math.huge
+	for _, f in self._furniData do
+		local def = FurniCatalog.get(f.defId)
+		if def ~= nil then
+			local cells = FurniPlacement.getFootprintTiles(f.x, f.y, def.width, def.length, f.dir)
+			for _, cell in ipairs(cells) do
+				if cell.x == tx and cell.y == ty then
+					local topSurface = (f.z or 0) + (def.stackHeight or 0)
+					if topSurface >= topZ then
+						topZ = topSurface
+						topFurni = f
+					end
+					break
+				end
+			end
+		end
+	end
+	if topFurni == nil then
+		return true
+	end
+	local topDef = FurniCatalog.get(topFurni.defId)
+	if topDef == nil then
+		return true
+	end
+	if topDef.canWalk or topDef.isRug or topDef.canSit or topDef.canLay then
+		return true
+	end
+	if topDef.isGate and (topFurni.state or 0) == 1 then
+		return true
+	end
+	return false
 end
 
 function RoomRenderer.pickAvatarAtScreen(self: RendererState, screenX: number, screenY: number): number?
@@ -512,10 +563,11 @@ function RoomRenderer.pickTileAtScreen(self: RendererState, screenX: number, scr
 	local stageX, stageY = RoomRenderer.screenToStage(self, screenX, screenY)
 	local stairTiles = self._stairTiles
 
-	-- Front-to-back / top-to-bottom elevation pick (including mid-elevation +0.5 stair surfaces!)
+	-- Top-to-bottom elevation pick: higher elevations always win over lower stairs/floors,
+	-- and stairs match their exact -8px (+0.25 z) visual render elevation!
 	for i = 1, #hm.distinctHeightsDesc do
 		local h = hm.distinctHeightsDesc[i]
-		local sx, sy = IsoCoord.stageToTilePlane(stageX, stageY, h + 0.5)
+		local sx, sy = IsoCoord.stageToTilePlane(stageX, stageY, h + 0.25)
 		local stairZ = stairTiles[string.format("%d_%d", sx, sy)]
 		if stairZ ~= nil and math.abs(stairZ - h) < 1e-4 then
 			return sx, sy
@@ -603,11 +655,16 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 
 	self._camera:applyToStage(self._stage)
 
-	-- Classic 2:1 diamond hover hiliter
+	-- Classic 2:1 diamond hover hiliter (lifts +0.25 z = -8px on stairs so it sits flush on stair treads)
 	if self._hoverX ~= nil and self._hoverY ~= nil then
 		local h = hm:getHeight(self._hoverX, self._hoverY)
 		if h ~= nil then
-			local hx, hy = IsoCoord.gridToStage(self._hoverX, self._hoverY, h)
+			local hoverZ = h
+			local stairZ = self._stairTiles[string.format("%d_%d", self._hoverX, self._hoverY)]
+			if stairZ ~= nil then
+				hoverZ = h + 0.25
+			end
+			local hx, hy = IsoCoord.gridToStage(self._hoverX, self._hoverY, hoverZ)
 			self._floorWallView:updateHiliter(hx, hy, self._camera.zoom)
 		else
 			self._floorWallView:updateHiliter(nil, nil, self._camera.zoom)

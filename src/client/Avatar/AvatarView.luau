@@ -424,10 +424,19 @@ function AvatarView.startStep(
 	self.danceStyle = 0
 	self._animator:setDirections(bodyDir, headDir)
 	self._animator:setPosture("wlk", 0)
+	-- Blend smoothly from current render position when already adjacent to fromX/fromY (zero tile-seam jitter!)
+	local startX = fromX
+	local startY = fromY
+	local startZ = fromZ
+	if math.abs(self.renderX - fromX) <= 0.45 and math.abs(self.renderY - fromY) <= 0.45 then
+		startX = self.renderX
+		startY = self.renderY
+		startZ = self.renderZ
+	end
 	self._step = {
-		fromX = fromX,
-		fromY = fromY,
-		fromZ = fromZ,
+		fromX = startX,
+		fromY = startY,
+		fromZ = startZ,
 		toX = toX,
 		toY = toY,
 		toZ = toZ,

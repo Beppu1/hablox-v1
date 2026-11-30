@@ -2296,6 +2296,67 @@ t:suite("32. Hotel View Directions, Room Models, Stairs & Pathfinding", function
 	end)
 end)
 
+-- ============================================================================
+-- SUITE 33: Zero-Zigzag Habbo Pathfinding & Classic Shockwave Room Parity
+-- ============================================================================
+t:suite("Zero-Zigzag Pathfinding & Classic Room Visual Parity", function()
+	t:test("Open-room diagonal+orthogonal A* path has optimal step count and <= 1 direction bend (zero zigzag)", function()
+		local m = RoomModels.get("model_a")
+		assert(m ~= nil, "model_a exists")
+		local hm = HeightmapParser.parse(m.heightmap)
+		local grid = OccupancyGrid.new(hm, m.doorX, m.doorY)
+
+		-- Test several non-axis-aligned open-room routes in model_a (x=4..11, y=1..13, formerly zigzagged!)
+		local routes = {
+			{ sx = 4, sy = 10, gx = 11, gy = 6 },
+			{ sx = 4, sy = 2, gx = 11, gy = 6 },
+			{ sx = 11, sy = 12, gx = 4, gy = 8 },
+			{ sx = 3, sy = 5, gx = 10, gy = 9 },
+		}
+		for _, rt in ipairs(routes) do
+			local path = Pathfinder.findPath(grid, rt.sx, rt.sy, rt.gx, rt.gy)
+			t:assertNotNil(path, "path exists")
+			if path ~= nil then
+				local expectedSteps = math.max(math.abs(rt.gx - rt.sx), math.abs(rt.gy - rt.sy))
+				t:assertEqual(#path, expectedSteps, "exact minimum Chebyshev step count")
+				t:assertEqual(path[#path].x, rt.gx, "ends on exact target X")
+				t:assertEqual(path[#path].y, rt.gy, "ends on exact target Y")
+
+				-- Count direction changes along the path: must be <= 1 (clean Habbo line, zero zigzag!)
+				local turns = 0
+				local prevX, prevY = rt.sx, rt.sy
+				local prevDx: number? = nil
+				local prevDy: number? = nil
+				for _, step in ipairs(path) do
+					local dx = step.x - prevX
+					local dy = step.y - prevY
+					if prevDx ~= nil and (dx ~= prevDx or dy ~= prevDy) then
+						turns += 1
+					end
+					prevDx = dx
+					prevDy = dy
+					prevX = step.x
+					prevY = step.y
+				end
+				t:assertTrue(turns <= 1, "zero zigzag: at most 1 direction bend in open room (got " .. tostring(turns) .. ")")
+			end
+		end
+	end)
+
+	t:test("Classic Plaster (201) & Classic Olive (203) match authentic Shockwave room reference palette", function()
+		local wp = RoomStyles.getWallPalette("201")
+		t:assertEqual(wp.rightRGB[1], 185, "classic plaster right R")
+		t:assertEqual(wp.rightRGB[2], 188, "classic plaster right G")
+		t:assertEqual(wp.rightRGB[3], 203, "classic plaster right B")
+		t:assertEqual(wp.leftRGB[1], 169, "classic plaster left R (-16)")
+		local fs = RoomStyles.getFloorStyle("203")
+		t:assertEqual(fs.topRGB[1], 152, "classic olive floor R")
+		t:assertEqual(fs.topRGB[2], 152, "classic olive floor G")
+		t:assertEqual(fs.topRGB[3], 101, "classic olive floor B")
+		t:assertEqual(fs.altTopRGB[1], 152, "uniform non-checkerboard floor")
+	end)
+end)
+
 local _, failed = t:summary()
 if failed > 0 then
 	error("Automated test suite failed!")

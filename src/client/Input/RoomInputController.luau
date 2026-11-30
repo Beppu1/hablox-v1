@@ -16,7 +16,6 @@
 	    * Keyboard Z -> toggles integer 1x / 2x zoom
 ]]
 
-local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
@@ -24,20 +23,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FurniPlacement = require(Shared.Furniture.FurniPlacement)
 local IsoCoord = require(Shared.Isometric.IsoCoord)
 
--- Converts UserInputService input.Position (GuiInset-relative) into ScreenGui IgnoreGuiInset=true coordinates.
--- For Mouse events, prefers Roblox's canonical UserInputService:GetMouseLocation() (already IgnoreGuiInset=true!)
--- and falls back cleanly to input.Position + GuiService:GetGuiInset() for Touch or headless smoke tests.
-local function toViewportScreenPos(pos: Vector3, isMouse: boolean?): (number, number)
-	if isMouse then
-		local ok, loc = pcall(function()
-			return UserInputService:GetMouseLocation()
-		end)
-		if ok and typeof(loc) == "Vector2" and (loc.X ~= 0 or loc.Y ~= 0 or (pos.X == 0 and pos.Y == 0)) then
-			return loc.X, loc.Y
-		end
-	end
-	local topLeftInset = GuiService:GetGuiInset()
-	return pos.X + topLeftInset.X, pos.Y + topLeftInset.Y
+-- UserInputService input.Position (MouseButton1, MouseMovement, Touch) is ALREADY in Roblox's
+-- canonical GuiInset-relative space, matching GuiObject.AbsolutePosition identically across both
+-- IgnoreGuiInset=true and IgnoreGuiInset=false and across any topbar height (0px / 36px / 58px)!
+local function toGuiInsetPos(pos: Vector3): (number, number)
+	return pos.X, pos.Y
 end
 
 export type InputCallbacks = {
@@ -64,6 +54,7 @@ type ControllerState = {
 	_enabled: boolean,
 	_isDragging: boolean,
 	_lastDragPos: Vector2?,
+	_lastMousePos: Vector2?,
 	_touchStartPos: Vector2?,
 	_touchLastPos: Vector2?,
 	_touchPanned: boolean,
@@ -77,12 +68,101 @@ RoomInputController.__index = RoomInputController
 
 local TOUCH_PAN_THRESHOLD_PX = 10
 
-local function handlePrimaryTap(self: ControllerState, sx: number, sy: number)
+-- Resolves the exact walkable target tile when hovering/clicking an interactive walkable furni
+-- (rug, seat, bed, or open gate). Returns nil, nil if the furni is solid/non-walkable.
+local function resolveWalkableFurniTile(
+	renderer: any,
+	hitFurniId: string,
+	pickedTx: number?,
+	pickedTy: number?,
+	gx: number,
+	gy: number
+): (number?, number?)
+	local inspect = renderer:getFurniInspectData(hitFurniId)
+	if inspect == nil or inspect.def == nil then
+		return nil, nil
+	end
+	local def = inspect.def
+	local isOpenGate = def.isGate and (inspect.state or 0) == 1
+	if not (def.canSit or def.canLay or def.isRug or def.canWalk or isOpenGate) then
+		return nil, nil
+	end
+	if (def.isRug or def.canWalk) and pickedTx ~= nil and pickedTy ~= nil then
+		return pickedTx, pickedTy
+	end
+	local footprint = FurniPlacement.getFootprintTiles(
+		inspect.x,
+		inspect.y,
+		def.width,
+		def.length,
+		inspect.dir
+	)
+	if pickedTx ~= nil and pickedTy ~= nil then
+		for _, cell in ipairs(footprint) do
+			if cell.x == pickedTx and cell.y == pickedTy then
+				return pickedTx, pickedTy
+			end
+		end
+	end
+	local stageX, stageY = renderer:screenToStage(gx, gy)
+	local bestTx = inspect.x
+	local bestTy = inspect.y
+	local bestDistSq = math.huge
+	for _, cell in ipairs(footprint) do
+		local cx, cy = IsoCoord.gridToStage(cell.x, cell.y, inspect.z or 0)
+		local dx = stageX - cx
+		local dy = stageY - cy
+		local dSq = dx * dx + dy * dy
+		if dSq < bestDistSq then
+			bestDistSq = dSq
+			bestTx = cell.x
+			bestTy = cell.y
+		end
+	end
+	return bestTx, bestTy
+end
+
+-- Computes the exact tile that should display the yellow Habbo hover outline at (gx, gy),
+-- guaranteeing a 1:1 contract: every tile highlighted in yellow will walk the player to THAT tile.
+local function updateHoverAt(self: ControllerState, gx: number, gy: number)
+	local ghost = self._renderer:getPlacementGhost()
+	if ghost ~= nil then
+		local tx, ty = self._renderer:pickTileAtScreen(gx, gy)
+		self._renderer:setHoverTile(tx, ty)
+		return
+	end
+
+	-- Don't show a misleading floor walk outline while hovering directly over an avatar
+	if self._renderer:pickAvatarAtScreen(gx, gy) ~= nil then
+		self._renderer:setHoverTile(nil, nil)
+		return
+	end
+
+	local pickedTx, pickedTy = self._renderer:pickTileAtScreen(gx, gy)
+	local hitFurniId = self._renderer:pickFurniAtScreen(gx, gy)
+	if hitFurniId ~= nil then
+		local walkX, walkY = resolveWalkableFurniTile(self._renderer, hitFurniId, pickedTx, pickedTy, gx, gy)
+		if walkX ~= nil and walkY ~= nil and self._renderer:isTileHoverWalkable(walkX, walkY) then
+			self._renderer:setHoverTile(walkX, walkY)
+		else
+			self._renderer:setHoverTile(nil, nil)
+		end
+		return
+	end
+
+	if pickedTx ~= nil and pickedTy ~= nil and self._renderer:isTileHoverWalkable(pickedTx, pickedTy) then
+		self._renderer:setHoverTile(pickedTx, pickedTy)
+	else
+		self._renderer:setHoverTile(nil, nil)
+	end
+end
+
+local function handlePrimaryTap(self: ControllerState, gx: number, gy: number)
 	local ghost = self._renderer:getPlacementGhost()
 
 	-- Placement / Move Ghost Mode takes top priority on tap/left-click
 	if ghost ~= nil then
-		local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
+		local tx, ty = self._renderer:pickTileAtScreen(gx, gy)
 		if tx ~= nil and ty ~= nil then
 			self._callbacks.onGhostConfirm(ghost.mode, ghost.itemId, tx, ty, ghost.dir, ghost.valid)
 		else
@@ -92,65 +172,30 @@ local function handlePrimaryTap(self: ControllerState, sx: number, sy: number)
 	end
 
 	-- Priority 1: Avatar click selection
-	local hitUserId = self._renderer:pickAvatarAtScreen(sx, sy)
+	local hitUserId = self._renderer:pickAvatarAtScreen(gx, gy)
 	if hitUserId ~= nil then
 		self._callbacks.onAvatarClicked(hitUserId)
 		return
 	end
 
 	-- Priority 2: Furni click selection (with double-click/double-tap quick toggle!)
-	local pickedTx, pickedTy = self._renderer:pickTileAtScreen(sx, sy)
-	local hitFurniId = self._renderer:pickFurniAtScreen(sx, sy)
+	local pickedTx, pickedTy = self._renderer:pickTileAtScreen(gx, gy)
+	local hitFurniId = self._renderer:pickFurniAtScreen(gx, gy)
 	if hitFurniId ~= nil then
 		local now = os.clock()
 		local isDouble = (self._lastFurniClickId == hitFurniId) and ((now - self._lastFurniClickAt) <= 0.42)
 		self._lastFurniClickId = hitFurniId
 		self._lastFurniClickAt = now
 		self._callbacks.onFurniClicked(hitFurniId, isDouble)
-		-- Rugs: always walk to the EXACT tile clicked!
-		-- Seats/beds: walk to the exact clicked tile if inside footprint, otherwise closest footprint tile (e.g. backrest click).
-		local inspect = self._renderer:getFurniInspectData(hitFurniId)
-		if inspect ~= nil and inspect.def ~= nil and (inspect.def.canSit or inspect.def.canLay or inspect.def.isRug) then
-			local footprint = FurniPlacement.getFootprintTiles(
-				inspect.x,
-				inspect.y,
-				inspect.def.width,
-				inspect.def.length,
-				inspect.dir
-			)
-			if inspect.def.isRug and pickedTx ~= nil and pickedTy ~= nil then
-				self._callbacks.onTileClicked(pickedTx, pickedTy)
-				return
-			end
-			if pickedTx ~= nil and pickedTy ~= nil then
-				for _, cell in ipairs(footprint) do
-					if cell.x == pickedTx and cell.y == pickedTy then
-						self._callbacks.onTileClicked(pickedTx, pickedTy)
-						return
-					end
-				end
-			end
-			local stageX, stageY = self._renderer:screenToStage(sx, sy)
-			local bestTx = inspect.x
-			local bestTy = inspect.y
-			local bestDistSq = math.huge
-			for _, cell in ipairs(footprint) do
-				local cx, cy = IsoCoord.gridToStage(cell.x, cell.y, inspect.z or 0)
-				local dx = stageX - cx
-				local dy = stageY - cy
-				local dSq = dx * dx + dy * dy
-				if dSq < bestDistSq then
-					bestDistSq = dSq
-					bestTx = cell.x
-					bestTy = cell.y
-				end
-			end
-			self._callbacks.onTileClicked(bestTx, bestTy)
+		-- Walkable furni (rugs, seats, beds, open gates): walk to the EXACT tile highlighted by hover!
+		local walkX, walkY = resolveWalkableFurniTile(self._renderer, hitFurniId, pickedTx, pickedTy, gx, gy)
+		if walkX ~= nil and walkY ~= nil then
+			self._callbacks.onTileClicked(walkX, walkY)
 		end
 		return
 	end
 
-	-- Priority 3: Tile / doorway click (walks to the exact tile highlighted under the cursor!)
+	-- Priority 3: Tile / doorway click (walks to the EXACT tile highlighted by the yellow outline!)
 	if pickedTx ~= nil and pickedTy ~= nil then
 		local doorX, doorY = self._renderer:getDoorTile()
 		if doorX == pickedTx and doorY == pickedTy then
@@ -175,6 +220,7 @@ function RoomInputController.new(
 		_enabled = true,
 		_isDragging = false,
 		_lastDragPos = nil,
+		_lastMousePos = nil,
 		_touchStartPos = nil,
 		_touchLastPos = nil,
 		_touchPanned = false,
@@ -196,6 +242,9 @@ function RoomInputController.new(
 				if input.KeyCode == Enum.KeyCode.Z then
 					local nextZoom = self._renderer:toggleZoom()
 					self._callbacks.onZoomToggled(nextZoom)
+					if self._lastMousePos ~= nil then
+						updateHoverAt(self, self._lastMousePos.X, self._lastMousePos.Y)
+					end
 				elseif ghost ~= nil and input.KeyCode == Enum.KeyCode.R then
 					self._callbacks.onGhostRotate()
 				elseif ghost ~= nil and input.KeyCode == Enum.KeyCode.Escape then
@@ -205,8 +254,10 @@ function RoomInputController.new(
 			end
 
 			if input.UserInputType == Enum.UserInputType.MouseButton1 then
-				local sx, sy = toViewportScreenPos(input.Position, true)
-				handlePrimaryTap(self, sx, sy)
+				local gx, gy = toGuiInsetPos(input.Position)
+				self._lastMousePos = Vector2.new(gx, gy)
+				updateHoverAt(self, gx, gy)
+				handlePrimaryTap(self, gx, gy)
 			elseif input.UserInputType == Enum.UserInputType.Touch then
 				local p = Vector2.new(input.Position.X, input.Position.Y)
 				self._touchStartPos = p
@@ -234,15 +285,16 @@ function RoomInputController.new(
 			end
 			if input.UserInputType == Enum.UserInputType.MouseMovement then
 				local pos = input.Position
+				local gx, gy = toGuiInsetPos(pos)
+				self._lastMousePos = Vector2.new(gx, gy)
 				if self._isDragging and self._lastDragPos ~= nil then
 					local dx = pos.X - self._lastDragPos.X
 					local dy = pos.Y - self._lastDragPos.Y
 					self._camera:panBy(dx, dy)
 					self._lastDragPos = Vector2.new(pos.X, pos.Y)
+					updateHoverAt(self, gx, gy)
 				elseif not gameProcessed then
-					local sx, sy = toViewportScreenPos(pos, true)
-					local tx, ty = self._renderer:pickTileAtScreen(sx, sy)
-					self._renderer:setHoverTile(tx, ty)
+					updateHoverAt(self, gx, gy)
 				else
 					self._renderer:setHoverTile(nil, nil)
 				end
@@ -278,8 +330,8 @@ function RoomInputController.new(
 				self._touchLastPos = nil
 				self._touchPanned = false
 				if wasTap then
-					local sx, sy = toViewportScreenPos(input.Position)
-					handlePrimaryTap(self, sx, sy)
+					local gx, gy = toGuiInsetPos(input.Position)
+					handlePrimaryTap(self, gx, gy)
 				end
 			end
 		end)

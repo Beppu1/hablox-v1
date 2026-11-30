@@ -12,11 +12,15 @@
 local AssetManifest = {}
 
 AssetManifest.Atlases = table.freeze({
-	hotel_view = "", -- workspace_processed/v7_atlases/atlas_hotel_view.png (720x434)
-	room_arch = "",  -- workspace_processed/v7_atlases/atlas_room_arch.png  (512x137)
-	ui_chrome = "",  -- workspace_processed/v7_atlases/atlas_ui_chrome.png  (512x136)
-	furni = "",      -- workspace_processed/v7_atlases/atlas_furni.png      (1024x577)
-	avatars = "",    -- workspace_processed/v7_atlases/atlas_avatars.png    (1024x620)
+	hotel_view = "",  -- workspace_processed/v7_atlases/atlas_hotel_view.png (720x434)
+	room_arch = "",   -- workspace_processed/v7_atlases/atlas_room_arch.png  (512x137)
+	ui_chrome = "",   -- workspace_processed/v7_atlases/atlas_ui_chrome.png  (512x136)
+	furni = "",       -- workspace_processed/v7_atlases/atlas_furni.png      (1024x577)
+	furni_2 = "",     -- official Habbo V9 furni pack 2                      (1024x1024)
+	furni_3 = "",     -- official Habbo V9 furni pack 3                      (1024x960)
+	furni_small = "", -- official Habbo V9 hh_furni_small.cst Hand icons     (1024x272)
+	cat_pages = "",   -- official Habbo V9 Catalogue banners/teasers & icons (1024x480)
+	avatars = "",     -- workspace_processed/v7_atlases/atlas_avatars.png    (1024x620)
 }) :: { [string]: string }
 
 -- Legacy single-sprite hooks preserved for compatibility

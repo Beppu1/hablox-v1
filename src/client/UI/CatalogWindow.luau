@@ -64,42 +64,106 @@ type CatalogState = {
 local CatalogWindow = {}
 CatalogWindow.__index = CatalogWindow
 
--- Exact Habborator / Habbo Ages 2005-2007 Catalogue tab order!
-local TABS = { "Frontpage", "Rares", "Spaces", "Area", "Candy", "Iced", "Lodge", "Mode", "Plasto", "Deco" }
+-- Exact 2005-2007 Official Habbo Hotel Catalogue tab order (18 dedicated official pages)!
+local TABS = {
+	"Frontpage",
+	"Habbo Club",
+	"Rares",
+	"Spaces",
+	"Mode",
+	"Area",
+	"Iced",
+	"Lodge",
+	"Candy",
+	"Plasto",
+	"Bathroom",
+	"Asian",
+	"Rugs",
+	"Plants",
+	"Deco",
+	"Trophies",
+	"Sports",
+	"Rollers",
+}
+
+local TAB_LABELS: { [string]: string } = {
+	Frontpage = "Frontpage",
+	["Habbo Club"] = "Habbo Club",
+	Rares = "Rare Furni",
+	Spaces = "Spaces",
+	Mode = "Mode",
+	Area = "Area",
+	Iced = "Iced",
+	Lodge = "Lodge",
+	Candy = "Candy",
+	Plasto = "Plasto",
+	Bathroom = "Bathroom",
+	Asian = "Asian",
+	Rugs = "Rugs",
+	Plants = "Plants",
+	Deco = "Accessories",
+	Trophies = "Trophies",
+	Sports = "Sports",
+	Rollers = "Rollers & Tele",
+}
 
 local TAB_HEADLINES: { [string]: string } = {
 	Frontpage = "cat_hdr_frontpage",
-	Plasto = "cat_hdr_plasto",
+	["Habbo Club"] = "cat_hdr_club",
+	Rares = "cat_hdr_rares",
+	Spaces = "cat_hdr_spaces",
 	Mode = "cat_hdr_mode",
 	Area = "cat_hdr_area",
 	Iced = "cat_hdr_iced",
 	Lodge = "cat_hdr_lodge",
 	Candy = "cat_hdr_candy",
-	Rares = "cat_hdr_rares",
+	Plasto = "cat_hdr_plasto",
+	Bathroom = "cat_hdr_bath",
+	Asian = "cat_hdr_asian",
+	Rugs = "cat_hdr_rugs",
+	Plants = "cat_hdr_plants",
 	Deco = "cat_hdr_extra",
-	Spaces = "cat_hdr_spaces",
+	Trophies = "cat_hdr_trophies",
+	Sports = "cat_hdr_sports",
+	Rollers = "cat_hdr_roller",
 }
 
 local TAB_TEASERS: { [string]: string } = {
-	Lodge = "cat_teaser_lodge",
+	["Habbo Club"] = "cat_teaser_club",
+	Rares = "cat_fp_pic4",
 	Mode = "cat_teaser_mode",
 	Area = "cat_teaser_area",
 	Iced = "cat_teaser_iced",
-	Candy = "cat_teaser_candy",
-	Deco = "cat_teaser_extra",
-	Rares = "cat_fp_pic4",
+	Lodge = "cat_teaser_lodge",
+	Candy = "cat_teaser_love",
 	Plasto = "cat_teaser_iced",
+	Bathroom = "cat_teaser_bath",
+	Asian = "cat_teaser_asian",
+	Rugs = "cat_teaser_rugs",
+	Plants = "cat_teaser_plants",
+	Deco = "cat_teaser_extra",
+	Trophies = "cat_teaser_trophies",
+	Sports = "cat_teaser_sports",
+	Rollers = "cat_teaser_tele_phone",
 }
 
 local TAB_INTROS: { [string]: string } = {
-	Lodge = "Introducing the Lodge Collection... Do you appreciate the beauty of wood? For that ski lodge effect or open fire!",
-	Mode = "Sleek industrial steel and cool blue upholstery — Mode is the timeless classic for modern Habbo rooms.",
+	["Habbo Club"] = "Exclusive VIP Habbo Club classics! Collect the iconic HC Sofa, Majestic Chair, Mocchamaster, Tubmaster and more.",
+	Rares = "Ultra-rare 2005-2006 Habbo collectibles — Thrones, Fire-Breathing Dragons, Parasols, Silk Pillows, Bird Baths & Patches!",
+	Mode = "Sleek industrial steel and cool slate upholstery — Mode is the timeless classic for modern Habbo rooms.",
 	Area = "Warm natural timber and cozy cushions. Area brings relaxed living-room style to any guest room.",
-	Iced = "Cool, crisp and ultra-clean! Build frosty lounges and VIP bars with the classic Iced collection.",
-	Candy = "Sweet pastel pink comfort — furnish your dream hangout with the iconic Candy sofas and beds.",
-	Plasto = "Bright, bold, colourful 1970s retro plastic! Affordable classics for every brand-new Habbo room.",
-	Rares = "Limited-edition 2005-2006 Habbo Rares, Habbo Club classics, trophies and interactive drink dispensers!",
-	Deco = "Must-have accessories — lamps, Holodice, retro TVs, rugs, Yukka plants and classic rubber ducks.",
+	Iced = "Cool, crisp and ultra-clean! Build frosty lounges, bars and trade corners with the classic Iced collection.",
+	Lodge = "Introducing the Lodge Collection... Do you appreciate the beauty of wood? For that ski lodge effect or open fire!",
+	Candy = "Sweet pastel pink comfort & Valentine romance — Candy sofas, Heart Sofas, Love Screens, Ducks and Hyacinths.",
+	Plasto = "Bright, bold, colourful 1970s retro plastic! Chairs, Pods, Round & Dining Tables in every classic Habbo colour.",
+	Bathroom = "Rubber Duckies, Bubble Baths, Bathroom Sinks, Classic Loo Seats and glossy bathroom floor tiles!",
+	Asian = "Bring timeless Far Eastern elegance to your room with the Asian Sofa, Paper Lantern, Bookcase and Oriental Screen.",
+	Rugs = "Roll out the style! Soft Polar Bear Rugs, Fluffy Rugs, Lodge Carpets and vibrant woven mats for any floor.",
+	Plants = "Bring your Habbo room to life with Yuccas, Bonsai Trees, Sunflowers, Cacti, Pineapple Plants and Fruit Trees!",
+	Deco = "Must-have room accessories — Classic Lamps, Holodice, Plasma TVs, DJ Turntables, Fridges, Typewriters & Sci-Fi gear.",
+	Trophies = "Celebrate Habbo champions with gleaming Gold, Silver, Bronze, Fish, Duck, Globe, Cup & Football Trophies!",
+	Sports = "Build your own Habbo stadium! Athletics Tracks, Basketball Courts, Stadium Benches, Scoreboards & Hockey Lights.",
+	Rollers = "Keep things moving with coloured Habbo Rollers, plus Phonebox, Wardrobe, Port-a-Loo & Sci-Fi Teleports!",
 }
 
 local function rgb(t: { number }): Color3
@@ -122,6 +186,21 @@ local function applyFurniSprite(img: ImageLabel, defId: string, boxW: number, bo
 	else
 		img.Visible = false
 	end
+end
+
+-- Crisp 1:1 official hh_furni_small.cst icon for Catalogue 38x38 grid thumbnails (fallback to room sprite)
+local function applyFurniThumb(img: ImageLabel, defId: string, boxW: number, boxH: number)
+	local rect = RealV7SpriteCache.applySprite(img, "furni_small", defId .. "_small")
+	if rect ~= nil then
+		local scale = math.min(1.0, (boxW - 4) / math.max(1, rect.w), (boxH - 4) / math.max(1, rect.h))
+		local sw = math.max(12, math.round(rect.w * scale))
+		local sh = math.max(12, math.round(rect.h * scale))
+		img.Size = UDim2.fromOffset(sw, sh)
+		img.Position = UDim2.fromOffset(math.floor((boxW - sw) * 0.5), math.floor((boxH - sh) * 0.5))
+		img.Visible = true
+		return
+	end
+	applyFurniSprite(img, defId, boxW, boxH)
 end
 
 local function refreshSelectedProduct(self: CatalogState)
@@ -189,7 +268,7 @@ local function renderTab(self: CatalogState)
 		btn.BackgroundColor3 = if active then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(224, 224, 224)
 		btn.TextColor3 = Color3.fromRGB(0, 0, 0)
 		btn.Position = UDim2.fromOffset(if active then -1 else 1, btn.Position.Y.Offset)
-		btn.Size = UDim2.fromOffset(if active then 112 else 110, 24)
+		btn.Size = UDim2.fromOffset(if active then 112 else 110, 19)
 	end
 
 	local isFront = (self._activeTab == "Frontpage")
@@ -264,7 +343,7 @@ local function renderTab(self: CatalogState)
 		thumb.Name = "Thumb"
 		thumb.BackgroundTransparency = 1
 		thumb:SetAttribute("ZOffset", 8)
-		applyFurniSprite(thumb, def.defId, 38, 38)
+		applyFurniThumb(thumb, def.defId, 38, 38)
 		thumb.Parent = cellBtn
 
 		local captureId = def.defId
@@ -880,19 +959,19 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		end)
 	end
 
-	-- Create right-hand category tabs
+	-- Create all 18 official right-hand Habbo Hotel Catalogue index tabs (18 x 20px = 360px inside 376px drawer!)
 	local tabButtons: { [string]: TextButton } = {}
 	for idx, tabName in TABS do
 		local tb = Instance.new("TextButton")
 		tb.Name = "Tab_" .. tabName
-		tb.Text = "  " .. tabName
-		tb.Size = UDim2.fromOffset(109, 24)
-		tb.Position = UDim2.fromOffset(2, 6 + (idx - 1) * 26)
+		tb.Text = "  " .. (TAB_LABELS[tabName] or tabName)
+		tb.Size = UDim2.fromOffset(109, 19)
+		tb.Position = UDim2.fromOffset(2, 4 + (idx - 1) * 20)
 		tb.BackgroundColor3 = Color3.fromRGB(168, 194, 206)
 		tb.BorderColor3 = Color3.fromRGB(78, 110, 124)
 		tb.BorderSizePixel = 1
 		tb.Font = ClassicTheme.FontBold
-		tb.TextSize = 11
+		tb.TextSize = 10
 		tb.TextColor3 = Color3.fromRGB(28, 48, 58)
 		tb.TextXAlignment = Enum.TextXAlignment.Left
 		tb.AutoButtonColor = true

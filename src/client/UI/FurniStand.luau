@@ -50,10 +50,10 @@ local FurniStand = {}
 FurniStand.__index = FurniStand
 
 local Z_BASE = 580000
-local STAND_W = 226
+local STAND_W = 236
 local STAND_H = 208
--- Center of the right-aligned isometric gray pedestal (`info_plate` 94x50 at x=122, y=44 -> center x=169, top-center y=72)
-local PLATE_X = 122
+-- Center of the right-aligned isometric gray pedestal (`info_plate` 94x50 at x=132, y=44 -> center x=179, top-center y=72)
+local PLATE_X = 132
 local PLATE_Y = 44
 local PLATE_W = 94
 local PLATE_H = 50
@@ -69,7 +69,9 @@ local function setPillText(btn: TextButton, txt: string)
 	end
 end
 
-local function makeActionBtn(
+-- Authentic 1:1 2005-2007 Habbo white rounded pill command button (matching reference image-25.png!):
+-- Pure #FFFFFF pill, 1px #000000 black border, crisp black pixel icon + bold black label.
+local function makeWhitePillBtn(
 	parent: Instance,
 	name: string,
 	text: string,
@@ -77,16 +79,84 @@ local function makeActionBtn(
 	pos: UDim2,
 	iconKey: string?
 ): TextButton
-	local btn = ClassicTheme.createPillButton(
-		parent,
-		name,
-		text,
-		width,
-		pos,
-		iconKey,
-		Z_BASE + 22
-	)
-	btn.Size = UDim2.fromOffset(width, 19)
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.Text = ""
+	btn.Size = UDim2.fromOffset(width, 20)
+	btn.Position = pos
+	btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	btn.BorderSizePixel = 0
+	btn.AutoButtonColor = false
+	btn.ZIndex = Z_BASE + 22
+	btn.Parent = parent
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 7)
+	corner.Parent = btn
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(0, 0, 0)
+	stroke.Thickness = 1
+	stroke.Parent = btn
+
+	-- Subtle classic 1px bottom bevel highlight inside the white pill
+	local bevel = Instance.new("Frame")
+	bevel.Name = "Bevel"
+	bevel.Size = UDim2.new(1, -10, 0, 1)
+	bevel.Position = UDim2.new(0, 5, 1, -2)
+	bevel.BackgroundColor3 = Color3.fromRGB(204, 204, 204)
+	bevel.BorderSizePixel = 0
+	bevel.ZIndex = Z_BASE + 23
+	bevel.Parent = btn
+
+	local textOffsetX = 6
+	if iconKey ~= nil then
+		local ico = Instance.new("ImageLabel")
+		ico.Name = "Icon"
+		ico.BackgroundTransparency = 1
+		ico.BorderSizePixel = 0
+		ico.ResampleMode = Enum.ResamplerMode.Pixelated
+		ico.ScaleType = Enum.ScaleType.Stretch
+		ico.ZIndex = Z_BASE + 24
+		local rect = RealV7SpriteCache.applySprite(ico, "ui_chrome", iconKey)
+		if rect ~= nil then
+			ico.Size = UDim2.fromOffset(rect.w, rect.h)
+			ico.Position = UDim2.fromOffset(6, math.floor((20 - rect.h) * 0.5))
+			textOffsetX = 6 + rect.w + 4
+		else
+			ico.Visible = false
+		end
+		ico.Parent = btn
+	end
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "Label"
+	lbl.BackgroundTransparency = 1
+	lbl.BorderSizePixel = 0
+	lbl.Size = UDim2.new(1, -(textOffsetX + 4), 1, -1)
+	lbl.Position = UDim2.fromOffset(textOffsetX, 0)
+	lbl.Font = ClassicTheme.FontBold
+	lbl.TextSize = 11
+	lbl.TextColor3 = Color3.fromRGB(0, 0, 0)
+	lbl.TextXAlignment = if iconKey ~= nil then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center
+	lbl.TextYAlignment = Enum.TextYAlignment.Center
+	lbl.Text = text
+	lbl.ZIndex = Z_BASE + 24
+	lbl.Parent = btn
+
+	btn.MouseEnter:Connect(function()
+		btn.BackgroundColor3 = Color3.fromRGB(234, 234, 234)
+	end)
+	btn.MouseLeave:Connect(function()
+		btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	end)
+	btn.MouseButton1Down:Connect(function()
+		btn.BackgroundColor3 = Color3.fromRGB(214, 214, 214)
+	end)
+	btn.MouseButton1Up:Connect(function()
+		btn.BackgroundColor3 = Color3.fromRGB(234, 234, 234)
+	end)
+
 	return btn
 end
 
@@ -116,7 +186,7 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	local frame = Instance.new("Frame")
 	frame.Name = "FurniInfoStand"
 	frame.Size = UDim2.fromOffset(STAND_W, STAND_H)
-	frame.Position = UDim2.new(1, -(STAND_W + 10), 1, -(STAND_H + 56))
+	frame.Position = UDim2.new(1, -(STAND_W + 10), 1, -(STAND_H + 52))
 	frame.BackgroundTransparency = 1
 	frame.BorderSizePixel = 0
 	frame.Visible = false
@@ -147,10 +217,10 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	-- Iconic rounded dark-gray nameplate pill with crisp 1px #FFFFFF white border overlapping front corner of pedestal
 	local namePill = Instance.new("Frame")
 	namePill.Name = "NamePill"
-	namePill.Size = UDim2.fromOffset(216, 21)
-	namePill.Position = UDim2.fromOffset(6, 78)
-	namePill.BackgroundColor3 = Color3.fromRGB(78, 78, 78)
-	namePill.BackgroundTransparency = 0.14
+	namePill.Size = UDim2.fromOffset(220, 21)
+	namePill.Position = UDim2.fromOffset(8, 78)
+	namePill.BackgroundColor3 = Color3.fromRGB(72, 72, 72)
+	namePill.BackgroundTransparency = 0.18
 	namePill.BorderSizePixel = 0
 	namePill.ZIndex = Z_BASE + 11
 	namePill.Parent = frame
@@ -168,12 +238,12 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 		namePill,
 		"FurniTitle",
 		"Furniture",
-		UDim2.new(1, -28, 1, 0),
-		UDim2.fromOffset(10, 0),
+		UDim2.new(1, -36, 1, 0),
+		UDim2.fromOffset(18, 0),
 		11,
 		true,
 		Color3.fromRGB(255, 255, 255),
-		Enum.TextXAlignment.Left
+		Enum.TextXAlignment.Center
 	)
 	titleLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	titleLabel.ZIndex = Z_BASE + 12
@@ -190,13 +260,13 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	closeBtn.ZIndex = Z_BASE + 13
 	closeBtn.Parent = namePill
 
-	-- Crisp white right-aligned Volter description floating directly below the pill (matching image-23.png!)
+	-- Crisp white right-aligned Volter description floating directly below the pill
 	local descLabel = ClassicTheme.createLabel(
 		frame,
 		"Desc",
 		"",
-		UDim2.fromOffset(210, 30),
-		UDim2.fromOffset(10, 103),
+		UDim2.fromOffset(216, 30),
+		UDim2.fromOffset(12, 104),
 		10,
 		false,
 		Color3.fromRGB(255, 255, 255),
@@ -213,8 +283,8 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 		frame,
 		"State",
 		"",
-		UDim2.fromOffset(210, 14),
-		UDim2.fromOffset(10, 134),
+		UDim2.fromOffset(216, 14),
+		UDim2.fromOffset(12, 136),
 		9,
 		true,
 		Color3.fromRGB(255, 224, 110),
@@ -224,11 +294,12 @@ function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): Furni
 	stateLabel.TextStrokeTransparency = 0.15
 	stateLabel.ZIndex = Z_BASE + 12
 
-	-- Right-aligned classic command buttons (`Move`, `Rotate`, `Pick up`, plus `Use` when interactive)
-	local moveBtn = makeActionBtn(frame, "Move", "Move", 62, UDim2.fromOffset(24, 152), "act_move")
-	local rotateBtn = makeActionBtn(frame, "Rotate", "Rotate", 66, UDim2.fromOffset(90, 152), "act_rotate")
-	local pickupBtn = makeActionBtn(frame, "Pickup", "Pick up", 62, UDim2.fromOffset(160, 152), "act_delete")
-	local useBtn = makeActionBtn(frame, "Use", "Use", 132, UDim2.fromOffset(90, 176), nil)
+	-- Exact 1:1 white rounded pill buttons right above the bottom bar in classic Habbo order (matching image-25.png!):
+	-- [Hand] Pick up  |  [Rotate arrow] Rotate  |  [4-way move] Move
+	local pickupBtn = makeWhitePillBtn(frame, "Pickup", "Pick up", 76, UDim2.fromOffset(12, 184), "act_pick_blk")
+	local rotateBtn = makeWhitePillBtn(frame, "Rotate", "Rotate", 68, UDim2.fromOffset(92, 184), "act_rotate_blk")
+	local moveBtn = makeWhitePillBtn(frame, "Move", "Move", 64, UDim2.fromOffset(164, 184), "act_move_blk")
+	local useBtn = makeWhitePillBtn(frame, "Use", "Use", 106, UDim2.fromOffset(122, 158), nil)
 
 	local self: StandState = {
 		_callbacks = callbacks,
@@ -358,9 +429,9 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 	self._pickupBtn.Visible = canModify
 	-- Compact vertical layout when owner controls are hidden (e.g. public room dispensers!)
 	if canModify then
-		self._useBtn.Position = UDim2.fromOffset(90, 176)
+		self._useBtn.Position = UDim2.fromOffset(122, 158)
 	else
-		self._useBtn.Position = UDim2.fromOffset(90, 152)
+		self._useBtn.Position = UDim2.fromOffset(122, 184)
 	end
 	self._frame.Visible = true
 end

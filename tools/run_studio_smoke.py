@@ -671,7 +671,7 @@ for _, fn in _scheduledTasks do fn() end
 table.clear(_scheduledTasks)
 
 -- Verify EditableImages were created & written (5 Shockwave atlases + Volter Goldfish pixel font atlas = 6)!
-assert(_editableImagesCreated == 6, "Expected 6 EditableImages, got " .. tostring(_editableImagesCreated))
+assert(_editableImagesCreated == 10, "Expected 10 EditableImages, got " .. tostring(_editableImagesCreated))
 assert(_editablePixelsWritten > 1500000, "Expected >1.5M pixels written, got " .. tostring(_editablePixelsWritten))
 print(string.format("OK: Hydrated all %d EditableImage atlases (%d total RGBA pixels written)!", _editableImagesCreated, _editablePixelsWritten))
 
@@ -1164,10 +1164,28 @@ do
 	local fPill = fStand:FindFirstChild("NamePill", true)
 	local fDesc = fStand:FindFirstChild("Desc", true)
 	local fUse = fStand:FindFirstChild("Use", true)
+	local fPick = fStand:FindFirstChild("Pickup", true)
+	local fRot = fStand:FindFirstChild("Rotate", true)
+	local fMove = fStand:FindFirstChild("Move", true)
 	assert(fPlate ~= nil and fSprite ~= nil and fPill ~= nil and fDesc ~= nil and fUse ~= nil, "FurniInfoStand 1:1 elements missing!")
+	assert(fPick ~= nil and fRot ~= nil and fMove ~= nil, "FurniInfoStand Pickup/Rotate/Move pills missing!")
+	assert(fPick.Position.X.Offset < fRot.Position.X.Offset and fRot.Position.X.Offset < fMove.Position.X.Offset,
+		"FurniInfoStand white pills must be ordered Pick up | Rotate | Move like image-25.png!")
+	assert(fPick.BackgroundColor3.R == 1 and fPick.BackgroundColor3.G == 1 and fPick.BackgroundColor3.B == 1, "FurniInfoStand pills must be pure #FFFFFF white like image-25.png!")
 	assert(fSprite.ResampleMode == Enum.ResamplerMode.Pixelated, "FurniInfoStand FurniSprite must use ResamplerMode.Pixelated!")
 	assert(fDesc.TextXAlignment == Enum.TextXAlignment.Right, "FurniInfoStand Desc must be right-aligned like image-23.png!")
 	assert(fUse.Position.X.Offset + fUse.Size.X.Offset <= fStand.Size.X.Offset, "FurniInfoStand Use button overflows container!")
+	-- Verify all 18 official Habbo Catalogue pages & authentic V9 items load cleanly!
+	local catWin = vp:FindFirstChild("Win_catalog", true)
+	assert(catWin ~= nil, "Win_catalog missing!")
+	for _, tabCheck in { "Habbo Club", "Bathroom", "Asian", "Rugs", "Plants", "Trophies", "Sports", "Rollers" } do
+		local tBtn = catWin:FindFirstChild("Tab_" .. tabCheck, true)
+		assert(tBtn ~= nil, "Official Catalogue tab missing: " .. tabCheck)
+		tBtn.MouseButton1Click:_fire()
+	end
+	catWin:FindFirstChild("Tab_Bathroom", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("Slot_loo_seat", true) ~= nil, "Bathroom page missing iconic Loo Seat!")
+	catWin:FindFirstChild("Tab_Frontpage", true).MouseButton1Click:_fire()
 	local handWin = vp:FindFirstChild("Win_hand", true)
 	assert(handWin ~= nil and handWin:FindFirstChild("HandHoverPill", true) ~= nil, "Giant Hand missing HandHoverPill!")
 	local handArt = handWin:FindFirstChild("GiantHandSprite", true)

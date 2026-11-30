@@ -19,6 +19,10 @@ local PackHotelView = require(Shared.Assets.RealV7Pack_HotelView)
 local PackRoomArch = require(Shared.Assets.RealV7Pack_RoomArch)
 local PackUIChrome = require(Shared.Assets.RealV7Pack_UIChrome)
 local PackFurni = require(Shared.Assets.RealV7Pack_Furni)
+local PackFurni2 = require(Shared.Assets.RealV7Pack_Furni2)
+local PackFurni3 = require(Shared.Assets.RealV7Pack_Furni3)
+local PackFurniSmall = require(Shared.Assets.RealV7Pack_FurniSmall)
+local PackCatPages = require(Shared.Assets.RealV7Pack_CatPages)
 local PackAvatars = require(Shared.Assets.RealV7Pack_Avatars)
 local PackVolterFont = require(Shared.Assets.RealV7Pack_VolterFont)
 
@@ -34,8 +38,19 @@ local PACK_DATA: { [string]: AtlasPack } = {
 	room_arch = PackRoomArch,
 	ui_chrome = PackUIChrome,
 	furni = PackFurni,
+	furni_2 = PackFurni2,
+	furni_3 = PackFurni3,
+	furni_small = PackFurniSmall,
+	cat_pages = PackCatPages,
 	avatars = PackAvatars,
 	volter_font = PackVolterFont,
+}
+
+-- Transparent multi-atlas fallthrough chains so every caller using "furni" or "ui_chrome"
+-- automatically resolves official V9 expansion packs without knowing which page holds a sprite.
+local FALLTHROUGH_ATLASES: { [string]: { string } } = {
+	furni = { "furni", "furni_2", "furni_3" },
+	ui_chrome = { "ui_chrome", "cat_pages" },
 }
 
 type CachedAtlas = {
@@ -118,8 +133,23 @@ function RealV7SpriteCache.preloadAll(): number
 	return loaded
 end
 
+local function resolveSprite(atlasName: string, spriteKey: string): (string, RealV7AtlasMeta.SpriteRect?)
+	local chain = FALLTHROUGH_ATLASES[atlasName]
+	if chain ~= nil then
+		for _, candidate in ipairs(chain) do
+			local rect = RealV7AtlasMeta.getRect(candidate, spriteKey)
+			if rect ~= nil then
+				return candidate, rect
+			end
+		end
+		return atlasName, nil
+	end
+	return atlasName, RealV7AtlasMeta.getRect(atlasName, spriteKey)
+end
+
 function RealV7SpriteCache.getRect(atlasName: string, spriteKey: string): RealV7AtlasMeta.SpriteRect?
-	return RealV7AtlasMeta.getRect(atlasName, spriteKey)
+	local _, rect = resolveSprite(atlasName, spriteKey)
+	return rect
 end
 
 function RealV7SpriteCache.applySprite(
@@ -128,11 +158,11 @@ function RealV7SpriteCache.applySprite(
 	spriteKey: string,
 	tint: Color3?
 ): RealV7AtlasMeta.SpriteRect?
-	local rect = RealV7AtlasMeta.getRect(atlasName, spriteKey)
+	local resolvedAtlas, rect = resolveSprite(atlasName, spriteKey)
 	if rect == nil then
 		return nil
 	end
-	local atlas = loadAtlas(atlasName)
+	local atlas = loadAtlas(resolvedAtlas)
 	if atlas == nil then
 		return nil
 	end

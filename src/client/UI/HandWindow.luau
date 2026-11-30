@@ -144,16 +144,34 @@ local function resolveHandSpriteKey(defId: string): string
 end
 
 local function applyFurniOnPalm(slot: SlotWidget, defId: string)
-	local key = resolveHandSpriteKey(defId)
-	local rect = RealV7SpriteCache.applySprite(slot.sprite, "furni", key)
+	-- 1. Primary: Official 1:1 Sulake hh_furni_small.cst hand icon (crisp native pixel-art miniature!)
+	local smallKey = defId .. "_small"
+	local rect = RealV7SpriteCache.applySprite(slot.sprite, "furni_small", smallKey)
 	if rect ~= nil then
-		-- Crisp authentic Habbo palm miniature resting directly on the open hand (matching image-24.png!)
-		-- Uses Pixelated resampling and clean proportional fit up to 42x38px (never clips top pill buttons!)
+		-- Render at exact 1:1 authentic Shockwave pixel size on the Giant Hand palm (matching image-24.png!)
 		local maxW = 42
 		local maxH = 38
 		local scale = math.min(1.0, maxW / math.max(1, rect.w), maxH / math.max(1, rect.h))
-		local sw = math.max(16, math.round(rect.w * scale))
-		local sh = math.max(14, math.round(rect.h * scale))
+		local sw = math.max(12, math.round(rect.w * scale))
+		local sh = math.max(12, math.round(rect.h * scale))
+		slot.sprite.Size = UDim2.fromOffset(sw, sh)
+		local sx = math.floor((44 - sw) * 0.5)
+		local sy = math.max(0, 40 - sh)
+		slot.spriteY = sy
+		slot.sprite.Position = UDim2.fromOffset(sx, sy)
+		slot.sprite.Visible = true
+		return
+	end
+
+	-- 2. Fallback: full room sprite proportionally fitted
+	local key = resolveHandSpriteKey(defId)
+	local fbRect = RealV7SpriteCache.applySprite(slot.sprite, "furni", key)
+	if fbRect ~= nil then
+		local maxW = 42
+		local maxH = 38
+		local scale = math.min(1.0, maxW / math.max(1, fbRect.w), maxH / math.max(1, fbRect.h))
+		local sw = math.max(16, math.round(fbRect.w * scale))
+		local sh = math.max(14, math.round(fbRect.h * scale))
 		slot.sprite.Size = UDim2.fromOffset(sw, sh)
 		local sx = math.floor((44 - sw) * 0.5)
 		local sy = math.max(0, 40 - sh)

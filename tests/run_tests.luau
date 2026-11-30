@@ -643,15 +643,15 @@ end)
 -- 12. Milestone 3: Furniture Catalog & Classic Room Styles
 -- =========================================================================
 t:suite("FurniCatalog & RoomStyles (M3)", function()
-	t:test("catalog defines 38 classic items across 8 lines and valid rotation helpers", function()
-		t:assertEqual(#FurniCatalog.Categories, 8, "8 classic 2005-2006 furniture lines")
+	t:test("catalog defines 188 official Habbo items across 16 lines and valid rotation helpers", function()
+		t:assertEqual(#FurniCatalog.Categories, 16, "16 official 2005-2007 Habbo furniture lines")
 		local total = 0
 		for _, cat in FurniCatalog.Categories do
 			local list = FurniCatalog.getByCategory(cat)
 			t:assertTrue(#list >= 2, "each line has items: " .. cat)
 			total += #list
 		end
-		t:assertEqual(total, 38, "38 classic 2005-2006 furni items defined")
+		t:assertEqual(total, 188, "188 official 2005-2007 Habbo furni items defined")
 		t:assertEqual(#FurniCatalog.StarterHandItems, 10, "10 starter Hand items")
 
 		for _, defId in FurniCatalog.StarterHandItems do
@@ -995,15 +995,17 @@ t:suite("16. Real 1:1 Habbo Shockwave Asset Packs & SpriteCodec", function()
 		for _, k in { "toolbar_bg", "icon_hotel", "icon_nav", "icon_hand", "icon_catalog", "balloon_left", "balloon_middle", "btn_close_up", "badge_ADM", "badge_HBA" } do
 			t:assertTrue(RealV7AtlasMeta.getRect("ui_chrome", k) ~= nil, "ui_chrome has " .. k)
 		end
-		-- All 20 catalogue furniture items have real Shockwave sprites
+		-- All 188 official catalogue furniture items have real Shockwave sprites + official small Hand icons!
 		local furniCount = 0
 		for defId in FurniCatalog.Definitions do
 			furniCount += 1
 			local hasSprite = (RealV7AtlasMeta.getRect("furni", defId .. "_2_0") ~= nil)
 				or (RealV7AtlasMeta.getRect("furni", defId .. "_0_0") ~= nil)
+				or (RealV7AtlasMeta.getRect("furni", defId .. "_4_0") ~= nil)
 			t:assertTrue(hasSprite, "furni atlas has real 1:1 sprite for " .. defId)
+			t:assertTrue(RealV7AtlasMeta.getRect("furni_small", defId .. "_small") ~= nil, "furni_small has official small icon for " .. defId)
 		end
-		t:assertEqual(furniCount, 38, "verified all 38 furniture definitions")
+		t:assertEqual(furniCount, 188, "verified all 188 official furniture definitions")
 		-- Stateful interactive frames
 		t:assertTrue(RealV7AtlasMeta.getRect("furni", "classic_lamp_0_1") ~= nil, "lamp ON state present")
 		t:assertTrue(RealV7AtlasMeta.getRect("furni", "red_tv_2_1") ~= nil, "red_tv ON state present")
@@ -1502,9 +1504,8 @@ end)
 --     Drink Dispensers, NPC Bots, Real Pixel Badges & Extensible Hooks
 -- =========================================================================
 t:suite("22. Milestone 5 Historical Fidelity & Content", function()
-	t:test("All 38 classic 2005-2006 furni items & 8 pixel badges have real V7 atlas sprites", function()
+	t:test("All 188 official 2005-2007 furni items, 188 small icons, 18 Catalogue headlines & 8 pixel badges have real V7/V9 atlas sprites", function()
 		local AtlasMeta = require("../src/shared/Assets/RealV7AtlasMeta")
-		local furniRects = AtlasMeta.Atlases.furni
 		local uiRects = AtlasMeta.Atlases.ui_chrome
 		local avatarRects = AtlasMeta.Atlases.avatars
 
@@ -1512,14 +1513,21 @@ t:suite("22. Milestone 5 Historical Fidelity & Content", function()
 			local def = FurniCatalog.get(defId)
 			assert(def ~= nil, "missing def " .. defId)
 			local d0 = def.allowedDirs[1] or 0
-			local hasSprite = (furniRects[string.format("%s_%d_0", defId, d0)] ~= nil)
-				or (furniRects[defId .. "_2_0"] ~= nil)
-				or (furniRects[defId .. "_0_0"] ~= nil)
-			t:assertTrue(hasSprite, "real V7 furni sprite exists for " .. defId)
+			local hasSprite = (AtlasMeta.getRect("furni", string.format("%s_%d_0", defId, d0)) ~= nil)
+				or (AtlasMeta.getRect("furni", defId .. "_2_0") ~= nil)
+				or (AtlasMeta.getRect("furni", defId .. "_0_0") ~= nil)
+			t:assertTrue(hasSprite, "real V7/V9 furni sprite exists for " .. defId)
+			t:assertTrue(AtlasMeta.getRect("furni_small", defId .. "_small") ~= nil, "real hh_furni_small icon exists for " .. defId)
 		end
 
-		for _, hdrKey in { "cat_hdr_plasto", "cat_hdr_mode", "cat_hdr_area", "cat_hdr_iced", "cat_hdr_lodge", "cat_hdr_candy", "cat_hdr_rares", "cat_hdr_extra", "cat_hdr_spaces" } do
-			t:assertTrue(uiRects[hdrKey] ~= nil, "real Sulake headline banner exists: " .. hdrKey)
+		for _, hdrKey in {
+			"cat_hdr_frontpage", "cat_hdr_club", "cat_hdr_rares", "cat_hdr_spaces",
+			"cat_hdr_mode", "cat_hdr_area", "cat_hdr_iced", "cat_hdr_lodge", "cat_hdr_candy",
+			"cat_hdr_plasto", "cat_hdr_bath", "cat_hdr_asian", "cat_hdr_rugs", "cat_hdr_plants",
+			"cat_hdr_extra", "cat_hdr_trophies", "cat_hdr_sports", "cat_hdr_roller",
+			"act_pick_blk", "act_rotate_blk", "act_move_blk",
+		} do
+			t:assertTrue(AtlasMeta.getRect("ui_chrome", hdrKey) ~= nil, "real Sulake Catalogue/InfoStand sprite exists: " .. hdrKey)
 		end
 
 		for code, badge in BadgeCatalog.Badges do
@@ -2390,23 +2398,49 @@ t:suite("Room Furniture Alignment, Heights & Atlas Parity", function()
 		t:assertEqual(rugRect.w, 128, "classic_rug_red is true 2x2 128px wide")
 		t:assertEqual(rugRect.h, 64, "classic_rug_red is true 2x2 64px tall")
 
-		-- Every single (defId, allowedDir, state=0) resolves inside the furni atlas bounds
+		-- Every single (defId, allowedDir, state=0) resolves cleanly inside its owning furni pack UV bounds!
+		local PackFurni2 = require("../src/shared/Assets/RealV7Pack_Furni2")
+		local PackFurni3 = require("../src/shared/Assets/RealV7Pack_Furni3")
+		local PackFurniSmall = require("../src/shared/Assets/RealV7Pack_FurniSmall")
+		local PackCatPages = require("../src/shared/Assets/RealV7Pack_CatPages")
+		local furniPacks = {
+			{ rects = RealV7AtlasMeta.Atlases.furni, pack = PackFurni },
+			{ rects = RealV7AtlasMeta.Atlases.furni_2, pack = PackFurni2 },
+			{ rects = RealV7AtlasMeta.Atlases.furni_3, pack = PackFurni3 },
+		}
 		for _, cat in ipairs(FurniCatalog.Categories) do
 			for _, def in ipairs(FurniCatalog.getByCategory(cat)) do
 				for _, d in ipairs(def.allowedDirs) do
 					local key = string.format("%s_%d_0", def.defId, d)
-					local rect = furniRects[key]
-					if rect == nil then
-						-- Fallback to canonical sprite dir if symmetric/shared
-						rect = furniRects[def.defId .. "_0_0"] or furniRects[def.defId .. "_2_0"]
+					local rect: any = nil
+					local ownerPack: any = nil
+					for _, fp in ipairs(furniPacks) do
+						local r = fp.rects[key] or fp.rects[def.defId .. "_0_0"] or fp.rects[def.defId .. "_2_0"]
+						if r ~= nil then
+							rect = r
+							ownerPack = fp.pack
+							break
+						end
 					end
 					t:assertNotNil(rect, "atlas rect exists for " .. key)
-					if rect ~= nil then
-						t:assertTrue(rect.x >= 0 and rect.x + rect.w <= PackFurni.width, "rect X in bounds: " .. key)
-						t:assertTrue(rect.y >= 0 and rect.y + rect.h <= PackFurni.height, "rect Y in bounds: " .. key)
+					if rect ~= nil and ownerPack ~= nil then
+						t:assertTrue(rect.x >= 0 and rect.x + rect.w <= ownerPack.width, "rect X in bounds: " .. key)
+						t:assertTrue(rect.y >= 0 and rect.y + rect.h <= ownerPack.height, "rect Y in bounds: " .. key)
 					end
 				end
+				-- Verify official small Hand icon lies strictly inside furni_small pack bounds
+				local sRect = RealV7AtlasMeta.Atlases.furni_small[def.defId .. "_small"]
+				t:assertNotNil(sRect, "small Hand icon exists for " .. def.defId)
+				if sRect ~= nil then
+					t:assertTrue(sRect.x >= 0 and sRect.x + sRect.w <= PackFurniSmall.width, "small X in bounds: " .. def.defId)
+					t:assertTrue(sRect.y >= 0 and sRect.y + sRect.h <= PackFurniSmall.height, "small Y in bounds: " .. def.defId)
+				end
 			end
+		end
+		-- Verify all cat_pages sprites lie strictly inside PackCatPages bounds
+		for k, cr in pairs(RealV7AtlasMeta.Atlases.cat_pages) do
+			t:assertTrue(cr.x >= 0 and cr.x + cr.w <= PackCatPages.width, "cat_pages X in bounds: " .. k)
+			t:assertTrue(cr.y >= 0 and cr.y + cr.h <= PackCatPages.height, "cat_pages Y in bounds: " .. k)
 		end
 	end)
 

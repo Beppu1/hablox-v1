@@ -2,23 +2,25 @@
 --[[
 	CatalogWindow.luau
 	Authentic 1:1 2005-2007 Habbo Hotel Spiral-Bound Catalogue
-	(pixel-exact match to hh_cat_gfx_all.cst & reference images 28-37):
+	(pixel-exact match to hh_cat_gfx_all.cst & reference images 28-38):
 	- Left (325px): Light-gray (#EFEFEF) spiral-bound notebook with real metal spiral coil
-	  (`cat_beam`), stacked-page bottom edge, real Sulake section headline banner (`cat_hdr_*`)
-	- Right (123px, offset +14px down): Attached steel-blue `#6794A7` tabbed index drawer with
-	  dotted titlebar grille, [X] close button (no cluttering title pill), and scrollable
-	  classic gray/white index tabs seamlessly merging with the open page
+	  (`cat_beam`), dotted spiral shadow (`cat_beam_sd`), authentic stacked-paper bottom edge
+	  (`cat_page_btm`), and real Sulake section headline banner (`cat_hdr_*`)
+	- Right (127px, offset +14px down): Attached steel-blue `#6794A7` tabbed index drawer with
+	  dotted titlebar grille, [X] close button only, scrollable classic gray/white index tabs,
+	  and seamless `#EFEFEF` active-tab paper bridge (zero seam between active tab & open page!)
 	- Dedicated authentic page layouts matching real Habbo Hotel:
-	  1. Frontpage: Hero banner + Funky starburst + paint/wallpaper (`cat_fp_pic4`) + gold coins (`cat_fp_coins`)
-	  2. Spaces: Interactive virtual isometric room corner (`cat_sp_wall_l/r` + `cat_sp_floor_*`) with
-	     live Wall & Floor Pattern/Colour `<` `>` steppers and Buy buttons
-	  3. Plastic (Plasto): 6-shape icon selector + 12-swatch bevelled colour picker + live 1:1 preview
+	  1. Frontpage: Hero banner + yellow starburst + paint/wallpaper (`cat_fp_pic4`) + gold coins (`cat_fp_coins`)
+	  2. Spaces: Independent Wall & Floor `< Pattern >` + `< Colour >` steppers across ALL authentic
+	     Habbo wall patterns (19 patterns, 140+ colours) & floor patterns (6 patterns, 64 colours),
+	     real 34x34 patterned swatches, live isometric room preview, and instant room application
+	  3. Plasto (Plastic): 6-shape icon selector + 12-swatch bevelled colour picker covering all 18 Plasto items
 	  4. Trophies: `<` `>` trophy model carousel + Gold/Silver/Bronze ribbon medal seals + permanent
-	     engraved inscription TextBox + signature + Buy button
+	     engraved inscription TextBox with today's date & player signature + Buy button
 	  5. Standard Lines & Rares: Fixed 3x5 (15-slot) `cat_slot` grid with `< page X/Y >` circular
 	     pagination arrows (when >15 items), authentic line teaser illustration before selection
-	     (with Club Shop HC starburst), and clean frameless 1:1 furni preview + Name + Description +
-	     single `cat_price_box` containing price on left & crisp white [Buy] button on right!
+	     (with Club Shop HC starburst), and clean frameless 1:1 furni preview + wrapped Name +
+	     Description + single `cat_price_box` with price on left & crisp white [Buy] button on right!
 ]]
 
 local Players = game:GetService("Players")
@@ -50,7 +52,7 @@ type PlastoShapeSpec = {
 	id: string,
 	label: string,
 	iconDefId: string,
-	variants: { [string]: string }, -- colorId -> defId
+	variants: { [string]: string },
 	defaultColor: string,
 }
 
@@ -70,6 +72,8 @@ type CatalogState = {
 	_selectedDefId: string?,
 	_credits: number,
 	_tabButtons: { [string]: TextButton },
+	_tabsWrap: ScrollingFrame,
+	_activeTabBridge: Frame,
 	_headlineImg: ImageLabel,
 	_frontpageArea: Frame,
 	_spacesArea: Frame,
@@ -94,11 +98,15 @@ type CatalogState = {
 	_priceLabel: TextLabel,
 	_buyBtn: TextButton,
 	_slotDefIds: { [number]: string },
-	-- Spaces virtual room widgets
-	_wallIdx: number,
-	_floorIdx: number,
-	_wallSwatch: Frame,
-	_floorSwatch: Frame,
+	-- Spaces virtual room widgets (independent Pattern x Colour!)
+	_wallPatIdx: number,
+	_wallColIdx: number,
+	_floorPatIdx: number,
+	_floorColIdx: number,
+	_wallSwatchImg: ImageLabel,
+	_floorSwatchImg: ImageLabel,
+	_wallInfoLbl: TextLabel,
+	_floorInfoLbl: TextLabel,
 	_roomWallL: ImageLabel,
 	_roomWallR: ImageLabel,
 	_roomFloor: ImageLabel,
@@ -107,6 +115,7 @@ type CatalogState = {
 	_plastoShapeIdx: number,
 	_plastoColorId: string,
 	_plastoShapeBgs: { Frame },
+	_plastoShapeStrokes: { UIStroke },
 	_plastoColorBtns: { [string]: { btn: TextButton, img: ImageLabel, ring: Frame } },
 	_plastoPreviewImg: ImageLabel,
 	_plastoNameLbl: TextLabel,
@@ -116,9 +125,11 @@ type CatalogState = {
 	_trophyModelIdx: number,
 	_trophyMetal: "gold" | "silver" | "bronze",
 	_trophyPreviewImg: ImageLabel,
+	_trophyModelLbl: TextLabel,
 	_trophyPriceLbl: TextLabel,
 	_trophySealRings: { [string]: Frame },
 	_trophyNoteBox: TextBox,
+	-- Lazy cat_pages hydration
 	_catPagesHydrated: boolean,
 	_hydrateCatPages: () -> (),
 }
@@ -126,47 +137,47 @@ type CatalogState = {
 local CatalogWindow = {}
 CatalogWindow.__index = CatalogWindow
 
--- Exact classic 2005-2007 Habbo Catalogue tab order (18 authentic pages)
+-- Exact classic 2005-2007 Habbo Catalogue tab order (all 18 pages, 100% of 188 items reachable!)
 local TABS = {
 	"Frontpage",
-	"Rares",
 	"Spaces",
+	"Rares",
 	"Habbo Club",
-	"Area",
-	"Candy",
-	"Iced",
-	"Lodge",
-	"Mode",
+	"Sports",
+	"Rollers",
 	"Plasto",
+	"Lodge",
+	"Iced",
+	"Area",
+	"Mode",
+	"Candy",
+	"Rugs",
 	"Bathroom",
 	"Asian",
 	"Plants",
-	"Rugs",
 	"Deco",
 	"Trophies",
-	"Sports",
-	"Rollers",
 }
 
 local TAB_LABELS: { [string]: string } = {
 	Frontpage = "Frontpage",
-	Rares = "Rares",
 	Spaces = "Spaces",
-	["Habbo Club"] = "Club Shop",
-	Area = "Area",
-	Candy = "Candy",
-	Iced = "Iced",
+	Rares = "Rares",
+	["Habbo Club"] = "Habbo Club",
+	Sports = "Sports",
+	Rollers = "Rollers",
+	Plasto = "Plasto",
 	Lodge = "Lodge",
+	Iced = "Iced",
+	Area = "Area",
 	Mode = "Mode",
-	Plasto = "Plastic",
+	Candy = "Candy",
+	Rugs = "Rugs",
 	Bathroom = "Bathroom",
 	Asian = "Asian",
 	Plants = "Plants",
-	Rugs = "Rugs",
 	Deco = "Accessories",
 	Trophies = "Trophies",
-	Sports = "Sports",
-	Rollers = "Rollers",
 }
 
 local TAB_HEADLINES: { [string]: string } = {
@@ -192,7 +203,7 @@ local TAB_HEADLINES: { [string]: string } = {
 
 local TAB_TEASERS: { [string]: string } = {
 	["Habbo Club"] = "cat_teaser_club",
-	Rares = "cat_fp_pic4",
+	Rares = "cat_fp_pic1",
 	Mode = "cat_teaser_mode",
 	Area = "cat_teaser_area",
 	Iced = "cat_teaser_iced",
@@ -209,22 +220,23 @@ local TAB_TEASERS: { [string]: string } = {
 	Rollers = "cat_teaser_tele_phone",
 }
 
+-- Concise authentic Habbo descriptions calibrated to always fit cleanly in 2-3 lines (zero clipping!)
 local TAB_INTROS: { [string]: string } = {
-	["Habbo Club"] = "Welcome to the Habbo Club Shop! Exclusive VIP classics — HC Sofa, Majestic Chair, Mocchamaster, Tubmaster and more.",
-	Rares = "Ultra-rare classic Habbo collectibles — Thrones, Dragon Lamps, Parasols, Silk Pillows, Bird Baths & Snow Globes!",
-	Mode = "Introducing the Mode Collection... Steely grey functionality combined with sleek designer upholstery. Streetwise, sassy and slightly untouchable.",
-	Area = "Introducing the Area Collection... Warm natural timber and cozy cushions that bring relaxed living-room style to any room.",
-	Iced = "Cool, crisp and ultra-clean! Build frosty lounges, bars and trade corners with the classic white Iced collection.",
-	Lodge = "Introducing the Lodge Collection... Do you appreciate the beauty of wood? For that ski lodge effect or open fire!",
-	Candy = "Introducing the Candy Collection... Candy combines the cool, clean lines of the Mode collection with a softer, more soothing style.",
-	Plasto = "Introducing The Plastic Collection... Can you feel that 1970s vibe? Decorate with Plastic and add some colour to your life.",
-	Bathroom = "Rubber Duckies, Bubble Baths, Bathroom Sinks, Classic Loo Seats and glossy bathroom floor tiles!",
-	Asian = "Bring timeless Far Eastern elegance to your room with the Asian Sofa, Chinese Lantern, Bookcase and Oriental Screen.",
-	Rugs = "Roll out the style! Soft Polar Bear Rugs, Fluffy Rugs, Lodge Carpets and vibrant woven mats for any floor.",
-	Plants = "Bring your Habbo room to life with Yuccas, Bonsai Trees, Sunflowers, Cacti, Pineapple Plants and Fruit Trees!",
-	Deco = "Is your room missing something? Well, now you can add the finishing touches that express your true personality.",
-	Trophies = "Reward your Habbo friends, or yourself with one of our fabulous glittering array of bronze, silver and gold trophies.",
-	Sports = "Build your own Habbo stadium! Athletics Tracks, Basketball Courts, Stadium Benches, Scoreboards & Hockey Lights.",
+	["Habbo Club"] = "Welcome to the Habbo Club Shop! Exclusive VIP classics including the Club Sofa, Majestic Chair and Mocchamaster.",
+	Rares = "Ultra-rare classic Habbo collectibles — Thrones, Dragon Lamps, Parasols, Pillows, Bird Baths & Snow Globes!",
+	Mode = "Introducing the Mode Collection... Steely grey functionality combined with sleek designer upholstery.",
+	Area = "Introducing the Area Collection... Warm natural timber and cozy cushions for relaxed living-room style.",
+	Iced = "Cool, crisp and ultra-clean! Build frosty lounges, bars and trade corners with the classic Iced collection.",
+	Lodge = "Introducing the Lodge Collection... Do you appreciate the beauty of wood? Great for that ski lodge effect!",
+	Candy = "Introducing the Candy Collection... Combining the clean lines of Mode with a softer, brighter style.",
+	Plasto = "Introducing The Plastic Collection... Can you feel that 1970s vibe? Add a splash of colour to your room!",
+	Bathroom = "Rubber Duckies, Bubble Baths, Bathroom Sinks, Classic Loo Seats and glossy bathroom tiles!",
+	Asian = "Bring Far Eastern elegance to your room with the Asian Sofa, Lantern, Bookcase and Oriental Screen.",
+	Rugs = "Roll out the style! Soft Polar Bear Rugs, Fluffy Rugs, Lodge Carpets and vibrant woven mats.",
+	Plants = "Bring your Habbo room to life with Yuccas, Bonsai Trees, Sunflowers, Cacti and Fruit Trees!",
+	Deco = "Is your room missing something? Add the finishing touches that express your true personality.",
+	Trophies = "Reward your Habbo friends or yourself with our glittering array of bronze, silver and gold trophies.",
+	Sports = "Build your own Habbo stadium! Tracks, Basketball Courts, Stadium Benches, Scoreboards & Hockey Lights.",
 	Rollers = "Keep things moving with coloured Habbo Rollers, plus Phonebox, Wardrobe, Port-a-Loo & Sci-Fi Teleports!",
 }
 
@@ -308,7 +320,7 @@ local PLASTO_SHAPES: { PlastoShapeSpec } = {
 
 local TROPHY_MODELS: { TrophyModelSpec } = {
 	{
-		label = "Habbo Trophy",
+		label = "Classic Trophy",
 		hasMetals = true,
 		goldDefId = "gold_trophy",
 		silverDefId = "silver_trophy",
@@ -325,6 +337,7 @@ local TROPHY_MODELS: { TrophyModelSpec } = {
 
 local ITEMS_PER_PAGE = 15
 local PAPER_BG = Color3.fromRGB(239, 239, 239)
+local TAB_IDLE_BG = Color3.fromRGB(217, 217, 217)
 local HEADER_GREY = Color3.fromRGB(194, 194, 194)
 
 local function rgb(t: { number }): Color3
@@ -338,7 +351,7 @@ local function formatCredits(price: number): string
 	return string.format("%d Credits", price)
 end
 
--- Crisp 1:1 authentic Habbo white rounded [Buy] pill button (uses child Frame for true 1px black UIStroke!)
+-- Crisp 1:1 authentic Habbo white rounded [Buy] pill button (child Frame keeps true 1px black UIStroke!)
 local function makeCatalogBuyBtn(
 	parent: Instance,
 	name: string,
@@ -455,30 +468,81 @@ local function applyFurniThumb(img: ImageLabel, defId: string, boxW: number, box
 	applyFurniSprite(img, defId, boxW, boxH)
 end
 
--- =========================================================================
--- SPACES VIRTUAL ROOM REFRESH (image-29.png)
--- =========================================================================
-local function refreshSpacesPreview(self: CatalogState)
-	local wallId = RoomStyles.WallOrder[self._wallIdx] or RoomStyles.WallOrder[1]
-	local floorId = RoomStyles.FloorOrder[self._floorIdx] or RoomStyles.FloorOrder[1]
-	local wp = RoomStyles.WallStyles[wallId]
-	local wpPal = RoomStyles.getWallPalette(wallId)
-	local fs = RoomStyles.FloorStyles[floorId]
-
-	self._wallSwatch.BackgroundColor3 = rgb(wpPal.rightRGB)
-	self._floorSwatch.BackgroundColor3 = rgb(fs.topRGB)
-
-	RealV7SpriteCache.applySprite(self._roomWallL, "cat_pages", "cat_sp_wall_l", rgb(wpPal.leftRGB))
-	RealV7SpriteCache.applySprite(self._roomWallR, "cat_pages", "cat_sp_wall_r", rgb(wpPal.rightRGB))
-
-	local floorSpr = "cat_sp_floor_wood"
-	if fs.pattern == "carpet" then
-		floorSpr = "cat_sp_floor_carpet"
-	elseif fs.pattern == "tile" or fs.pattern == "check" then
-		floorSpr = "cat_sp_floor_tile"
+-- Keep the 2px active-tab paper bridge seamlessly aligned over the page border (1:1 image-38.png!)
+local function syncActiveTabBridge(self: CatalogState)
+	local activeBtn = self._tabButtons[self._activeTab]
+	if activeBtn == nil then
+		self._activeTabBridge.Visible = false
+		return
 	end
+	local cp = self._tabsWrap.CanvasPosition
+	local scrollY = if cp ~= nil then cp.Y else 0
+	local relY = activeBtn.Position.Y.Offset - scrollY
+	local visible = relY >= 0 and (relY + 20) <= self._tabsWrap.Size.Y.Offset
+	self._activeTabBridge.Visible = visible
+	if visible then
+		-- drawer y=14, tabsWrap y=26 -> absolute y = 41 + relY
+		self._activeTabBridge.Position = UDim2.fromOffset(324, 41 + relY)
+	end
+end
+
+-- =========================================================================
+-- SPACES VIRTUAL ROOM REFRESH (1:1 image-29.png + ALL Habbo Wall & Floor Patterns/Colours!)
+-- =========================================================================
+local function getActiveSpacesWall(self: CatalogState): (RoomStyles.SpacesWallPatternGroup, RoomStyles.SpacesColorEntry)
+	local pat = RoomStyles.WallPatterns[self._wallPatIdx] or RoomStyles.WallPatterns[1]
+	self._wallColIdx = math.clamp(self._wallColIdx, 1, #pat.colors)
+	return pat, pat.colors[self._wallColIdx]
+end
+
+local function getActiveSpacesFloor(self: CatalogState): (RoomStyles.SpacesFloorPatternGroup, RoomStyles.SpacesColorEntry)
+	local pat = RoomStyles.FloorPatterns[self._floorPatIdx] or RoomStyles.FloorPatterns[1]
+	self._floorColIdx = math.clamp(self._floorColIdx, 1, #pat.colors)
+	return pat, pat.colors[self._floorColIdx]
+end
+
+local function refreshSpacesPreview(self: CatalogState)
+	local wPat, wCol = getActiveSpacesWall(self)
+	local fPat, fCol = getActiveSpacesFloor(self)
+
+	local wpPal = RoomStyles.getWallPalette(wCol.styleId)
+	local fs = RoomStyles.getFloorStyle(fCol.styleId)
+
+	-- Patterned 34x34 swatches tinted with exact selected Sulake RGB
+	local wallSwatchKey = if wPat.previewKind == "damask"
+		then "cat_sp_wall0_pat"
+		elseif wPat.previewKind == "plaid" then "cat_sp_wall3_pat"
+		else "cat_sp_wall1_pat"
+	RealV7SpriteCache.applySprite(self._wallSwatchImg, "cat_pages", wallSwatchKey, rgb(wpPal.rightRGB))
+
+	local floorSwatchKey = if fPat.previewKind == "carpet"
+		then "cat_sp_floor1_pat"
+		elseif fPat.previewKind == "wood" then "cat_sp_floor2_pat"
+		else "cat_sp_floor0_pat"
+	RealV7SpriteCache.applySprite(self._floorSwatchImg, "cat_pages", floorSwatchKey, rgb(fs.topRGB))
+
+	-- Live isometric virtual room walls (exact -16 left-wall shading + pattern!) & floor
+	local wallLeftKey = if wPat.previewKind == "damask"
+		then "cat_sp_wall0_l"
+		elseif wPat.previewKind == "plaid" then "cat_sp_wall3_l"
+		else "cat_sp_wall_l"
+	local wallRightKey = if wPat.previewKind == "damask"
+		then "cat_sp_wall0_r"
+		elseif wPat.previewKind == "plaid" then "cat_sp_wall3_r"
+		else "cat_sp_wall_r"
+
+	RealV7SpriteCache.applySprite(self._roomWallL, "cat_pages", wallLeftKey, rgb(wpPal.leftRGB))
+	RealV7SpriteCache.applySprite(self._roomWallR, "cat_pages", wallRightKey, rgb(wpPal.rightRGB))
+
+	local floorSpr = if fPat.previewKind == "carpet"
+		then "cat_sp_floor_carpet"
+		elseif fPat.previewKind == "wood" then "cat_sp_floor_wood"
+		else "cat_sp_floor_tile"
 	RealV7SpriteCache.applySprite(self._roomFloor, "cat_pages", floorSpr, rgb(fs.topRGB))
-	self._spacesPreviewLbl.Text = string.format("%s · %s", wp.name, fs.name)
+
+	self._wallInfoLbl.Text = string.format("%s: %s (%d/%d)", wPat.name, wCol.colorName, self._wallColIdx, #wPat.colors)
+	self._floorInfoLbl.Text = string.format("%s: %s (%d/%d)", fPat.name, fCol.colorName, self._floorColIdx, #fPat.colors)
+	self._spacesPreviewLbl.Text = string.format("Wall: %s %s\nFloor: %s %s", wPat.name, wCol.colorName, fPat.name, fCol.colorName)
 end
 
 -- =========================================================================
@@ -498,6 +562,10 @@ local function refreshPlastoView(self: CatalogState)
 	for idx, bg in self._plastoShapeBgs do
 		local sel = (idx == self._plastoShapeIdx)
 		bg.BackgroundTransparency = if sel then 0 else 1
+		local st = self._plastoShapeStrokes[idx]
+		if st ~= nil then
+			st.Transparency = if sel then 0 else 1
+		end
 	end
 
 	for _, colSpec in PLASTO_COLORS do
@@ -513,7 +581,7 @@ local function refreshPlastoView(self: CatalogState)
 	local defId = getActivePlastoDefId(self)
 	local def = FurniCatalog.get(defId)
 	if def ~= nil then
-		applyFurniSprite(self._plastoPreviewImg, def.defId, 152, 128)
+		applyFurniSprite(self._plastoPreviewImg, def.defId, 150, 122)
 		self._plastoNameLbl.Text = def.name
 		self._plastoDescLbl.Text = def.description
 		self._plastoPriceLbl.Text = formatCredits(def.priceCredits or 3)
@@ -521,7 +589,7 @@ local function refreshPlastoView(self: CatalogState)
 end
 
 -- =========================================================================
--- TROPHIES ENGRAVING BUILDER REFRESH (image-36.png)
+-- TROPHIES ENGRAVING BUILDER REFRESH (image-36.png & ctlg_trophies.window)
 -- =========================================================================
 local function getActiveTrophyDefId(self: CatalogState): string
 	local spec = TROPHY_MODELS[self._trophyModelIdx] or TROPHY_MODELS[1]
@@ -536,13 +604,14 @@ local function getActiveTrophyDefId(self: CatalogState): string
 end
 
 local function refreshTrophiesView(self: CatalogState)
+	local spec = TROPHY_MODELS[self._trophyModelIdx] or TROPHY_MODELS[1]
 	local defId = getActiveTrophyDefId(self)
 	local def = FurniCatalog.get(defId)
 	if def ~= nil then
-		applyFurniSprite(self._trophyPreviewImg, def.defId, 74, 88)
+		applyFurniSprite(self._trophyPreviewImg, def.defId, 74, 86)
+		self._trophyModelLbl.Text = def.name
 		self._trophyPriceLbl.Text = formatCredits(def.priceCredits or 12)
 	end
-	local spec = TROPHY_MODELS[self._trophyModelIdx] or TROPHY_MODELS[1]
 	for metalKey, ring in self._trophySealRings do
 		ring.Visible = (spec.hasMetals and metalKey == self._trophyMetal) or (not spec.hasMetals and metalKey == "gold")
 	end
@@ -566,8 +635,8 @@ local function refreshSelectedProduct(self: CatalogState)
 		local teaserKey = TAB_TEASERS[self._activeTab]
 		local rect = if teaserKey ~= nil then RealV7SpriteCache.applySprite(self._teaserImg, "ui_chrome", teaserKey) else nil
 		if rect ~= nil then
-			local maxH = if self._activeTab == "Habbo Club" then 154 else 172
-			local topOffset = if self._activeTab == "Habbo Club" then 52 else 18
+			local maxH = if self._activeTab == "Habbo Club" then 148 else 168
+			local topOffset = if self._activeTab == "Habbo Club" then 56 else 22
 			local scale = math.min(156 / math.max(1, rect.w), maxH / math.max(1, rect.h), 1.0)
 			local tw = math.round(rect.w * scale)
 			local th = math.round(rect.h * scale)
@@ -588,7 +657,7 @@ local function refreshSelectedProduct(self: CatalogState)
 	self._teaserWrap.Visible = false
 	self._previewBox.Visible = true
 
-	applyFurniSprite(self._previewImg, def.defId, 160, 150)
+	applyFurniSprite(self._previewImg, def.defId, 160, 148)
 	self._previewName.Text = def.name
 	self._previewDesc.Text = def.description
 	self._priceLabel.Text = formatCredits(def.priceCredits or 0)
@@ -618,7 +687,7 @@ local function renderFurniPage(self: CatalogState)
 		end
 	end
 
-	-- Pagination arrows (`< page 1/2 >`): ONLY shown when category has > 15 items (exact match to images 30, 32, 33, 34, 37!)
+	-- Circular pagination arrows (`< page 1/2 >`): ONLY shown when category has > 15 items (exact match to images 30, 32, 33, 34, 37!)
 	local multiPage = totalPages > 1
 	self._pageNavWrap.Visible = multiPage
 	if multiPage then
@@ -631,14 +700,13 @@ local function renderFurniPage(self: CatalogState)
 end
 
 local function renderTab(self: CatalogState)
-	-- Authentic Habbo attached right-hand drawer tabs: #DFDFDF idle, pure #FFFFFF active seamlessly merging with page!
+	-- Authentic Habbo attached right-hand drawer tabs: #D9D9D9 idle, #EFEFEF active seamlessly merging with page (image-38.png!)
 	for tabName, btn in self._tabButtons do
 		local active = (tabName == self._activeTab)
-		btn.BackgroundColor3 = if active then PAPER_BG else Color3.fromRGB(223, 223, 223)
+		btn.BackgroundColor3 = if active then PAPER_BG else TAB_IDLE_BG
 		btn.TextColor3 = Color3.fromRGB(0, 0, 0)
-		btn.Position = UDim2.fromOffset(if active then 0 else 1, btn.Position.Y.Offset)
-		btn.Size = UDim2.fromOffset(if active then 101 else 100, 20)
 	end
+	syncActiveTabBridge(self)
 
 	local isFront = (self._activeTab == "Frontpage")
 	local isSpaces = (self._activeTab == "Spaces")
@@ -666,7 +734,7 @@ local function renderTab(self: CatalogState)
 		local rh = math.round(hdrRect.h * scale)
 		self._headlineImg.ResampleMode = Enum.ResamplerMode.Pixelated
 		self._headlineImg.Size = UDim2.fromOffset(rw, rh)
-		self._headlineImg.Position = UDim2.fromOffset(14 + math.floor((296 - rw) * 0.5), 32 + math.floor((58 - rh) * 0.5))
+		self._headlineImg.Position = UDim2.fromOffset(14 + math.floor((296 - rw) * 0.5), 31 + math.floor((58 - rh) * 0.5))
 		self._headlineImg.Visible = true
 	else
 		self._headlineImg.Visible = false
@@ -690,15 +758,15 @@ local function renderTab(self: CatalogState)
 end
 
 function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: CatalogCallbacks): CatalogWindowInstance
-	-- Exact `habbo_catalogue.window` silhouette: 452 x 456
-	local win = wm:createCustomWindow("catalog", 452, 456, 128, 30)
+	-- Exact `habbo_catalogue.window` silhouette: 452 x 454
+	local win = wm:createCustomWindow("catalog", 452, 454, 128, 30)
 	local body = win.body
 
 	-- =========================================================================
-	-- RIGHT ATTACHED STEEL-BLUE TAB DRAWER (x=324..447, y=14..438, exact match to images 28-37!)
+	-- RIGHT ATTACHED STEEL-BLUE TAB DRAWER (x=324..451, y=14..436, exact match to image-38.png!)
 	-- =========================================================================
 	local drawerShadow = Instance.new("Frame")
-	drawerShadow.Size = UDim2.fromOffset(124, 422)
+	drawerShadow.Size = UDim2.fromOffset(127, 422)
 	drawerShadow.Position = UDim2.fromOffset(328, 18)
 	drawerShadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 	drawerShadow.BackgroundTransparency = 0.72
@@ -708,7 +776,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 
 	local drawer = Instance.new("Frame")
 	drawer.Name = "TabDrawer"
-	drawer.Size = UDim2.fromOffset(124, 422)
+	drawer.Size = UDim2.fromOffset(127, 422)
 	drawer.Position = UDim2.fromOffset(324, 14)
 	drawer.BackgroundColor3 = ClassicTheme.Colors.TitleBarBg
 	drawer.BorderSizePixel = 0
@@ -736,13 +804,13 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	win:attachDragHandle(drawerDrag)
 
 	local gM = Instance.new("ImageLabel")
-	gM.Size = UDim2.fromOffset(102, 17)
+	gM.Size = UDim2.fromOffset(105, 17)
 	gM.Position = UDim2.fromOffset(1, 2)
 	gM.BackgroundTransparency = 1
 	gM:SetAttribute("ZOffset", 3)
 	local catTile = RealV7SpriteCache.getRect("ui_chrome", "grid_tm_tile")
 	if catTile ~= nil then
-		RealV7SpriteCache.applyAtlasRect(gM, "ui_chrome", catTile.x, catTile.y, 102, 17)
+		RealV7SpriteCache.applyAtlasRect(gM, "ui_chrome", catTile.x, catTile.y, 105, 17)
 	else
 		RealV7SpriteCache.applySprite(gM, "ui_chrome", "grid_tm")
 	end
@@ -750,7 +818,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 
 	local gR = Instance.new("ImageLabel")
 	gR.Size = UDim2.fromOffset(17, 17)
-	gR.Position = UDim2.fromOffset(103, 2)
+	gR.Position = UDim2.fromOffset(106, 2)
 	gR.BackgroundTransparency = 1
 	gR:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gR, "ui_chrome", "grid_tr")
@@ -777,17 +845,18 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		win:hide()
 	end)
 
-	-- Scrollable classic gray/white right-hand index tabs (1:1 with images 28-37!)
+	-- Scrollable classic gray/white right-hand index tabs (104px clean text lane + 14px classic scrollbar, zero clipping!)
 	local tabsWrap = Instance.new("ScrollingFrame")
 	tabsWrap.Name = "IndexTabs"
-	tabsWrap.Size = UDim2.fromOffset(115, 386)
+	tabsWrap.Size = UDim2.fromOffset(120, 386)
 	tabsWrap.Position = UDim2.fromOffset(1, 26)
-	tabsWrap.BackgroundColor3 = Color3.fromRGB(223, 223, 223)
+	tabsWrap.BackgroundColor3 = TAB_IDLE_BG
 	tabsWrap.BorderSizePixel = 1
 	tabsWrap.BorderColor3 = Color3.fromRGB(0, 0, 0)
-	tabsWrap.ScrollBarThickness = 12
-	tabsWrap.ScrollBarImageColor3 = Color3.fromRGB(160, 160, 160)
-	tabsWrap.CanvasSize = UDim2.fromOffset(0, #TABS * 21 + 2)
+	tabsWrap.ScrollBarThickness = 14
+	tabsWrap.ScrollBarImageColor3 = Color3.fromRGB(148, 148, 148)
+	tabsWrap.CanvasPosition = Vector2.new(0, 0)
+	tabsWrap.CanvasSize = UDim2.fromOffset(0, #TABS * 21 + 1)
 	tabsWrap:SetAttribute("ZOffset", 4)
 	tabsWrap.Parent = drawer
 
@@ -795,10 +864,10 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	for idx, tabName in TABS do
 		local tb = Instance.new("TextButton")
 		tb.Name = "Tab_" .. tabName
-		tb.Text = "  " .. (TAB_LABELS[tabName] or tabName)
-		tb.Size = UDim2.fromOffset(100, 20)
-		tb.Position = UDim2.fromOffset(1, (idx - 1) * 21)
-		tb.BackgroundColor3 = Color3.fromRGB(223, 223, 223)
+		tb.Text = (TAB_LABELS[tabName] or tabName)
+		tb.Size = UDim2.fromOffset(105, 20)
+		tb.Position = UDim2.fromOffset(0, (idx - 1) * 21)
+		tb.BackgroundColor3 = TAB_IDLE_BG
 		tb.BorderSizePixel = 0
 		tb.Font = ClassicTheme.FontBold
 		tb.TextSize = 11
@@ -809,10 +878,15 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		tb:SetAttribute("ZOffset", 6)
 		tb.Parent = tabsWrap
 
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 6)
+		pad.PaddingRight = UDim.new(0, 3)
+		pad.Parent = tb
+
 		local div = Instance.new("Frame")
 		div.Size = UDim2.new(1, 0, 0, 1)
 		div.Position = UDim2.new(0, 0, 1, 0)
-		div.BackgroundColor3 = Color3.fromRGB(142, 142, 142)
+		div.BackgroundColor3 = Color3.fromRGB(134, 134, 134)
 		div.BorderSizePixel = 0
 		div:SetAttribute("ZOffset", 6)
 		div.Parent = tb
@@ -821,10 +895,10 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	end
 
 	-- =========================================================================
-	-- LEFT PANEL: SPIRAL-BOUND NOTEBOOK PAGE (`x=0..325, y=7..451`, #EFEFEF paper)
+	-- LEFT PANEL: SPIRAL-BOUND NOTEBOOK PAGE (`x=0..325, y=7..447`, #EFEFEF paper)
 	-- =========================================================================
 	local pageShadow = Instance.new("Frame")
-	pageShadow.Size = UDim2.fromOffset(325, 444)
+	pageShadow.Size = UDim2.fromOffset(325, 441)
 	pageShadow.Position = UDim2.fromOffset(4, 11)
 	pageShadow.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 	pageShadow.BackgroundTransparency = 0.72
@@ -834,7 +908,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 
 	local page = Instance.new("Frame")
 	page.Name = "SpiralNotebookPage"
-	page.Size = UDim2.fromOffset(325, 444)
+	page.Size = UDim2.fromOffset(325, 437)
 	page.Position = UDim2.fromOffset(0, 7)
 	page.BackgroundColor3 = PAPER_BG
 	page.BorderSizePixel = 1
@@ -842,22 +916,26 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	page:SetAttribute("ZOffset", 3)
 	page.Parent = body
 
-	-- Authentic stacked-notepad double-line bottom page thickness edge (visible at bottom of images 28-36!)
-	local stackLine1 = Instance.new("Frame")
-	stackLine1.Size = UDim2.new(1, 0, 0, 1)
-	stackLine1.Position = UDim2.new(0, 0, 1, -3)
-	stackLine1.BackgroundColor3 = Color3.fromRGB(168, 168, 168)
-	stackLine1.BorderSizePixel = 0
-	stackLine1:SetAttribute("ZOffset", 4)
-	stackLine1.Parent = page
+	-- Authentic Sulake stacked-paper bottom edge (`cat_page_btm`, 325x5, exact match to image-38.png!)
+	local pageBottomImg = Instance.new("ImageLabel")
+	pageBottomImg.Name = "PageBottomStack"
+	pageBottomImg.Size = UDim2.fromOffset(325, 5)
+	pageBottomImg.Position = UDim2.fromOffset(0, 443)
+	pageBottomImg.BackgroundColor3 = Color3.fromRGB(168, 168, 168)
+	pageBottomImg.BackgroundTransparency = 1
+	pageBottomImg.ResampleMode = Enum.ResamplerMode.Pixelated
+	pageBottomImg:SetAttribute("ZOffset", 4)
+	pageBottomImg.Parent = body
 
-	local stackLine2 = Instance.new("Frame")
-	stackLine2.Size = UDim2.new(1, 0, 0, 1)
-	stackLine2.Position = UDim2.new(0, 0, 1, -1)
-	stackLine2.BackgroundColor3 = Color3.fromRGB(80, 80, 80)
-	stackLine2.BorderSizePixel = 0
-	stackLine2:SetAttribute("ZOffset", 4)
-	stackLine2.Parent = page
+	-- Seamless 2px `#EFEFEF` bridge over the vertical seam at the active tab (1:1 image-38.png!)
+	local activeTabBridge = Instance.new("Frame")
+	activeTabBridge.Name = "ActiveTabBridge"
+	activeTabBridge.Size = UDim2.fromOffset(3, 20)
+	activeTabBridge.Position = UDim2.fromOffset(324, 41)
+	activeTabBridge.BackgroundColor3 = PAPER_BG
+	activeTabBridge.BorderSizePixel = 0
+	activeTabBridge:SetAttribute("ZOffset", 10)
+	activeTabBridge.Parent = body
 
 	-- REAL METAL SPIRAL WIRE BINDING (`cat_beam`, 309x29 at x=8, y=0 — draggable!)
 	local spiralDrag = Instance.new("Frame")
@@ -885,7 +963,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	spiralSd.Size = UDim2.fromOffset(309, 6)
 	spiralSd.Position = UDim2.fromOffset(8, 22)
 	spiralSd.BackgroundTransparency = 1
-	spiralSd.ImageTransparency = 0.55
+	spiralSd.ImageTransparency = 0.25
 	spiralSd.ResampleMode = Enum.ResamplerMode.Pixelated
 	spiralSd:SetAttribute("ZOffset", 4)
 	RealV7SpriteCache.applySprite(spiralSd, "ui_chrome", "cat_beam_sd")
@@ -895,18 +973,18 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local headlineImg = Instance.new("ImageLabel")
 	headlineImg.Name = "HeadlineArt"
 	headlineImg.Size = UDim2.fromOffset(296, 58)
-	headlineImg.Position = UDim2.fromOffset(14, 32)
+	headlineImg.Position = UDim2.fromOffset(14, 31)
 	headlineImg.BackgroundTransparency = 1
 	headlineImg.ResampleMode = Enum.ResamplerMode.Pixelated
 	headlineImg:SetAttribute("ZOffset", 5)
 	headlineImg.Parent = page
 
 	-- =========================================================================
-	-- 1. FRONTPAGE (1:1 match to image-28.png!)
+	-- 1. FRONTPAGE (1:1 match to image-38.png & image-28.png!)
 	-- =========================================================================
 	local frontpageArea = Instance.new("Frame")
 	frontpageArea.Name = "FrontpageArea"
-	frontpageArea.Size = UDim2.fromOffset(305, 408)
+	frontpageArea.Size = UDim2.fromOffset(305, 402)
 	frontpageArea.Position = UDim2.fromOffset(10, 30)
 	frontpageArea.BackgroundTransparency = 1
 	frontpageArea:SetAttribute("ZOffset", 5)
@@ -925,7 +1003,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local starburst = Instance.new("ImageLabel")
 	starburst.Name = "FunkyStarburst"
 	starburst.Size = UDim2.fromOffset(135, 61)
-	starburst.Position = UDim2.fromOffset(162, 108)
+	starburst.Position = UDim2.fromOffset(158, 106)
 	starburst.BackgroundTransparency = 1
 	starburst.ResampleMode = Enum.ResamplerMode.Pixelated
 	starburst:SetAttribute("ZOffset", 7)
@@ -935,10 +1013,10 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local starTxt = ClassicTheme.createLabel(
 		starburst,
 		"StarText",
-		"Need some Funky\nFurni for your\nHabbo room?",
-		UDim2.fromOffset(112, 44),
-		UDim2.fromOffset(12, 8),
-		9,
+		"Home sweet\nhome!",
+		UDim2.fromOffset(112, 34),
+		UDim2.fromOffset(12, 14),
+		10,
 		true,
 		Color3.fromRGB(0, 0, 0),
 		Enum.TextXAlignment.Center
@@ -946,11 +1024,11 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	starTxt.TextWrapped = true
 	starTxt:SetAttribute("ZOffset", 8)
 
-	-- Paint bucket + yellow wallpaper roll (`cat_fp_pic4`, 74x52) on middle-left (image-28.png!)
+	-- Paint bucket + yellow wallpaper roll (`cat_fp_pic4`, 74x52) on middle-left (image-38.png!)
 	local fpPicPaint = Instance.new("ImageLabel")
 	fpPicPaint.Name = "FrontpagePaint"
 	fpPicPaint.Size = UDim2.fromOffset(74, 52)
-	fpPicPaint.Position = UDim2.fromOffset(16, 204)
+	fpPicPaint.Position = UDim2.fromOffset(16, 202)
 	fpPicPaint.BackgroundTransparency = 1
 	fpPicPaint.ResampleMode = Enum.ResamplerMode.Pixelated
 	fpPicPaint:SetAttribute("ZOffset", 6)
@@ -960,9 +1038,9 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local fpBody1 = ClassicTheme.createLabel(
 		frontpageArea,
 		"FpBody1",
-		"Need some Furni for your Habbo room? Well, you're in the right place! This Catalogue is packed FULL of funky Furni, just click the tabs on the right to browse.\n\nWe regularly add and remove Furni, so check back regularly for new items.",
-		UDim2.fromOffset(192, 114),
-		UDim2.fromOffset(104, 178),
+		"Welcome to the Hotel Catalogue. It's packed full of fab things for your room - there's something for everyone! Browse the ranges by clicking the tabs on the right.\n\nSome ranges are seasonal, so check back regularly for new items.",
+		UDim2.fromOffset(194, 118),
+		UDim2.fromOffset(102, 174),
 		10,
 		false,
 		Color3.fromRGB(0, 0, 0)
@@ -973,9 +1051,9 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local fpBody2 = ClassicTheme.createLabel(
 		frontpageArea,
 		"FpBody2",
-		"You need Habbo Credits to buy Furni for your room, click the Purse at the bottom of your screen for more information about Credits.",
-		UDim2.fromOffset(172, 78),
-		UDim2.fromOffset(12, 306),
+		"How do I buy stuff? You'll need Habbo Credits to buy things from the Catalogue - check your Habbo Purse for more info.",
+		UDim2.fromOffset(168, 82),
+		UDim2.fromOffset(12, 302),
 		10,
 		false,
 		Color3.fromRGB(0, 0, 0)
@@ -983,24 +1061,24 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	fpBody2.TextWrapped = true
 	fpBody2:SetAttribute("ZOffset", 6)
 
-	-- Pile of golden Habbo coins (`cat_fp_coins`, 93x59) at bottom-right (image-28.png!)
+	-- Pile of golden Habbo coins (`cat_fp_coins`, 93x59) at bottom-right (image-38.png!)
 	-- Hydrated lazily on first Catalogue open so boot EditableImage count stays strictly 7!
 	local fpCoins = Instance.new("ImageLabel")
 	fpCoins.Name = "FrontpageCoins"
 	fpCoins.Size = UDim2.fromOffset(93, 59)
-	fpCoins.Position = UDim2.fromOffset(194, 316)
+	fpCoins.Position = UDim2.fromOffset(194, 314)
 	fpCoins.BackgroundTransparency = 1
 	fpCoins.ResampleMode = Enum.ResamplerMode.Pixelated
 	fpCoins:SetAttribute("ZOffset", 6)
 	fpCoins.Parent = frontpageArea
 
 	-- =========================================================================
-	-- 2. SPACES VIRTUAL ROOM PREVIEWER (1:1 match to image-29.png!)
+	-- 2. SPACES VIRTUAL ROOM PREVIEWER (1:1 image-29.png + ALL 19 Wall & 6 Floor Patterns!)
 	-- =========================================================================
 	local spacesArea = Instance.new("Frame")
 	spacesArea.Name = "SpacesArea"
-	spacesArea.Size = UDim2.fromOffset(305, 344)
-	spacesArea.Position = UDim2.fromOffset(10, 94)
+	spacesArea.Size = UDim2.fromOffset(305, 342)
+	spacesArea.Position = UDim2.fromOffset(10, 92)
 	spacesArea.BackgroundTransparency = 1
 	spacesArea.Visible = false
 	spacesArea:SetAttribute("ZOffset", 5)
@@ -1009,8 +1087,8 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local spIntro = ClassicTheme.createLabel(
 		spacesArea,
 		"SpacesIntro",
-		"Are your walls looking a little grey? What you need is a splash of paint and this is the place to get it! A splash of colour on the walls and a nice carpet can make all the difference. Use our virtual room below to test out the combinations before you buy.",
-		UDim2.fromOffset(298, 66),
+		"Are your walls looking a little grey? A splash of colour on the walls and a nice floor can make all the difference. Use our virtual room below to test out combinations before you buy.",
+		UDim2.fromOffset(298, 56),
 		UDim2.fromOffset(4, 2),
 		10,
 		false,
@@ -1021,8 +1099,8 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 
 	local spBox = Instance.new("Frame")
 	spBox.Name = "SpacesBox"
-	spBox.Size = UDim2.fromOffset(298, 240)
-	spBox.Position = UDim2.fromOffset(4, 84)
+	spBox.Size = UDim2.fromOffset(298, 256)
+	spBox.Position = UDim2.fromOffset(4, 68)
 	spBox.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	spBox.BorderSizePixel = 0
 	spBox:SetAttribute("ZOffset", 5)
@@ -1064,26 +1142,32 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	spVertDiv:SetAttribute("ZOffset", 7)
 	spVertDiv.Parent = spBox
 
-	local wallHdrLbl = ClassicTheme.createLabel(spTopBar, "WallHdr", "Wall", UDim2.fromOffset(146, 20), UDim2.fromOffset(0, 0), 11, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center)
-	wallHdrLbl:SetAttribute("ZOffset", 7)
-	local prevHdrLbl = ClassicTheme.createLabel(spTopBar, "PrevHdr", "Preview", UDim2.fromOffset(152, 20), UDim2.fromOffset(146, 0), 11, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center)
-	prevHdrLbl:SetAttribute("ZOffset", 7)
+	ClassicTheme.createLabel(spTopBar, "WallHdr", "Wall", UDim2.fromOffset(146, 20), UDim2.fromOffset(0, 0), 11, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center):SetAttribute("ZOffset", 7)
+	ClassicTheme.createLabel(spTopBar, "PrevHdr", "Preview", UDim2.fromOffset(152, 20), UDim2.fromOffset(146, 0), 11, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center):SetAttribute("ZOffset", 7)
 
-	-- Wall Swatch & Pattern/Colour stepper arrows
-	local wallSwatch = Instance.new("Frame")
-	wallSwatch.Name = "WallSwatch"
-	wallSwatch.Size = UDim2.fromOffset(34, 34)
-	wallSwatch.Position = UDim2.fromOffset(8, 28)
-	wallSwatch.BackgroundColor3 = Color3.fromRGB(184, 122, 60)
-	wallSwatch.BorderSizePixel = 1
-	wallSwatch.BorderColor3 = Color3.fromRGB(0, 0, 0)
-	wallSwatch:SetAttribute("ZOffset", 7)
-	wallSwatch.Parent = spBox
+	-- Wall patterned 34x34 swatch
+	local wallSwatchFrame = Instance.new("Frame")
+	wallSwatchFrame.Name = "WallSwatch"
+	wallSwatchFrame.Size = UDim2.fromOffset(34, 34)
+	wallSwatchFrame.Position = UDim2.fromOffset(8, 28)
+	wallSwatchFrame.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+	wallSwatchFrame.BorderSizePixel = 1
+	wallSwatchFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	wallSwatchFrame:SetAttribute("ZOffset", 7)
+	wallSwatchFrame.Parent = spBox
+
+	local wallSwatchImg = Instance.new("ImageLabel")
+	wallSwatchImg.Name = "WallSwatchImg"
+	wallSwatchImg.Size = UDim2.fromScale(1, 1)
+	wallSwatchImg.BackgroundTransparency = 1
+	wallSwatchImg.ResampleMode = Enum.ResamplerMode.Pixelated
+	wallSwatchImg:SetAttribute("ZOffset", 8)
+	wallSwatchImg.Parent = wallSwatchFrame
 
 	local smallArrowBindings: { { img: ImageButton, key: string } } = {}
-	local function makeSmallArrowRow(parent: Instance, y: number, label: string, onStep: (delta: number) -> ())
+	local function makeSmallArrowRow(parent: Instance, y: number, prefix: string, label: string, onStep: (delta: number) -> ())
 		local prevBtn = Instance.new("ImageButton")
-		prevBtn.Name = label .. "Prev"
+		prevBtn.Name = prefix .. label .. "Prev"
 		prevBtn.Size = UDim2.fromOffset(13, 15)
 		prevBtn.Position = UDim2.fromOffset(48, y)
 		prevBtn.BackgroundTransparency = 1
@@ -1092,11 +1176,11 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		prevBtn.Parent = parent
 		table.insert(smallArrowBindings, { img = prevBtn, key = "cat_sm_prev" })
 
-		local txt = ClassicTheme.createLabel(parent, label .. "Lbl", label, UDim2.fromOffset(60, 15), UDim2.fromOffset(63, y), 10, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center)
+		local txt = ClassicTheme.createLabel(parent, prefix .. label .. "Lbl", label, UDim2.fromOffset(60, 15), UDim2.fromOffset(63, y), 10, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center)
 		txt:SetAttribute("ZOffset", 7)
 
 		local nextBtn = Instance.new("ImageButton")
-		nextBtn.Name = label .. "Next"
+		nextBtn.Name = prefix .. label .. "Next"
 		nextBtn.Size = UDim2.fromOffset(13, 15)
 		nextBtn.Position = UDim2.fromOffset(125, y)
 		nextBtn.BackgroundTransparency = 1
@@ -1109,37 +1193,53 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		nextBtn.MouseButton1Click:Connect(function() onStep(1) end)
 	end
 
-	local buyWallBtn = makeCatalogBuyBtn(spBox, "BuyWallBtn", 42, UDim2.fromOffset(8, 70), 8)
-	local wallCostLbl = ClassicTheme.createLabel(spBox, "WallCost", "3 Credits", UDim2.fromOffset(80, 14), UDim2.fromOffset(8, 94), 10, false, Color3.fromRGB(0, 0, 0))
+	local wallInfoLbl = ClassicTheme.createLabel(spBox, "WallInfoLbl", "Plain: Classic Plaster (1/18)", UDim2.fromOffset(132, 14), UDim2.fromOffset(8, 70), 9, false, Color3.fromRGB(48, 48, 48))
+	wallInfoLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	wallInfoLbl:SetAttribute("ZOffset", 7)
+
+	local buyWallBtn = makeCatalogBuyBtn(spBox, "BuyWallBtn", 44, UDim2.fromOffset(8, 92), 8)
+	local wallCostLbl = ClassicTheme.createLabel(spBox, "WallCost", "3 Credits", UDim2.fromOffset(80, 18), UDim2.fromOffset(58, 93), 10, false, Color3.fromRGB(0, 0, 0))
 	wallCostLbl:SetAttribute("ZOffset", 7)
 
 	-- Floor sub-header bar
 	local floorMidBar = Instance.new("Frame")
 	floorMidBar.Size = UDim2.fromOffset(146, 20)
-	floorMidBar.Position = UDim2.fromOffset(0, 118)
+	floorMidBar.Position = UDim2.fromOffset(0, 124)
 	floorMidBar.BackgroundColor3 = HEADER_GREY
 	floorMidBar.BorderSizePixel = 1
 	floorMidBar.BorderColor3 = Color3.fromRGB(0, 0, 0)
 	floorMidBar:SetAttribute("ZOffset", 6)
 	floorMidBar.Parent = spBox
-	local floorHdrLbl = ClassicTheme.createLabel(floorMidBar, "FloorHdr", "Floor", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), 11, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center)
-	floorHdrLbl:SetAttribute("ZOffset", 7)
+	ClassicTheme.createLabel(floorMidBar, "FloorHdr", "Floor", UDim2.fromScale(1, 1), UDim2.fromOffset(0, 0), 11, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center):SetAttribute("ZOffset", 7)
 
-	local floorSwatch = Instance.new("Frame")
-	floorSwatch.Name = "FloorSwatch"
-	floorSwatch.Size = UDim2.fromOffset(34, 34)
-	floorSwatch.Position = UDim2.fromOffset(8, 146)
-	floorSwatch.BackgroundColor3 = Color3.fromRGB(236, 212, 152)
-	floorSwatch.BorderSizePixel = 1
-	floorSwatch.BorderColor3 = Color3.fromRGB(0, 0, 0)
-	floorSwatch:SetAttribute("ZOffset", 7)
-	floorSwatch.Parent = spBox
+	-- Floor patterned 34x34 swatch
+	local floorSwatchFrame = Instance.new("Frame")
+	floorSwatchFrame.Name = "FloorSwatch"
+	floorSwatchFrame.Size = UDim2.fromOffset(34, 34)
+	floorSwatchFrame.Position = UDim2.fromOffset(8, 152)
+	floorSwatchFrame.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+	floorSwatchFrame.BorderSizePixel = 1
+	floorSwatchFrame.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	floorSwatchFrame:SetAttribute("ZOffset", 7)
+	floorSwatchFrame.Parent = spBox
 
-	local buyFloorBtn = makeCatalogBuyBtn(spBox, "BuyFloorBtn", 42, UDim2.fromOffset(8, 188), 8)
-	local floorCostLbl = ClassicTheme.createLabel(spBox, "FloorCost", "2 Credits", UDim2.fromOffset(80, 14), UDim2.fromOffset(8, 212), 10, false, Color3.fromRGB(0, 0, 0))
+	local floorSwatchImg = Instance.new("ImageLabel")
+	floorSwatchImg.Name = "FloorSwatchImg"
+	floorSwatchImg.Size = UDim2.fromScale(1, 1)
+	floorSwatchImg.BackgroundTransparency = 1
+	floorSwatchImg.ResampleMode = Enum.ResamplerMode.Pixelated
+	floorSwatchImg:SetAttribute("ZOffset", 8)
+	floorSwatchImg.Parent = floorSwatchFrame
+
+	local floorInfoLbl = ClassicTheme.createLabel(spBox, "FloorInfoLbl", "Plain: Classic Olive (1/12)", UDim2.fromOffset(132, 14), UDim2.fromOffset(8, 194), 9, false, Color3.fromRGB(48, 48, 48))
+	floorInfoLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	floorInfoLbl:SetAttribute("ZOffset", 7)
+
+	local buyFloorBtn = makeCatalogBuyBtn(spBox, "BuyFloorBtn", 44, UDim2.fromOffset(8, 216), 8)
+	local floorCostLbl = ClassicTheme.createLabel(spBox, "FloorCost", "2 Credits", UDim2.fromOffset(80, 18), UDim2.fromOffset(58, 217), 10, false, Color3.fromRGB(0, 0, 0))
 	floorCostLbl:SetAttribute("ZOffset", 7)
 
-	-- Right live virtual isometric room corner stage (`130x140` inside bordered frame, exact match to image-29.png!)
+	-- Right live virtual isometric room corner stage (`132x142`, exact match to image-29.png!)
 	local roomStage = Instance.new("Frame")
 	roomStage.Name = "VirtualRoomPreview"
 	roomStage.Size = UDim2.fromOffset(132, 142)
@@ -1181,12 +1281,12 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local spacesPreviewLbl = ClassicTheme.createLabel(
 		spBox,
 		"SpacesComboLbl",
-		"Classic Plaster · Oak Parquet",
-		UDim2.fromOffset(144, 34),
-		UDim2.fromOffset(150, 188),
+		"Wall: Plain Classic Plaster\nFloor: Plain Classic Olive",
+		UDim2.fromOffset(142, 46),
+		UDim2.fromOffset(151, 188),
 		9,
 		false,
-		Color3.fromRGB(52, 52, 52),
+		Color3.fromRGB(48, 48, 48),
 		Enum.TextXAlignment.Center
 	)
 	spacesPreviewLbl.TextWrapped = true
@@ -1197,8 +1297,8 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	-- =========================================================================
 	local plastoArea = Instance.new("Frame")
 	plastoArea.Name = "PlastoArea"
-	plastoArea.Size = UDim2.fromOffset(305, 344)
-	plastoArea.Position = UDim2.fromOffset(10, 94)
+	plastoArea.Size = UDim2.fromOffset(305, 342)
+	plastoArea.Position = UDim2.fromOffset(10, 92)
 	plastoArea.BackgroundTransparency = 1
 	plastoArea.Visible = false
 	plastoArea:SetAttribute("ZOffset", 5)
@@ -1207,8 +1307,8 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local plIntro = ClassicTheme.createLabel(
 		plastoArea,
 		"PlastoIntro",
-		"Introducing The Plastic Collection... Can you feel that 1970s vibe? Decorate with Plastic and add some colour to your life. Choose a colour that reflect your mood, or just pick your favourite shade.",
-		UDim2.fromOffset(298, 52),
+		"Introducing The Plastic Collection... Can you feel that 1970s vibe? Decorate with Plastic and add some colour to your life. Choose an item and pick your favourite shade.",
+		UDim2.fromOffset(298, 48),
 		UDim2.fromOffset(4, 2),
 		10,
 		false,
@@ -1219,8 +1319,8 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 
 	local plBox = Instance.new("Frame")
 	plBox.Name = "PlastoBox"
-	plBox.Size = UDim2.fromOffset(298, 252)
-	plBox.Position = UDim2.fromOffset(4, 68)
+	plBox.Size = UDim2.fromOffset(298, 256)
+	plBox.Position = UDim2.fromOffset(4, 62)
 	plBox.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	plBox.BorderSizePixel = 0
 	plBox:SetAttribute("ZOffset", 5)
@@ -1264,8 +1364,9 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	ClassicTheme.createLabel(plTopBar, "ChooseHdr", "Choose An Item", UDim2.fromOffset(132, 20), UDim2.fromOffset(0, 0), 10, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center):SetAttribute("ZOffset", 7)
 	ClassicTheme.createLabel(plTopBar, "PrevHdr", "Preview", UDim2.fromOffset(166, 20), UDim2.fromOffset(132, 0), 10, true, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center):SetAttribute("ZOffset", 7)
 
-	-- 3x2 Plasto shape selector buttons
+	-- 3x2 Plasto shape selector buttons with crisp active highlight border
 	local plastoShapeBgs: { Frame } = {}
+	local plastoShapeStrokes: { UIStroke } = {}
 	local plastoShapeBtns: { TextButton } = {}
 	for idx, shapeSpec in PLASTO_SHAPES do
 		local col = (idx - 1) % 3
@@ -1290,6 +1391,11 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		local sc = Instance.new("UICorner")
 		sc.CornerRadius = UDim.new(0, 5)
 		sc.Parent = sBg
+		local ss = Instance.new("UIStroke")
+		ss.Color = Color3.fromRGB(0, 0, 0)
+		ss.Thickness = 1
+		ss.Transparency = 1
+		ss.Parent = sBg
 
 		local sThumb = Instance.new("ImageLabel")
 		sThumb.BackgroundTransparency = 1
@@ -1298,6 +1404,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		sThumb.Parent = sBtn
 
 		table.insert(plastoShapeBgs, sBg)
+		table.insert(plastoShapeStrokes, ss)
 		table.insert(plastoShapeBtns, sBtn)
 	end
 
@@ -1321,7 +1428,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		cBtn.Name = "PlastoColor_" .. colSpec.id
 		cBtn.Text = ""
 		cBtn.Size = UDim2.fromOffset(26, 26)
-		cBtn.Position = UDim2.fromOffset(8 + col * 30, 144 + row * 32)
+		cBtn.Position = UDim2.fromOffset(8 + col * 30, 144 + row * 33)
 		cBtn.BackgroundTransparency = 1
 		cBtn.BorderSizePixel = 0
 		cBtn:SetAttribute("ZOffset", 7)
@@ -1353,10 +1460,10 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		plastoColorBtns[colSpec.id] = { btn = cBtn, img = cImg, ring = ring }
 	end
 
-	-- Right preview column inside PlastoBox (1:1 with image-35.png!)
+	-- Right preview column inside PlastoBox (1:1 with image-35.png, wrapped Name + Desc so zero text ever clips!)
 	local plStage = Instance.new("Frame")
-	plStage.Size = UDim2.fromOffset(152, 128)
-	plStage.Position = UDim2.fromOffset(140, 28)
+	plStage.Size = UDim2.fromOffset(150, 122)
+	plStage.Position = UDim2.fromOffset(140, 26)
 	plStage.BackgroundTransparency = 1
 	plStage:SetAttribute("ZOffset", 6)
 	plStage.Parent = plBox
@@ -1368,22 +1475,23 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	plastoPreviewImg:SetAttribute("ZOffset", 7)
 	plastoPreviewImg.Parent = plStage
 
-	local plastoNameLbl = ClassicTheme.createLabel(plBox, "PlastoName", "Chair", UDim2.fromOffset(154, 16), UDim2.fromOffset(138, 164), 11, true, Color3.fromRGB(0, 0, 0))
+	local plastoNameLbl = ClassicTheme.createLabel(plBox, "PlastoName", "Chair", UDim2.fromOffset(154, 26), UDim2.fromOffset(138, 152), 11, true, Color3.fromRGB(0, 0, 0))
+	plastoNameLbl.TextWrapped = true
 	plastoNameLbl:SetAttribute("ZOffset", 7)
-	local plastoDescLbl = ClassicTheme.createLabel(plBox, "PlastoDesc", "Hip plastic furniture", UDim2.fromOffset(154, 30), UDim2.fromOffset(138, 180), 10, false, Color3.fromRGB(32, 32, 32))
+	local plastoDescLbl = ClassicTheme.createLabel(plBox, "PlastoDesc", "Hip plastic furniture", UDim2.fromOffset(154, 34), UDim2.fromOffset(138, 180), 10, false, Color3.fromRGB(32, 32, 32))
 	plastoDescLbl.TextWrapped = true
 	plastoDescLbl:SetAttribute("ZOffset", 7)
-	local plastoPriceLbl = ClassicTheme.createLabel(plBox, "PlastoPrice", "3 Credits", UDim2.fromOffset(80, 18), UDim2.fromOffset(138, 224), 10, false, Color3.fromRGB(0, 0, 0))
+	local plastoPriceLbl = ClassicTheme.createLabel(plBox, "PlastoPrice", "3 Credits", UDim2.fromOffset(88, 20), UDim2.fromOffset(138, 224), 10, false, Color3.fromRGB(0, 0, 0))
 	plastoPriceLbl:SetAttribute("ZOffset", 7)
-	local plastoBuyBtn = makeCatalogBuyBtn(plBox, "PlastoBuyBtn", 46, UDim2.fromOffset(244, 222), 8)
+	local plastoBuyBtn = makeCatalogBuyBtn(plBox, "PlastoBuyBtn", 46, UDim2.fromOffset(244, 224), 8)
 
 	-- =========================================================================
-	-- 4. TROPHIES ENGRAVED TROPHY BUILDER (1:1 match to image-36.png!)
+	-- 4. TROPHIES ENGRAVED TROPHY BUILDER (1:1 match to image-36.png & ctlg_trophies.window!)
 	-- =========================================================================
 	local trophiesArea = Instance.new("Frame")
 	trophiesArea.Name = "TrophiesArea"
-	trophiesArea.Size = UDim2.fromOffset(305, 344)
-	trophiesArea.Position = UDim2.fromOffset(10, 94)
+	trophiesArea.Size = UDim2.fromOffset(305, 342)
+	trophiesArea.Position = UDim2.fromOffset(10, 92)
 	trophiesArea.BackgroundTransparency = 1
 	trophiesArea.Visible = false
 	trophiesArea:SetAttribute("ZOffset", 5)
@@ -1392,15 +1500,15 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local trPrevBtn = Instance.new("ImageButton")
 	trPrevBtn.Name = "TrophyPrev"
 	trPrevBtn.Size = UDim2.fromOffset(30, 30)
-	trPrevBtn.Position = UDim2.fromOffset(4, 34)
+	trPrevBtn.Position = UDim2.fromOffset(2, 34)
 	trPrevBtn.BackgroundTransparency = 1
 	trPrevBtn.ResampleMode = Enum.ResamplerMode.Pixelated
 	trPrevBtn:SetAttribute("ZOffset", 7)
 	trPrevBtn.Parent = trophiesArea
 
 	local trStage = Instance.new("Frame")
-	trStage.Size = UDim2.fromOffset(74, 88)
-	trStage.Position = UDim2.fromOffset(34, 6)
+	trStage.Size = UDim2.fromOffset(74, 86)
+	trStage.Position = UDim2.fromOffset(32, 4)
 	trStage.BackgroundTransparency = 1
 	trStage:SetAttribute("ZOffset", 6)
 	trStage.Parent = trophiesArea
@@ -1415,16 +1523,30 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local trNextBtn = Instance.new("ImageButton")
 	trNextBtn.Name = "TrophyNext"
 	trNextBtn.Size = UDim2.fromOffset(30, 30)
-	trNextBtn.Position = UDim2.fromOffset(108, 34)
+	trNextBtn.Position = UDim2.fromOffset(106, 34)
 	trNextBtn.BackgroundTransparency = 1
 	trNextBtn.ResampleMode = Enum.ResamplerMode.Pixelated
 	trNextBtn:SetAttribute("ZOffset", 7)
 	trNextBtn.Parent = trophiesArea
 
+	local trophyModelLbl = ClassicTheme.createLabel(
+		trophiesArea,
+		"TrophyModelLbl",
+		"Gold Trophy",
+		UDim2.fromOffset(134, 14),
+		UDim2.fromOffset(2, 92),
+		9,
+		true,
+		Color3.fromRGB(32, 32, 32),
+		Enum.TextXAlignment.Center
+	)
+	trophyModelLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	trophyModelLbl:SetAttribute("ZOffset", 6)
+
 	-- 3 Gold / Silver / Bronze ribbon seals directly below the trophy (image-36.png!)
 	local ribbonsImg = Instance.new("ImageLabel")
 	ribbonsImg.Size = UDim2.fromOffset(94, 11)
-	ribbonsImg.Position = UDim2.fromOffset(18, 126)
+	ribbonsImg.Position = UDim2.fromOffset(18, 132)
 	ribbonsImg.BackgroundTransparency = 1
 	ribbonsImg.ResampleMode = Enum.ResamplerMode.Pixelated
 	ribbonsImg:SetAttribute("ZOffset", 6)
@@ -1443,7 +1565,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		sBtn.Name = "TrophyMetal_" .. spec.id
 		sBtn.Text = ""
 		sBtn.Size = UDim2.fromOffset(26, 26)
-		sBtn.Position = UDim2.fromOffset(spec.x, 104)
+		sBtn.Position = UDim2.fromOffset(spec.x, 110)
 		sBtn.BackgroundTransparency = 1
 		sBtn.BorderSizePixel = 0
 		sBtn:SetAttribute("ZOffset", 7)
@@ -1479,9 +1601,9 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local trCopy = ClassicTheme.createLabel(
 		trophiesArea,
 		"TrophyCopy",
-		"Reward your Habbo friends, or yourself with one of our fabulous glittering array of bronze, silver and gold trophies.\n\nFirst choose the trophy model (click on the arrows to see all the different styles) and then the metal (click on the seal below the trophy). Type your inscription below and we'll engrave it on the trophy along with your name and today's date.",
-		UDim2.fromOffset(156, 146),
-		UDim2.fromOffset(146, 2),
+		"Reward your Habbo friends or yourself with a bronze, silver or gold trophy.\n\nChoose a model with the arrows, pick the metal below, then type your inscription and we'll engrave it with your name and today's date.",
+		UDim2.fromOffset(158, 142),
+		UDim2.fromOffset(142, 4),
 		9,
 		false,
 		Color3.fromRGB(0, 0, 0)
@@ -1494,18 +1616,18 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		"TrophyNoteLbl",
 		"Type your inscription CAREFULLY, it's permanent!",
 		UDim2.fromOffset(296, 16),
-		UDim2.fromOffset(6, 164),
+		UDim2.fromOffset(6, 160),
 		10,
 		false,
 		Color3.fromRGB(0, 0, 0)
 	)
 	trNoteLbl:SetAttribute("ZOffset", 6)
 
-	-- Rounded engraved inscription TextBox (1:1 with image-36.png!)
+	-- Rounded engraved inscription TextBox with authentic date + signature (1:1 ctlg_trophies.window!)
 	local noteWrap = Instance.new("Frame")
 	noteWrap.Name = "InscriptionWrap"
-	noteWrap.Size = UDim2.fromOffset(296, 98)
-	noteWrap.Position = UDim2.fromOffset(4, 186)
+	noteWrap.Size = UDim2.fromOffset(296, 102)
+	noteWrap.Position = UDim2.fromOffset(4, 182)
 	noteWrap.BackgroundColor3 = Color3.fromRGB(223, 223, 223)
 	noteWrap.BorderSizePixel = 0
 	noteWrap:SetAttribute("ZOffset", 5)
@@ -1522,7 +1644,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 
 	local trophyNoteBox = Instance.new("TextBox")
 	trophyNoteBox.Name = "TrophyInscription"
-	trophyNoteBox.Size = UDim2.fromOffset(276, 62)
+	trophyNoteBox.Size = UDim2.fromOffset(276, 66)
 	trophyNoteBox.Position = UDim2.fromOffset(10, 8)
 	trophyNoteBox.BackgroundTransparency = 1
 	trophyNoteBox.BorderSizePixel = 0
@@ -1540,39 +1662,54 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	trophyNoteBox:SetAttribute("ZOffset", 7)
 	trophyNoteBox.Parent = noteWrap
 
-	local localName = if Players.LocalPlayer ~= nil then Players.LocalPlayer.Name else "Habbo"
-	local sigLbl = ClassicTheme.createLabel(
-		noteWrap,
-		"TrophySignature",
-		"- " .. localName,
-		UDim2.fromOffset(140, 14),
-		UDim2.fromOffset(142, 70),
-		10,
-		true,
-		Color3.fromRGB(0, 0, 0),
-		Enum.TextXAlignment.Right
-	)
-	sigLbl:SetAttribute("ZOffset", 7)
-
 	local sigLine = Instance.new("Frame")
 	sigLine.Size = UDim2.new(1, -20, 0, 1)
-	sigLine.Position = UDim2.fromOffset(10, 86)
+	sigLine.Position = UDim2.fromOffset(10, 78)
 	sigLine.BackgroundColor3 = Color3.fromRGB(148, 148, 148)
 	sigLine.BorderSizePixel = 0
 	sigLine:SetAttribute("ZOffset", 6)
 	sigLine.Parent = noteWrap
 
-	local trophyPriceLbl = ClassicTheme.createLabel(trophiesArea, "TrophyPrice", "15 Credits", UDim2.fromOffset(110, 18), UDim2.fromOffset(116, 304), 11, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center)
+	local todayStr = os.date("%d-%m-%Y")
+	local dateLbl = ClassicTheme.createLabel(
+		noteWrap,
+		"TrophyDate",
+		tostring(todayStr),
+		UDim2.fromOffset(92, 14),
+		UDim2.fromOffset(12, 83),
+		10,
+		true,
+		Color3.fromRGB(51, 51, 51),
+		Enum.TextXAlignment.Left
+	)
+	dateLbl:SetAttribute("ZOffset", 7)
+
+	local localName = if Players.LocalPlayer ~= nil then Players.LocalPlayer.Name else "Habbo"
+	local sigLbl = ClassicTheme.createLabel(
+		noteWrap,
+		"TrophySignature",
+		"- " .. localName,
+		UDim2.fromOffset(168, 14),
+		UDim2.fromOffset(116, 83),
+		10,
+		true,
+		Color3.fromRGB(51, 51, 51),
+		Enum.TextXAlignment.Right
+	)
+	sigLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	sigLbl:SetAttribute("ZOffset", 7)
+
+	local trophyPriceLbl = ClassicTheme.createLabel(trophiesArea, "TrophyPrice", "15 Credits", UDim2.fromOffset(110, 20), UDim2.fromOffset(118, 298), 11, false, Color3.fromRGB(0, 0, 0), Enum.TextXAlignment.Center)
 	trophyPriceLbl:SetAttribute("ZOffset", 6)
-	local trophyBuyBtn = makeCatalogBuyBtn(trophiesArea, "TrophyBuyBtn", 48, UDim2.fromOffset(252, 302), 8)
+	local trophyBuyBtn = makeCatalogBuyBtn(trophiesArea, "TrophyBuyBtn", 48, UDim2.fromOffset(252, 298), 8)
 
 	-- =========================================================================
 	-- 5. STANDARD FURNITURE & RARES 2-COLUMN PAGE (1:1 match to images 30, 32, 33, 34, 37!)
 	-- =========================================================================
 	local furniArea = Instance.new("Frame")
 	furniArea.Name = "FurniArea"
-	furniArea.Size = UDim2.fromOffset(305, 344)
-	furniArea.Position = UDim2.fromOffset(10, 94)
+	furniArea.Size = UDim2.fromOffset(305, 342)
+	furniArea.Position = UDim2.fromOffset(10, 92)
 	furniArea.BackgroundTransparency = 1
 	furniArea:SetAttribute("ZOffset", 4)
 	furniArea.Parent = page
@@ -1595,7 +1732,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		"SelectHdr",
 		"Select product:",
 		UDim2.fromOffset(132, 16),
-		UDim2.fromOffset(4, 48),
+		UDim2.fromOffset(4, 46),
 		10,
 		true,
 		Color3.fromRGB(0, 0, 0)
@@ -1606,7 +1743,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local gridFrame = Instance.new("Frame")
 	gridFrame.Name = "ProductGrid"
 	gridFrame.Size = UDim2.fromOffset(128, 212)
-	gridFrame.Position = UDim2.fromOffset(4, 66)
+	gridFrame.Position = UDim2.fromOffset(4, 64)
 	gridFrame.BackgroundTransparency = 1
 	gridFrame.BorderSizePixel = 0
 	gridFrame:SetAttribute("ZOffset", 5)
@@ -1651,7 +1788,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	local pageNavWrap = Instance.new("Frame")
 	pageNavWrap.Name = "PageNav"
 	pageNavWrap.Size = UDim2.fromOffset(126, 36)
-	pageNavWrap.Position = UDim2.fromOffset(4, 286)
+	pageNavWrap.Position = UDim2.fromOffset(4, 284)
 	pageNavWrap.BackgroundTransparency = 1
 	pageNavWrap.Visible = false
 	pageNavWrap:SetAttribute("ZOffset", 6)
@@ -1692,7 +1829,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 	-- Right Column: Teaser when unselected, Frameless 1:1 preview + single cat_price_box when selected!
 	local prevCol = Instance.new("Frame")
 	prevCol.Name = "PreviewCol"
-	prevCol.Size = UDim2.fromOffset(164, 294)
+	prevCol.Size = UDim2.fromOffset(164, 292)
 	prevCol.Position = UDim2.fromOffset(138, 46)
 	prevCol.BackgroundTransparency = 1
 	prevCol:SetAttribute("ZOffset", 5)
@@ -1745,7 +1882,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		"TeaserHint",
 		"Click on the item you want\nfor more information.",
 		UDim2.fromOffset(160, 34),
-		UDim2.fromOffset(2, 238),
+		UDim2.fromOffset(2, 236),
 		10,
 		false,
 		Color3.fromRGB(0, 0, 0),
@@ -1765,8 +1902,8 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 
 	local stageBox = Instance.new("Frame")
 	stageBox.Name = "PreviewStage"
-	stageBox.Size = UDim2.fromOffset(160, 150)
-	stageBox.Position = UDim2.fromOffset(2, 16)
+	stageBox.Size = UDim2.fromOffset(160, 148)
+	stageBox.Position = UDim2.fromOffset(2, 14)
 	stageBox.BackgroundTransparency = 1
 	stageBox.BorderSizePixel = 0
 	stageBox:SetAttribute("ZOffset", 5)
@@ -1783,21 +1920,21 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		previewBox,
 		"PreviewName",
 		"Bronze Trophy",
-		UDim2.fromOffset(156, 16),
-		UDim2.fromOffset(6, 184),
+		UDim2.fromOffset(156, 26),
+		UDim2.fromOffset(4, 170),
 		11,
 		true,
 		Color3.fromRGB(0, 0, 0)
 	)
-	previewName.TextTruncate = Enum.TextTruncate.AtEnd
+	previewName.TextWrapped = true
 	previewName:SetAttribute("ZOffset", 6)
 
 	local previewDesc = ClassicTheme.createLabel(
 		previewBox,
 		"PreviewDesc",
 		"A weighty award",
-		UDim2.fromOffset(156, 36),
-		UDim2.fromOffset(6, 200),
+		UDim2.fromOffset(156, 38),
+		UDim2.fromOffset(4, 198),
 		10,
 		false,
 		Color3.fromRGB(16, 16, 16)
@@ -1845,6 +1982,8 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		_selectedDefId = nil,
 		_credits = 200,
 		_tabButtons = tabButtons,
+		_tabsWrap = tabsWrap,
+		_activeTabBridge = activeTabBridge,
 		_headlineImg = headlineImg,
 		_frontpageArea = frontpageArea,
 		_spacesArea = spacesArea,
@@ -1868,10 +2007,14 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		_priceLabel = priceLabel,
 		_buyBtn = buyBtn,
 		_slotDefIds = {},
-		_wallIdx = 1,
-		_floorIdx = 1,
-		_wallSwatch = wallSwatch,
-		_floorSwatch = floorSwatch,
+		_wallPatIdx = 1,
+		_wallColIdx = 1,
+		_floorPatIdx = 1,
+		_floorColIdx = 1,
+		_wallSwatchImg = wallSwatchImg,
+		_floorSwatchImg = floorSwatchImg,
+		_wallInfoLbl = wallInfoLbl,
+		_floorInfoLbl = floorInfoLbl,
 		_roomWallL = roomWallL,
 		_roomWallR = roomWallR,
 		_roomFloor = roomFloor,
@@ -1879,6 +2022,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		_plastoShapeIdx = 1,
 		_plastoColorId = "white",
 		_plastoShapeBgs = plastoShapeBgs,
+		_plastoShapeStrokes = plastoShapeStrokes,
 		_plastoColorBtns = plastoColorBtns,
 		_plastoPreviewImg = plastoPreviewImg,
 		_plastoNameLbl = plastoNameLbl,
@@ -1887,6 +2031,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		_trophyModelIdx = 1,
 		_trophyMetal = "gold",
 		_trophyPreviewImg = trophyPreviewImg,
+		_trophyModelLbl = trophyModelLbl,
 		_trophyPriceLbl = trophyPriceLbl,
 		_trophySealRings = trophySealRings,
 		_trophyNoteBox = trophyNoteBox,
@@ -1902,6 +2047,7 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 			return
 		end
 		self._catPagesHydrated = true
+		RealV7SpriteCache.applySprite(pageBottomImg, "cat_pages", "cat_page_btm")
 		RealV7SpriteCache.applySprite(fpCoins, "cat_pages", "cat_fp_coins")
 		RealV7SpriteCache.applySprite(pagePrevBtn, "cat_pages", "cat_page_prev")
 		RealV7SpriteCache.applySprite(pageNextBtn, "cat_pages", "cat_page_next")
@@ -1921,6 +2067,11 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 			RealV7SpriteCache.applySprite(seal.img, "cat_pages", "cat_trophy_seal", seal.rgb)
 		end
 	end
+
+	-- Keep seamless active-tab paper bridge synced on right-drawer scroll
+	tabsWrap:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		syncActiveTabBridge(self)
+	end)
 
 	-- Wire right-hand drawer tabs
 	for tabName, btn in tabButtons do
@@ -1965,34 +2116,45 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		end
 	end)
 
-	-- Wire Spaces stepper arrows & Buy Wall / Buy Floor buttons
-	local function stepWall(delta: number)
-		local n = #RoomStyles.WallOrder
-		self._wallIdx = ((self._wallIdx - 1 + delta) % n) + 1
+	-- Wire Spaces INDEPENDENT Pattern & Colour steppers across ALL 19 Wall & 6 Floor patterns!
+	local function stepWallPattern(delta: number)
+		local n = #RoomStyles.WallPatterns
+		self._wallPatIdx = ((self._wallPatIdx - 1 + delta) % n) + 1
+		self._wallColIdx = 1
 		refreshSpacesPreview(self)
 	end
-	local function stepFloor(delta: number)
-		local n = #RoomStyles.FloorOrder
-		self._floorIdx = ((self._floorIdx - 1 + delta) % n) + 1
+	local function stepWallColour(delta: number)
+		local pat = RoomStyles.WallPatterns[self._wallPatIdx] or RoomStyles.WallPatterns[1]
+		local n = #pat.colors
+		self._wallColIdx = ((self._wallColIdx - 1 + delta) % n) + 1
 		refreshSpacesPreview(self)
 	end
-	makeSmallArrowRow(spBox, 28, "Pattern", stepWall)
-	makeSmallArrowRow(spBox, 48, "Colour", stepWall)
-	makeSmallArrowRow(spBox, 146, "Pattern", stepFloor)
-	makeSmallArrowRow(spBox, 166, "Colour", stepFloor)
+	local function stepFloorPattern(delta: number)
+		local n = #RoomStyles.FloorPatterns
+		self._floorPatIdx = ((self._floorPatIdx - 1 + delta) % n) + 1
+		self._floorColIdx = 1
+		refreshSpacesPreview(self)
+	end
+	local function stepFloorColour(delta: number)
+		local pat = RoomStyles.FloorPatterns[self._floorPatIdx] or RoomStyles.FloorPatterns[1]
+		local n = #pat.colors
+		self._floorColIdx = ((self._floorColIdx - 1 + delta) % n) + 1
+		refreshSpacesPreview(self)
+	end
+
+	makeSmallArrowRow(spBox, 28, "Wall", "Pattern", stepWallPattern)
+	makeSmallArrowRow(spBox, 48, "Wall", "Colour", stepWallColour)
+	makeSmallArrowRow(spBox, 152, "Floor", "Pattern", stepFloorPattern)
+	makeSmallArrowRow(spBox, 172, "Floor", "Colour", stepFloorColour)
 
 	buyWallBtn.MouseButton1Click:Connect(function()
-		local wallId = RoomStyles.WallOrder[self._wallIdx]
-		if wallId ~= nil then
-			callbacks.onApplyWall(wallId)
-		end
+		local _, col = getActiveSpacesWall(self)
+		callbacks.onApplyWall(col.styleId)
 	end)
 
 	buyFloorBtn.MouseButton1Click:Connect(function()
-		local floorId = RoomStyles.FloorOrder[self._floorIdx]
-		if floorId ~= nil then
-			callbacks.onApplyFloor(floorId)
-		end
+		local _, col = getActiveSpacesFloor(self)
+		callbacks.onApplyFloor(col.styleId)
 	end)
 
 	-- Wire Plasto shape selector, colour swatches & Buy button
@@ -2032,7 +2194,6 @@ function CatalogWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: C
 		local capMetal = metalKey :: ("gold" | "silver" | "bronze")
 		sBtn.MouseButton1Click:Connect(function()
 			self._trophyMetal = capMetal
-			-- Selecting a metal switches to the 3-metal Classic Habbo Trophy if currently on a single-metal model
 			if not (TROPHY_MODELS[self._trophyModelIdx] and TROPHY_MODELS[self._trophyModelIdx].hasMetals) then
 				self._trophyModelIdx = 1
 			end

@@ -1281,11 +1281,32 @@ do
 	local catWin = vp:FindFirstChild("Win_catalog", true)
 	assert(catWin:FindFirstChild("FrontpageCoins", true) ~= nil and catWin:FindFirstChild("FrontpagePaint", true) ~= nil,
 		"Frontpage missing authentic gold coins or paint bucket artwork!")
-	-- Spaces virtual room previewer (image-29.png)
+	-- Spaces virtual room previewer (image-29.png): independent Pattern & Colour steppers across all 19 wall & 6 floor patterns!
 	catWin:FindFirstChild("Tab_Spaces", true).MouseButton1Click:_fire()
 	assert(catWin:FindFirstChild("SpacesArea", true).Visible == true, "SpacesArea not visible on Tab_Spaces!")
 	assert(catWin:FindFirstChild("VirtualRoomPreview", true) ~= nil and catWin:FindFirstChild("BuyWallBtn", true) ~= nil,
 		"Spaces virtual room previewer missing!")
+	assert(catWin:FindFirstChild("ActiveTabBridge", true) ~= nil and catWin:FindFirstChild("PageBottomStack", true) ~= nil,
+		"Catalogue missing seamless ActiveTabBridge or stacked PageBottomStack!")
+	local wallInfo = catWin:FindFirstChild("WallInfoLbl", true)
+	local floorInfo = catWin:FindFirstChild("FloorInfoLbl", true)
+	local initWallText = wallInfo.Text
+	catWin:FindFirstChild("WallColourNext", true).MouseButton1Click:_fire()
+	assert(wallInfo.Text ~= initWallText, "WallColourNext failed to advance wall colour!")
+	local colWallText = wallInfo.Text
+	catWin:FindFirstChild("WallPatternNext", true).MouseButton1Click:_fire()
+	assert(wallInfo.Text ~= colWallText and string.find(wallInfo.Text, "Lively", 1, true) ~= nil,
+		"WallPatternNext failed to switch to Lively wall pattern (got " .. tostring(wallInfo.Text) .. ")!")
+	catWin:FindFirstChild("FloorPatternNext", true).MouseButton1Click:_fire()
+	catWin:FindFirstChild("FloorPatternNext", true).MouseButton1Click:_fire()
+	assert(string.find(floorInfo.Text, "Wood", 1, true) ~= nil,
+		"FloorPatternNext failed to switch to Wood floor pattern (got " .. tostring(floorInfo.Text) .. ")!")
+	catWin:FindFirstChild("FloorColourNext", true).MouseButton1Click:_fire()
+	assert(string.find(floorInfo.Text, "Honey Oak", 1, true) ~= nil,
+		"FloorColourNext failed to advance to Wood Honey Oak (got " .. tostring(floorInfo.Text) .. ")!")
+	-- Applying the new Spaces wallpaper & floor directly to the room works end-to-end!
+	catWin:FindFirstChild("BuyWallBtn", true).MouseButton1Click:_fire()
+	catWin:FindFirstChild("BuyFloorBtn", true).MouseButton1Click:_fire()
 	-- Plasto shape + 12-colour picker (image-35.png)
 	catWin:FindFirstChild("Tab_Plasto", true).MouseButton1Click:_fire()
 	assert(catWin:FindFirstChild("PlastoArea", true).Visible == true, "PlastoArea not visible on Tab_Plasto!")

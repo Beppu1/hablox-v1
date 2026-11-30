@@ -19,6 +19,7 @@ local TextChatService = game:GetService("TextChatService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ChatLogic = require(Shared.Social.ChatLogic)
+local RoomStyles = require(Shared.Config.RoomStyles)
 
 local CameraController = require(script.Parent.Render.CameraController)
 local RealV7SpriteCache = require(script.Parent.Render.RealV7SpriteCache)
@@ -496,7 +497,8 @@ catalogWindow = CatalogWindow.new(windowManager, {
 			return
 		end
 		net:sendSetRoomStyle(wallId, nil)
-		toolbar:showNotice("Applied wallpaper #" .. wallId .. "!")
+		local wpDef = RoomStyles.WallStyles[wallId]
+		toolbar:showNotice("Applied " .. (if wpDef ~= nil then wpDef.name else ("wallpaper #" .. wallId)) .. "!")
 	end,
 	onApplyFloor = function(floorId: string)
 		if currentRoomId == nil or not canModifyCurrentRoom() then
@@ -504,7 +506,8 @@ catalogWindow = CatalogWindow.new(windowManager, {
 			return
 		end
 		net:sendSetRoomStyle(nil, floorId)
-		toolbar:showNotice("Applied floor #" .. floorId .. "!")
+		local flDef = RoomStyles.FloorStyles[floorId]
+		toolbar:showNotice("Applied " .. (if flDef ~= nil then flDef.name else ("floor #" .. floorId)) .. "!")
 	end,
 })
 

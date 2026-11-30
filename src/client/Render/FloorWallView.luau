@@ -36,6 +36,7 @@ export type FloorWallViewInstance = {
 	setStyles: (self: FloorWallViewInstance, wallId: string, floorId: string) -> (),
 	setHoverTile: (self: FloorWallViewInstance, x: number?, y: number?, z: number?, stageX: number?, stageY: number?) -> (),
 	updateHiliter: (self: FloorWallViewInstance, stageX: number?, stageY: number?, zoom: number?) -> (),
+	setFootprintHighlight: (self: FloorWallViewInstance, tiles: { { sx: number, sy: number } }?, valid: boolean, zoom: number?) -> (),
 	clear: (self: FloorWallViewInstance) -> (),
 	destroy: (self: FloorWallViewInstance) -> (),
 }
@@ -45,6 +46,7 @@ type FloorWallViewState = {
 	_wallLayer: Frame,
 	_floorLayer: Frame,
 	_hoverLabel: ImageLabel?,
+	_footprintLabels: { ImageLabel },
 	_geom: RoomGeometry.BuiltRoomGeometry?,
 	_zoom: number,
 	_wallId: string,
@@ -128,11 +130,27 @@ function FloorWallView.new(_pool: any, stageFrame: Frame): FloorWallViewInstance
 	RealV7SpriteCache.applySprite(hover, "room_arch", "blockhilite")
 	hover.Parent = floorLayer
 
+	local footprintLabels: { ImageLabel } = {}
+	for i = 1, 6 do
+		local fp = Instance.new("ImageLabel")
+		fp.Name = "FootprintHighlight_" .. tostring(i)
+		fp.BackgroundTransparency = 1
+		fp.BorderSizePixel = 0
+		fp.ScaleType = Enum.ScaleType.Stretch
+		fp.ResampleMode = Enum.ResamplerMode.Pixelated
+		fp.Visible = false
+		fp.ZIndex = 49100 + i
+		RealV7SpriteCache.applySprite(fp, "room_arch", "blockhilite")
+		fp.Parent = floorLayer
+		table.insert(footprintLabels, fp)
+	end
+
 	local self: FloorWallViewState = {
 		_parent = stageFrame,
 		_wallLayer = wallLayer,
 		_floorLayer = floorLayer,
 		_hoverLabel = hover,
+		_footprintLabels = footprintLabels,
 		_geom = nil,
 		_zoom = 1,
 		_wallId = "201",
@@ -148,8 +166,16 @@ function FloorWallView.clear(self: FloorWallViewState)
 	for _, child in ipairs(self._wallLayer:GetChildren()) do
 		child:Destroy()
 	end
+	local keepSet: { [Instance]: boolean } = {}
+	if self._hoverLabel ~= nil then
+		keepSet[self._hoverLabel] = true
+	end
+	for _, fp in ipairs(self._footprintLabels) do
+		keepSet[fp] = true
+		fp.Visible = false
+	end
 	for _, child in ipairs(self._floorLayer:GetChildren()) do
-		if child ~= self._hoverLabel then
+		if not keepSet[child] then
 			child:Destroy()
 		end
 	end
@@ -583,6 +609,35 @@ function FloorWallView.updateHiliter(
 	self._hoverStageX = stageX
 	self._hoverStageY = stageY
 	updateHoverGeometry(self)
+end
+
+function FloorWallView.setFootprintHighlight(
+	self: FloorWallViewState,
+	tiles: { { sx: number, sy: number } }?,
+	valid: boolean,
+	zoom: number?
+)
+	if zoom ~= nil then
+		self._zoom = zoom
+	end
+	local rect = RealV7SpriteCache.getRect("room_arch", "blockhilite")
+	local tint = if valid then Color3.fromRGB(110, 255, 130) else Color3.fromRGB(255, 92, 92)
+	local z = self._zoom
+	local count = if tiles ~= nil then #tiles else 0
+	for i, fp in ipairs(self._footprintLabels) do
+		if rect ~= nil and tiles ~= nil and i <= count then
+			local t = tiles[i]
+			fp.ImageColor3 = tint
+			fp.Position = UDim2.fromOffset(
+				math.round((t.sx - rect.ax) * z),
+				math.round((t.sy - rect.ay) * z)
+			)
+			fp.Size = UDim2.fromOffset(math.round(rect.w * z), math.round(rect.h * z))
+			fp.Visible = true
+		else
+			fp.Visible = false
+		end
+	end
 end
 
 function FloorWallView.destroy(self: FloorWallViewState)

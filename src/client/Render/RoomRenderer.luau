@@ -544,8 +544,12 @@ function RoomRenderer.pickFurniAtScreen(self: RendererState, screenX: number, sc
 		if fv:hitTestStage(stageX, stageY) then
 			local def = FurniCatalog.get(fv.defId)
 			local isRug = def ~= nil and def.isRug
-			-- 3D furniture on top of a rug always wins over the rug underneath
-			local depth = fv.x + fv.y + fv.z * 0.25 + (if isRug then -100 else 0)
+			-- Prefer exact rendered DepthSortEngine ZIndex (front-most & top-stacked item always wins!),
+			-- falling back cleanly to isometric depth + z height before first render pass.
+			local rz = fv:getRenderZIndex()
+			local depth = if rz >= 0
+				then rz + (if isRug then -100000 else 0)
+				else fv.x + fv.y + fv.z * 2.0 + (if isRug then -100 else 0)
 			if depth > bestDepth then
 				bestDepth = depth
 				bestId = fid
@@ -716,7 +720,7 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 		av:render(self._camera.zoom, zIndex)
 	end
 
-	-- Placement / Move Ghost preview rendered cleanly on top of hovered tile
+	-- Placement / Move Ghost preview rendered cleanly on top of hovered tile + multi-tile footprint highlights!
 	local gs = self._ghostState
 	local gv = self._ghostView
 	if gs ~= nil and gv ~= nil then
@@ -740,22 +744,39 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 				gs.hoverY = self._hoverY
 				gs.valid = ok
 				gs.resolvedZ = resolvedZ
+				local previewZ = if ok then resolvedZ else (hm:getHeight(self._hoverX, self._hoverY) or 0)
 				gv:setVisible(true)
 				gv:setGhostValid(ok)
 				gv:updateData({
 					x = self._hoverX,
 					y = self._hoverY,
-					z = if ok then resolvedZ else (hm:getHeight(self._hoverX, self._hoverY) or 0),
+					z = previewZ,
 					dir = gs.dir,
 				})
 				gv:render(self._camera.zoom, DepthSortEngine.overlayZIndex(60))
+
+				-- Highlight EVERY tile of the rotated multi-tile footprint green (valid) or red (blocked)
+				-- at exact previewZ (so stacking onto tables highlights right on the tabletop)!
+				local fpTiles = FurniPlacement.getFootprintTiles(self._hoverX, self._hoverY, def.width, def.length, gs.dir)
+				local hlCoords: { { sx: number, sy: number } } = {}
+				for _, ft in ipairs(fpTiles) do
+					local tileZ = if ok then previewZ else (hm:getHeight(ft.x, ft.y) or previewZ)
+					local fsx, fsy = IsoCoord.gridToStage(ft.x, ft.y, tileZ)
+					table.insert(hlCoords, { sx = fsx, sy = fsy })
+				end
+				self._floorWallView:setFootprintHighlight(hlCoords, ok, self._camera.zoom)
+			else
+				self._floorWallView:setFootprintHighlight(nil, false, self._camera.zoom)
 			end
 		else
 			gs.hoverX = nil
 			gs.hoverY = nil
 			gs.valid = false
 			gv:setVisible(false)
+			self._floorWallView:setFootprintHighlight(nil, false, self._camera.zoom)
 		end
+	else
+		self._floorWallView:setFootprintHighlight(nil, false, self._camera.zoom)
 	end
 end
 

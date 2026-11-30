@@ -30,6 +30,7 @@ export type FurniViewInstance = {
 	setGhostValid: (self: FurniViewInstance, valid: boolean) -> (),
 	setVisible: (self: FurniViewInstance, visible: boolean) -> (),
 	getBounds3D: (self: FurniViewInstance) -> (number, number, number, number, number, number),
+	getRenderZIndex: (self: FurniViewInstance) -> number,
 	hitTestStage: (self: FurniViewInstance, stageX: number, stageY: number) -> boolean,
 	render: (self: FurniViewInstance, zoom: number, baseZIndex: number) -> (),
 	destroy: (self: FurniViewInstance) -> (),
@@ -214,6 +215,10 @@ function FurniView.getBounds3D(self: FurniViewState): (number, number, number, n
 	return self.x, self.x + w, self.y, self.y + l, self.z, topZ
 end
 
+function FurniView.getRenderZIndex(self: FurniViewState): number
+	return self._lastBaseZ
+end
+
 function FurniView.hitTestStage(self: FurniViewState, stageX: number, stageY: number): boolean
 	if not self._visible or self._isGhost then
 		return false
@@ -271,9 +276,10 @@ function FurniView.render(self: FurniViewState, zoom: number, baseZIndex: number
 
 	local rect = self._rect
 	if rect ~= nil then
-		-- Shockwave furni tile origin is top-left of the 64x32 tile bounding box = (-32, -16) from IsoCoord diamond center
+		-- Shockwave furni regPoint (ax, ay) is anchored at the tile's left-center origin (-32, 0)
+		-- relative to IsoCoord's (64x32) diamond center so the sprite's bottom sits flush at y = +16!
 		local relX = -32 - rect.ax
-		local relY = -16 - rect.ay
+		local relY = -rect.ay
 		local padX = math.min(6, math.floor(rect.w * 0.12))
 		local padY = math.min(6, math.floor(rect.h * 0.12))
 		self._hitLeft = sx + relX + padX

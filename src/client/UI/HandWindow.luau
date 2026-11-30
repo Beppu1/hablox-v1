@@ -21,6 +21,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local FurniCatalog = require(Shared.Furniture.FurniCatalog)
+local ClassicTheme = require(script.Parent.ClassicTheme)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type HandCallbacks = {
@@ -65,6 +66,8 @@ type HandState = {
 	_nextImg: ImageLabel,
 	_closeBtn: TextButton,
 	_closeImg: ImageLabel,
+	_hoverPill: Frame,
+	_hoverLabel: TextLabel,
 	_callbacks: HandCallbacks,
 	_items: { any },
 	_page: number,
@@ -129,20 +132,30 @@ local function sampleAnimOffset(progress: number): (number, number)
 	return ox, oy
 end
 
-local function applyFurniOnPalm(slot: SlotWidget, defId: string)
-	local key = defId .. "_2_0"
-	if RealV7SpriteCache.getRect("furni", key) == nil then
-		key = defId .. "_0_0"
+-- Selects the most recognizable front-facing 3/4 isometric sprite for display in the Giant Hand palm
+local function resolveHandSpriteKey(defId: string): string
+	for _, tryDir in { 2, 4, 0, 6 } do
+		local key = string.format("%s_%d_0", defId, tryDir)
+		if RealV7SpriteCache.getRect("furni", key) ~= nil then
+			return key
+		end
 	end
+	return defId .. "_0_0"
+end
+
+local function applyFurniOnPalm(slot: SlotWidget, defId: string)
+	local key = resolveHandSpriteKey(defId)
 	local rect = RealV7SpriteCache.applySprite(slot.sprite, "furni", key)
 	if rect ~= nil then
-		-- Compact authentic `_small` hand thumbnail resting cleanly on the palm registration point
-		local maxDim = 36
-		local scale = math.min(maxDim / math.max(1, rect.w), maxDim / math.max(1, rect.h), 0.72)
-		local sw = math.max(14, math.round(rect.w * scale))
+		-- Crisp authentic Habbo palm miniature resting directly on the open hand (matching image-24.png!)
+		-- Uses Pixelated resampling and clean proportional fit up to 42x38px (never clips top pill buttons!)
+		local maxW = 42
+		local maxH = 38
+		local scale = math.min(1.0, maxW / math.max(1, rect.w), maxH / math.max(1, rect.h))
+		local sw = math.max(16, math.round(rect.w * scale))
 		local sh = math.max(14, math.round(rect.h * scale))
 		slot.sprite.Size = UDim2.fromOffset(sw, sh)
-		local sx = math.floor((42 - sw) * 0.5)
+		local sx = math.floor((44 - sw) * 0.5)
 		local sy = math.max(0, 40 - sh)
 		slot.spriteY = sy
 		slot.sprite.Position = UDim2.fromOffset(sx, sy)
@@ -271,6 +284,7 @@ function HandWindow.new(parent: GuiObject, callbacks: HandCallbacks): HandWindow
 	handArt.Size = UDim2.fromOffset(HAND_W, HAND_H)
 	handArt.Position = UDim2.fromOffset(0, 0)
 	handArt.BackgroundTransparency = 1
+	handArt.ResampleMode = Enum.ResamplerMode.Pixelated
 	handArt.Active = false
 	handArt.ZIndex = BASE_Z + 2
 	RealV7SpriteCache.applySprite(handArt, "ui_chrome", "room_hand_open")
@@ -291,14 +305,15 @@ function HandWindow.new(parent: GuiObject, callbacks: HandCallbacks): HandWindow
 	local slots: { SlotWidget } = {}
 	for idx = 1, SLOTS_PER_PAGE do
 		local pt = PALM_SLOTS[idx]
-		-- Center hitbox (42x44) so furni feet rest squarely on Sulake's exact `(pt[1], pt[2])` dot!
-		local bx = pt[1] - 21
+		-- Center hitbox (44x44) so furni feet rest squarely on Sulake's exact `(pt[1], pt[2])` palm dot
+		-- with generous headroom below the `<<<` / `>>>` navigation buttons!
+		local bx = pt[1] - 22
 		local by = pt[2] - 34
 
 		local btn = Instance.new("TextButton")
 		btn.Name = "Slot_" .. tostring(idx)
 		btn.Text = ""
-		btn.Size = UDim2.fromOffset(42, 44)
+		btn.Size = UDim2.fromOffset(44, 44)
 		btn.Position = UDim2.fromOffset(bx, by)
 		btn.BackgroundTransparency = 1
 		btn.BorderSizePixel = 0
@@ -310,6 +325,8 @@ function HandWindow.new(parent: GuiObject, callbacks: HandCallbacks): HandWindow
 		local sprite = Instance.new("ImageLabel")
 		sprite.Name = "FurniSprite"
 		sprite.BackgroundTransparency = 1
+		sprite.ScaleType = Enum.ScaleType.Stretch
+		sprite.ResampleMode = Enum.ResamplerMode.Pixelated
 		sprite.Visible = false
 		sprite.ZIndex = BASE_Z + 10 + idx
 		sprite.Parent = btn
@@ -324,6 +341,41 @@ function HandWindow.new(parent: GuiObject, callbacks: HandCallbacks): HandWindow
 			defId = nil,
 		})
 	end
+
+	-- Crisp floating mini dark pill showing the hovered furni's name (hidden until hovering a palm item)
+	local hoverPill = Instance.new("Frame")
+	hoverPill.Name = "HandHoverPill"
+	hoverPill.Size = UDim2.fromOffset(148, 18)
+	hoverPill.Position = UDim2.fromOffset(8, HAND_H - 24)
+	hoverPill.BackgroundColor3 = Color3.fromRGB(56, 56, 56)
+	hoverPill.BackgroundTransparency = 0.14
+	hoverPill.BorderSizePixel = 0
+	hoverPill.Visible = false
+	hoverPill.ZIndex = BASE_Z + 35
+	hoverPill.Parent = root
+
+	local hpCorner = Instance.new("UICorner")
+	hpCorner.CornerRadius = UDim.new(0, 8)
+	hpCorner.Parent = hoverPill
+
+	local hpStroke = Instance.new("UIStroke")
+	hpStroke.Color = Color3.fromRGB(255, 255, 255)
+	hpStroke.Thickness = 1
+	hpStroke.Parent = hoverPill
+
+	local hoverLabel = ClassicTheme.createLabel(
+		hoverPill,
+		"HoverName",
+		"",
+		UDim2.new(1, -12, 1, 0),
+		UDim2.fromOffset(6, 0),
+		10,
+		true,
+		Color3.fromRGB(255, 255, 255),
+		Enum.TextXAlignment.Center
+	)
+	hoverLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	hoverLabel.ZIndex = BASE_Z + 36
 
 	-- =========================================================================
 	-- EXACT 1:1 `habbo_hand_buttons.window` PIXEL-ART PILL BUTTONS (image-10.png!)
@@ -360,6 +412,7 @@ function HandWindow.new(parent: GuiObject, callbacks: HandCallbacks): HandWindow
 		img.Size = UDim2.fromOffset(w, h)
 		img.Position = UDim2.fromOffset(0, 0)
 		img.BackgroundTransparency = 1
+		img.ResampleMode = Enum.ResamplerMode.Pixelated
 		img.ZIndex = BASE_Z + 32
 		RealV7SpriteCache.applySprite(img, "ui_chrome", spriteKey)
 		img.Parent = btn
@@ -384,6 +437,8 @@ function HandWindow.new(parent: GuiObject, callbacks: HandCallbacks): HandWindow
 		_nextImg = nextImg,
 		_closeBtn = closeBtn,
 		_closeImg = closeImg,
+		_hoverPill = hoverPill,
+		_hoverLabel = hoverLabel,
 		_callbacks = callbacks,
 		_items = {},
 		_page = 1,
@@ -396,19 +451,26 @@ function HandWindow.new(parent: GuiObject, callbacks: HandCallbacks): HandWindow
 	-- Authentic 1:1 Habbo Hand interaction: single-click any item on the palm to place it immediately!
 	for _, slot in slots do
 		slot.btn.MouseEnter:Connect(function()
-			if slot.sprite.Visible then
-				slot.sprite.Position = UDim2.fromOffset(slot.sprite.Position.X.Offset, math.max(0, slot.spriteY - 2))
+			if slot.sprite.Visible and slot.defId ~= nil then
+				slot.sprite.Position = UDim2.fromOffset(slot.sprite.Position.X.Offset, math.max(0, slot.spriteY - 3))
+				local def = FurniCatalog.get(slot.defId)
+				if def ~= nil then
+					hoverLabel.Text = def.name
+					hoverPill.Visible = true
+				end
 			end
 		end)
 		slot.btn.MouseLeave:Connect(function()
 			if slot.sprite.Visible then
 				slot.sprite.Position = UDim2.fromOffset(slot.sprite.Position.X.Offset, slot.spriteY)
 			end
+			hoverPill.Visible = false
 		end)
 		slot.btn.MouseButton1Click:Connect(function()
 			if slot.itemId == nil or slot.defId == nil then
 				return
 			end
+			hoverPill.Visible = false
 			callbacks.onStartPlace(slot.itemId, slot.defId)
 		end)
 	end
@@ -461,6 +523,7 @@ function HandWindow.hide(self: HandState)
 	end
 	-- Authentic Sulake behavior: immediately hide buttons on Close, then smoothly retract arm!
 	self._buttonsLayer.Visible = false
+	self._hoverPill.Visible = false
 	self._animMode = "closing"
 	if self._callbacks.onVisibilityChanged ~= nil then
 		self._callbacks.onVisibilityChanged(false)

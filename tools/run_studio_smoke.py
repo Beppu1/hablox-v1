@@ -756,9 +756,16 @@ do
 	end
 
 	-- Verify Navigator occupancy color coding: empty rooms/categories are Gray (#C0C0C0) on Hotel View boot!
+	local catLoungesBoot = navBoot:FindFirstChild("Cat_lounges", true)
+	assert(catLoungesBoot ~= nil, "Public Space Lounges & Clubs category pill missing!")
+	catLoungesBoot.MouseButton1Click:_fire()
 	local wlRowBoot = navBoot:FindFirstChild("PubRoom_pub_welcome_lounge", true)
-	assert(wlRowBoot ~= nil and wlRowBoot.BackgroundColor3.R == 192 / 255 and wlRowBoot.BackgroundColor3.G == 192 / 255 and wlRowBoot.BackgroundColor3.B == 192 / 255,
-		"Empty Welcome Lounge row must be Gray (#C0C0C0) on Hotel View boot!")
+	local wlGoBoot = wlRowBoot and wlRowBoot:FindFirstChild("GoBtn")
+	assert(wlRowBoot ~= nil and wlGoBoot ~= nil
+		and wlRowBoot.BackgroundColor3.R == 218 / 255 and wlRowBoot.BackgroundColor3.G == 218 / 255
+		and wlGoBoot.BackgroundColor3.R == 192 / 255 and wlGoBoot.BackgroundColor3.G == 192 / 255 and wlGoBoot.BackgroundColor3.B == 192 / 255,
+		"Empty Welcome Lounge split row must have #DADADA left pill and Gray (#C0C0C0) GoBtn pill on Hotel View boot!")
+	navBoot:FindFirstChild("Cat_lounges", true).MouseButton1Click:_fire()
 	local catEntBoot = navBoot:FindFirstChild("Cat_entertainment", true)
 	assert(catEntBoot ~= nil and catEntBoot.BackgroundColor3.R == 192 / 255 and catEntBoot.BackgroundColor3.G == 192 / 255,
 		"Empty Public Space category must be Gray (#C0C0C0)!")
@@ -1455,7 +1462,7 @@ do
 	assert(purseWin:FindFirstChild("TicketsInfo", true) ~= nil and purseWin:FindFirstChild("FilmInfo", true) ~= nil, "Habbo Purse missing Gaming Tickets / Films For Camera strip!")
 	assert(purseWin:FindFirstChild("VoucherTabBtn", true) ~= nil and purseWin:FindFirstChild("BuyCreditsBtn", true) ~= nil and purseWin:FindFirstChild("HistoryTabBtn", true) ~= nil, "Habbo Purse missing View Transactions / Vouchers / Buy Credits controls!")
 	local navWell = navWin:FindFirstChild("ContentWell")
-	assert(navWell ~= nil and navWell.Position.X.Offset == 6 and navWell.Size.X.Offset == 350, "Hotel Navigator ContentWell not centered symmetrically (expected x=6, w=350)!")
+	assert(navWell ~= nil and navWell.Position.X.Offset == 10 and navWell.Size.X.Offset == 342, "Hotel Navigator ContentWell not aligned 1:1 to 10px Habbo steel-blue borders (expected x=10, w=342)!")
 end
 navWin:FindFirstChild("HideFullRoomsBtn", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("HideFullRoomsBtn", true).Text == "Show Full Rooms", "Navigator Hide Full Rooms toggle failed!")
@@ -1463,14 +1470,24 @@ navWin:FindFirstChild("HideFullRoomsBtn", true).MouseButton1Click:_fire()
 navWin:FindFirstChild("PubRoom_pub_theatredrome", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("InfoTitle", true).Text == "Theatredrome", "Navigator selecting Theatredrome did not update bottom info card!")
 navWin:FindFirstChild("InfoFavBtn", true).MouseButton1Click:_fire()
--- Switch to Guest Rooms tab -> Categories view (image-13.png), then Own Room(s), Room-o-Matic, Favourites & Search!
+-- Switch to Guest Rooms tab -> Categories view (image-41.png), Category Drill-Down (image-43.png), Own Room(s) (image-42.png), Room-o-Matic, Favourites & Search!
 navWin:FindFirstChild("TabRooms", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("SubTabSearch", true) ~= nil and navWin:FindFirstChild("SubTabOwn", true) ~= nil and navWin:FindFirstChild("SubTabFav", true) ~= nil, "Navigator Guest Rooms 3 sub-tabs missing!")
-assert(navWin:FindFirstChild("GuestCat_chill", true) ~= nil and navWin:FindFirstChild("GuestCat_trade", true) ~= nil, "Navigator Guest Rooms 9 collapsible category pills missing!")
-assert(navWin:FindFirstChild("RoomsHotelViewBtn", true) ~= nil, "Navigator Guest Rooms << Hotel view link missing!")
+assert(navWin:FindFirstChild("GuestCat_chill", true) ~= nil and navWin:FindFirstChild("GuestCat_trade", true) ~= nil, "Navigator Guest Rooms 10 collapsible category pills missing!")
+assert(navWin:FindFirstChild("RoomsHotelViewBtn", true) ~= nil, "Navigator Guest Rooms << Guest Rooms breadcrumb link missing!")
 assert(navWin:FindFirstChild("InfoTitle", true).Text == "Guest Rooms", "Navigator Guest Rooms default bottom info card title mismatch!")
+-- Drill into Hangouts category (`image-43.png`) and verify breadcrumb strip + split two-pill room rows + double-ringed Go button!
+navWin:FindFirstChild("GuestCat_chill", true).MouseButton1Click:_fire()
+assert(navWin:FindFirstChild("RoomsBreadcrumbStrip", true).Visible == true, "Navigator Category Drill-Down did not show << Guest Rooms breadcrumb strip!")
+local drillRoom = navWin:FindFirstChild("GuestRoom_test_model_a", true)
+assert(drillRoom ~= nil and drillRoom:FindFirstChild("GoBtn") ~= nil, "Navigator Category Drill-Down missing split two-pill GuestRoom_test_model_a!")
+drillRoom.MouseButton1Click:_fire()
+assert(navWin:FindFirstChild("InfoGoBtnFrame", true).Visible == true, "Navigator selecting Guest Room did not reveal double-ringed Go button!")
+navWin:FindFirstChild("RoomsHotelViewBtn", true).MouseButton1Click:_fire()
+assert(navWin:FindFirstChild("RoomsBreadcrumbStrip", true).Visible == false, "Navigator << Guest Rooms breadcrumb did not return to Categories home!")
 navWin:FindFirstChild("SubTabOwn", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("RoomOMaticIcon", true) ~= nil and navWin:FindFirstChild("CreateOwnRoomBtn", true) ~= nil, "Navigator Own Room(s) Create Own Room banner + teleporter missing!")
+assert(navWin:FindFirstChild("InfoArt", true).Size.X.Offset == 54 and navWin:FindFirstChild("InfoArt", true).Size.Y.Offset == 56, "Navigator Own Room(s) missing 54x56 Big Golden Key footer sprite!")
 navWin:FindFirstChild("CreateOwnRoomBtn", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("CreatePanel", true).Visible == true, "Navigator Create Own Room did not open Room-o-Matic panel!")
 navWin:FindFirstChild("BackCreateBtn", true).MouseButton1Click:_fire()

@@ -1,28 +1,32 @@
 --!strict
 --[[
 	NavigatorWindow.luau
-	1:1 Authentic 2005-2006 Habbo Hotel Navigator (hh_navigator.cst).
-	Pixel-matched to native 720x540 Habbo Shockwave references:
-	- Window: "Hotel Navigator" (362x443, `Win_navigator`) in classic steel-blue dotted titlebar chrome
-	- Top Primary Tabs (2 rounded tabs over #6794A7 frame):
+	1:1 Pixel-Exact Authentic Habbo Hotel Navigator (hh_navigator.cst).
+	Matched pixel-for-pixel to native 362x452 Habbo Shockwave references:
+	- Window: "Hotel Navigator" (362x452, `Win_navigator`) in classic steel-blue dotted titlebar chrome
+	  with exact 10px left/right/bottom steel-blue margins and 342x413 inner content stack
+	- Top Primary Tabs (y=0..57, 172+171px):
 	  1. "Public Spaces" (`nav_ico_act_pr` / `nav_ico_pr`, 47x49)
-	  2. "Guest Rooms" (`nav_ico_act_gr` / `nav_ico_gr`, 38x41)
-	- Guest Rooms Tab:
-	  - 3 Sub-Tabs (`Search`, `Own Room(s)`, `Favourite Rooms`) with monochrome (`nav_ico_*`) &
-	    active color (`nav_ico_act_*`) icons
-	  - Action Strip: `◄◄ Hotel view` (returns to Hotel View) / `◄◄ Guest Rooms` + underlined `Hide Full Rooms`
-	  - Default Categories View: #EFEFEF card with bold "Guest Rooms" + 9 collapsible rounded-pill categories
-	    (`Staff HQ`, `Restaurant, Bar & Night Club Rooms`, `Trade floor`, `Chill, Chat & Discussion Rooms`,
-	    `Hair Salons & Modelling Rooms`, `Maze & Theme Park Rooms`, `Gaming & Race Rooms`,
-	    `Help Centre Rooms`, `Miscellaneous`) with white `+`, underlined `Open`, white `▸▸▸`,
-	    #C0C0C0 silver when empty & #63C07F green when populated
-	  - Search / Own Room(s) (with `nav_ico_roomomatic` teleporter & Create Own Room + Room-o-Matic) /
-	    Favourite Rooms sub-views with lock icons (`lock_doorbell`/`lock_password`) & `[Go]` pills
-	  - Bottom #D4DDE1 Info Panel: `nav_guest_couple` (55x57) + classic Guest Rooms copy by default, or
-	    selected room detail card (`door_open`/`door_closed`/`door_password`, `[Modify]`, `[Fav]`, `[Go]`, `[X]`)
-	- Public Spaces Tab:
-	  - Action Strip (`◄◄ Hotel view` + `Hide Full Rooms`) + #EFEFEF card with Welcome Lounge & 8 color-coded
-	    collapsible Public Space categories + bottom `nav_bellhop` (49x70) / `thumb_*` (57x67) info card
+	  2. "Rooms" (`nav_ico_act_gr` / `nav_ico_gr`, 38x41)
+	  Active tab #D4DDE1 + 2px #9BBCC7 bottom bevel; Inactive tab #88ADBD + 2px #6695A7 bottom bevel
+	- Public Spaces View:
+	  - Flush #EFEFEF list card with bold "Public Rooms" + underlined "Hide Full Rooms"
+	  - 16px-tall (18px pitch) rounded category pills with crisp pixel `+`/`-` & `Open >>>` sprites
+	  - Split two-pill expanded room rows: #DADADA name pill (250x16) + 2px gap + occupancy-colored `Go >` pill (58x16)
+	  - Optional 18px #D4DDE1 `<< Hotel view` strip when inside a room
+	- Rooms View:
+	  - 3 Flush Sub-Tabs (`Search`, `Own Room(s)`, `Favourites`) seamlessly merging into active sub-band
+	  - Default Categories Home: #EFEFEF card with bold "Guest Rooms" + 10 collapsible/drilldown categories
+	  - Category Drill-Down: 18px #D4DDE1 `<< Guest Rooms` + `Hide Full Rooms` strip over #EFEFEF split-pill room rows
+	  - Own Room(s): seamless #D4DDE1 banner ("Here you can create your own room!" + beveled "Create Own Room" + `nav_ico_roomomatic`)
+	    over #EFEFEF "Your Rooms." split-pill rows + Room-o-Matic builder
+	- Bottom #D4DDE1 Info / Selected Room Card (flush at y=316..412, height 97px, 2px #9BBCC7 top bevel):
+	  - Public Spaces default: `nav_bellhop` (49x70)
+	  - Guest Rooms default: `nav_guest_couple` (55x57)
+	  - Own Room(s) default: `nav_own_key` (54x56 Big Golden Key)
+	  - Selected Room: `thumb_*` or `door_open`/`door_closed`/`door_password` + bold "(occ/max) Owner: ..." +
+	    authentic beveled `Add to favourites` / `Modify` + double-ringed primary `Go` button
+	- Authentic 15px Habbo pixel scrollbar (`scroll_up`, `scroll_down`, `scroll_lift`)
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,6 +36,7 @@ local RoomModels = require(Shared.Config.RoomModels)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local WindowManager = require(script.Parent.WindowManager)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
+local VolterText = require(script.Parent.Parent.Render.VolterText)
 
 export type NavigatorCallbacks = {
 	onEnterRoom: (roomId: string) -> (),
@@ -64,7 +69,6 @@ export type NavigatorInstance = {
 type PublicCategoryDef = {
 	id: string,
 	label: string,
-	color: Color3,
 	roomIds: { string },
 }
 
@@ -87,6 +91,7 @@ type NavigatorState = {
 	_callbacks: NavigatorCallbacks,
 	_mainTab: NavigatorMainTab,
 	_roomsSubTab: NavigatorRoomsSubTab,
+	_selectedGuestCatId: string?,
 	_creatingRoom: boolean,
 	_hideFullRooms: boolean,
 	_searchQuery: string,
@@ -96,38 +101,47 @@ type NavigatorState = {
 	_selectedGuestRoomId: string?,
 	_expandedCategories: { [string]: boolean },
 	_expandedGuestCats: { [string]: boolean },
-	_favourites: { [string]: boolean },
+	_favourites: { [string]: boolean? },
 	_showBottomInfo: boolean,
 	-- Top primary tabs
 	_pubTabBtn: TextButton,
 	_pubTabIcon: ImageLabel,
-	_pubTabSeam: Frame,
-	_pubTabBottomBorder: Frame,
+	_pubTabBevel: Frame,
 	_roomsTabBtn: TextButton,
 	_roomsTabIcon: ImageLabel,
-	_roomsTabSeam: Frame,
-	_roomsTabBottomBorder: Frame,
+	_roomsTabBevel: Frame,
 	-- Public Spaces view
 	_publicView: Frame,
+	_pubActionStrip: Frame,
+	_pubActionHideBtn: TextButton,
+	_pubActionHideLine: Frame,
+	_pubInnerCard: Frame,
 	_publicHideFullBtn: TextButton,
+	_publicHideFullLine: Frame,
 	_publicScroll: ScrollingFrame,
 	_publicScrollbar: ScrollbarWidget,
-	-- Guest Rooms view
+	-- Rooms view
 	_roomsView: Frame,
 	_subTabSearchBtn: TextButton,
 	_subTabSearchIcon: ImageLabel,
+	_subTabSearchSeam: Frame,
 	_subTabOwnBtn: TextButton,
 	_subTabOwnIcon: ImageLabel,
+	_subTabOwnSeam: Frame,
 	_subTabFavBtn: TextButton,
 	_subTabFavIcon: ImageLabel,
+	_subTabFavSeam: Frame,
+	_roomsBreadcrumbStrip: Frame,
 	_roomsActionLeftBtn: TextButton,
-	_roomsHideFullBtn: TextButton,
+	_roomsStripHideBtn: TextButton,
+	_roomsStripHideLine: Frame,
 	_ownCreateBanner: Frame,
 	_searchBarFrame: Frame,
 	_searchBox: TextBox,
-	_favHintFrame: Frame,
 	_roomsListCard: Frame,
 	_roomsListHeader: TextLabel,
+	_roomsCardHideBtn: TextButton,
+	_roomsCardHideLine: Frame,
 	_roomsScroll: ScrollingFrame,
 	_roomsScrollbar: ScrollbarWidget,
 	-- Room-o-Matic panel
@@ -148,75 +162,95 @@ type NavigatorState = {
 	_infoBody: TextLabel,
 	_infoModifyBtn: TextButton,
 	_infoFavBtn: TextButton,
+	_infoGoOuter: Frame,
 	_infoGoBtn: TextButton,
 	_infoCloseBtn: TextButton,
 }
 
--- Exact classic 2005-2006 Habbo Hotel Navigator RGB palette (sampled directly from 720x540 reference)
+-- Exact 1:1 RGB palette sampled directly from the authentic Habbo Navigator screenshots
 local NAV_COL = table.freeze({
 	TabActive = Color3.fromRGB(212, 221, 225), -- #D4DDE1
+	TabActiveBevel = Color3.fromRGB(155, 188, 199), -- #9BBCC7
 	TabInactive = Color3.fromRGB(136, 173, 189), -- #88ADBD
-	SubTabActive = Color3.fromRGB(239, 239, 239), -- #EFEFEF
-	SubTabInactive = Color3.fromRGB(136, 173, 189), -- #88ADBD
+	TabInactiveBevel = Color3.fromRGB(102, 149, 167), -- #6695A7
 	ListCardBg = Color3.fromRGB(239, 239, 239), -- #EFEFEF
-	ListWhiteBg = Color3.fromRGB(245, 245, 245), -- #F5F5F5
-	RowNeutral = Color3.fromRGB(218, 218, 218), -- #DADADA
-	RowGuestEven = Color3.fromRGB(229, 229, 229), -- #E5E5E5
-	RowGuestOdd = Color3.fromRGB(240, 240, 240), -- #F0F0F0
+	RowNeutral = Color3.fromRGB(218, 218, 218), -- #DADADA (left pill of split room row)
 	RowSelected = Color3.fromRGB(194, 214, 228), -- #C2D6E4
-	PillGreen = Color3.fromRGB(99, 192, 127), -- #63C07F (some players)
-	PillYellow = Color3.fromRGB(230, 198, 64), -- #E6C640 (almost full >= 70%)
-	PillCoral = Color3.fromRGB(233, 126, 82), -- #E97E52
-	PillRed = Color3.fromRGB(204, 51, 51), -- #CC3333 (full 100%)
+	PillGreen = Color3.fromRGB(99, 192, 127), -- #63C07F (1..69% occupancy)
+	PillYellow = Color3.fromRGB(230, 198, 64), -- #E6C640 (70..99% occupancy)
+	PillRed = Color3.fromRGB(204, 51, 51), -- #CC3333 (100% full)
 	PillSilver = Color3.fromRGB(192, 192, 192), -- #C0C0C0 (empty 0 players)
-	BadgeFull = Color3.fromRGB(204, 51, 51), -- #CC3333 (full red)
-	BadgeGoNeutral = Color3.fromRGB(192, 192, 192), -- #C0C0C0 (empty gray)
-	ActionLink = Color3.fromRGB(59, 98, 115), -- #3B6273 ("◄◄ Hotel view")
-	HideFullLink = Color3.fromRGB(107, 126, 138), -- #6B7E8A ("Hide Full Rooms")
-	ButtonBg = Color3.fromRGB(242, 242, 242), -- #F2F2F2
-	BorderDark = Color3.fromRGB(24, 24, 24),
-	TextDark = Color3.fromRGB(17, 17, 17),
-	TextMuted = Color3.fromRGB(70, 78, 86),
+	ActionLink = Color3.fromRGB(59, 98, 115), -- #3B6273 ("Guest Rooms" / "Hotel view")
+	HideFullLink = Color3.fromRGB(128, 128, 128), -- #808080 ("Hide Full Rooms")
+	ButtonBg = Color3.fromRGB(239, 239, 239), -- #EFEFEF
+	ButtonBevelDark = Color3.fromRGB(192, 192, 192), -- #C0C0C0 inner bottom-right bevel
+	ButtonShadow = Color3.fromRGB(162, 176, 183), -- subtle 1px drop under buttons on #D4DDE1
+	BorderDark = Color3.fromRGB(0, 0, 0), -- #000000 crisp 1px Habbo outline
+	TextDark = Color3.fromRGB(0, 0, 0),
+	TextMuted = Color3.fromRGB(92, 98, 104),
 	TextWhite = Color3.fromRGB(255, 255, 255),
-	ScrollTrack = Color3.fromRGB(232, 234, 236),
-	ScrollThumb = Color3.fromRGB(252, 252, 252),
+	ScrollTrack = Color3.fromRGB(222, 222, 222), -- #DEDEDE
+	ScrollThumb = Color3.fromRGB(238, 238, 238), -- #EEEEEE
 })
 
--- Exact Public Spaces category order & colors
+-- Exact 6 Classic Public Space Categories matching reference screenshot order
 local PUBLIC_CATEGORIES: { PublicCategoryDef } = {
-	{ id = "entertainment", label = "Entertainment", color = NAV_COL.PillYellow, roomIds = { "pub_theatredrome" } },
-	{ id = "outside", label = "Outside Spaces", color = NAV_COL.PillCoral, roomIds = { "pub_sun_terrace" } },
-	{ id = "games", label = "Games", color = NAV_COL.PillGreen, roomIds = {} },
-	{ id = "cafes", label = "Cafes", color = NAV_COL.PillYellow, roomIds = { "pub_cafe_ole" } },
-	{ id = "habbo_club", label = "Habbo Club", color = NAV_COL.PillSilver, roomIds = {} },
-	{ id = "restaurants", label = "Restaurants", color = NAV_COL.PillGreen, roomIds = {} },
-	{ id = "dance_clubs", label = "Dance Clubs & Pubs", color = NAV_COL.PillGreen, roomIds = { "pub_club_massiva" } },
-	{ id = "hallways", label = "Habbo Hallways", color = NAV_COL.PillGreen, roomIds = {} },
+	{ id = "entertainment", label = "Entertainment", roomIds = { "pub_theatredrome" } },
+	{ id = "cafes", label = "Restaurants & Cafes", roomIds = { "pub_cafe_ole" } },
+	{ id = "lounges", label = "Lounges & Clubs", roomIds = { "pub_welcome_lounge", "pub_club_massiva" } },
+	{ id = "outside", label = "Outdoors", roomIds = { "pub_sun_terrace" } },
+	{ id = "hallways", label = "Hotel Corridors", roomIds = {} },
+	{ id = "games", label = "Games", roomIds = {} },
 }
 
--- Exact 9 Classic Habbo Guest Room Categories (in exact reference order!)
+-- Exact 10 Classic Guest Room Categories matching reference screenshot order (preserving test category IDs)
 local GUEST_CATEGORIES: { GuestCategoryDef } = {
-	{ id = "staff_hq", label = "Staff HQ", keywords = { "staff", "hq", "mod", "office" } },
-	{
-		id = "restaurants",
-		label = "Restaurant, Bar & Night Club Rooms",
-		keywords = { "bar", "club", "pub", "cafe", "restaurant", "diner", "disco" },
-	},
-	{ id = "trade", label = "Trade floor", keywords = { "trade", "shop", "rare", "furni", "casino", "market" } },
 	{
 		id = "chill",
-		label = "Chill, Chat & Discussion Rooms",
-		keywords = { "chill", "chat", "lounge", "hang", "talk", "meet", "room" },
+		label = "Hangouts: Sit around and chat",
+		keywords = { "chill", "chat", "lounge", "hang", "talk", "meet", "room", "studio" },
+	},
+	{
+		id = "staff_hq",
+		label = "Organizations: Gather your groups here",
+		keywords = { "staff", "hq", "mod", "office", "org", "agency", "group", "army" },
 	},
 	{
 		id = "salons",
-		label = "Hair Salons & Modelling Rooms",
-		keywords = { "salon", "hair", "model", "fashion", "runway" },
+		label = "Themed: Pretty scenery",
+		keywords = { "theme", "salon", "hair", "model", "fashion", "park", "garden", "beach" },
 	},
-	{ id = "maze", label = "Maze & Theme Park Rooms", keywords = { "maze", "park", "tele", "quest", "coaster" } },
-	{ id = "gaming", label = "Gaming & Race Rooms", keywords = { "game", "race", "falling", "kick", "wobble", "battle" } },
-	{ id = "help", label = "Help Centre Rooms", keywords = { "help", "centre", "center", "guide", "welcome" } },
-	{ id = "misc", label = "Miscellaneous", keywords = {} },
+	{
+		id = "gaming",
+		label = "Interactive: Games and events",
+		keywords = { "game", "race", "falling", "kick", "wobble", "battle", "maze", "event", "quest" },
+	},
+	{ id = "misc", label = "Others: All other rooms", keywords = {} },
+	{
+		id = "help",
+		label = "Polls: Questionnaires and feedback queries",
+		keywords = { "poll", "help", "centre", "center", "guide", "welcome", "quiz" },
+	},
+	{
+		id = "maze",
+		label = "Embassies: Represent your country",
+		keywords = { "embassy", "country", "uk", "usa", "canada", "finland" },
+	},
+	{
+		id = "restaurants",
+		label = "Music & Clubs: Trax songs & lounges",
+		keywords = { "trax", "music", "disco", "bar", "club", "pub", "cafe", "restaurant", "diner" },
+	},
+	{
+		id = "giveaways",
+		label = "Donations & Giveaways: Junk disposal area",
+		keywords = { "giveaway", "free", "donat", "junk", "drop" },
+	},
+	{
+		id = "trade",
+		label = "Trading: Exchange or gamble",
+		keywords = { "trade", "shop", "rare", "furni", "casino", "market", "grabber" },
+	},
 }
 
 local PUBLIC_THUMBS: { [string]: string } = {
@@ -261,37 +295,136 @@ local function addStroke(parent: GuiObject, color: Color3?, thickness: number?, 
 	stroke.Parent = parent
 end
 
-local function createClassicPillButton(
+-- Exact 1:1 authentic Habbo beveled light button ("Create Own Room", "Add to favourites", "Modify", "Search")
+-- 17px tall, #EFEFEF face, 1px #000000 rounded border (r=3), 1px #C0C0C0 bottom-right inner bevel, bold 9px Volter
+local function createHabboBevelButton(
 	parent: Instance,
 	name: string,
 	text: string,
-	size: UDim2,
-	pos: UDim2,
-	bgColor: Color3?,
-	textColor: Color3?,
+	width: number,
+	height: number,
+	posX: number,
+	posY: number,
 	zOff: number
 ): TextButton
 	local btn = Instance.new("TextButton")
 	btn.Name = name
-	btn.Size = size
-	btn.Position = pos
-	btn.BackgroundColor3 = bgColor or NAV_COL.ButtonBg
+	btn.Size = UDim2.fromOffset(width, height)
+	btn.Position = UDim2.fromOffset(posX, posY)
+	btn.BackgroundColor3 = NAV_COL.ButtonBg
 	btn.BorderSizePixel = 0
 	btn.AutoButtonColor = false
 	btn.Font = Enum.Font.SourceSansBold
 	btn.TextSize = 11
-	btn.TextColor3 = textColor or NAV_COL.TextDark
+	btn.TextColor3 = NAV_COL.TextDark
+	btn.TextXAlignment = Enum.TextXAlignment.Center
+	btn.TextYAlignment = Enum.TextYAlignment.Center
 	btn.Text = text
 	btn:SetAttribute("ZOffset", zOff)
-	addCorner(btn, 4)
-	addStroke(btn, NAV_COL.BorderDark, 1, 4)
+	addCorner(btn, 3)
+	addStroke(btn, NAV_COL.BorderDark, 1, 3)
+
+	-- Inner bottom bevel line (#C0C0C0) matching authentic Habbo button depth
+	local bevelB = Instance.new("Frame")
+	bevelB.Name = "BevelB"
+	bevelB.Size = UDim2.new(1, -4, 0, 1)
+	bevelB.Position = UDim2.new(0, 2, 1, -2)
+	bevelB.BackgroundColor3 = NAV_COL.ButtonBevelDark
+	bevelB.BorderSizePixel = 0
+	bevelB.Active = false
+	bevelB:SetAttribute("ZOffset", zOff)
+	bevelB.Parent = btn
+
+	local bevelR = Instance.new("Frame")
+	bevelR.Name = "BevelR"
+	bevelR.Size = UDim2.new(0, 1, 1, -4)
+	bevelR.Position = UDim2.new(1, -2, 0, 2)
+	bevelR.BackgroundColor3 = NAV_COL.ButtonBevelDark
+	bevelR.BorderSizePixel = 0
+	bevelR.Active = false
+	bevelR:SetAttribute("ZOffset", zOff)
+	bevelR.Parent = btn
+
 	btn.Parent = parent
 	return btn
 end
 
+-- Exact 1:1 authentic Habbo double-ringed default primary button ("Go" in bottom room card)
+-- Outer 36x23 black 2px ring -> 1px #EFEFEF gap -> inner 30x17 1px black beveled button!
+local function createHabboPrimaryGoButton(
+	parent: Instance,
+	name: string,
+	posX: number,
+	posY: number,
+	zOff: number
+): (Frame, TextButton)
+	local outer = Instance.new("Frame")
+	outer.Name = name .. "Frame"
+	outer.Size = UDim2.fromOffset(38, 23)
+	outer.Position = UDim2.fromOffset(posX, posY)
+	outer.BackgroundColor3 = NAV_COL.ButtonBg
+	outer.BorderSizePixel = 0
+	outer:SetAttribute("ZOffset", zOff)
+	addCorner(outer, 5)
+	addStroke(outer, NAV_COL.BorderDark, 2)
+	outer.Parent = parent
+
+	local btn = createHabboBevelButton(outer, name, "Go", 32, 17, 3, 3, zOff + 1)
+	return outer, btn
+end
+
+local function createUnderlinedLink(
+	parent: Instance,
+	name: string,
+	text: string,
+	rightEdgeX: number,
+	posY: number,
+	color: Color3,
+	zOff: number
+): (TextButton, Frame)
+	local textW = VolterText.measureText(text, false, 1)
+	local btnW = math.max(textW + 6, 76)
+	local btn = Instance.new("TextButton")
+	btn.Name = name
+	btn.AutoButtonColor = false
+	btn.Size = UDim2.fromOffset(btnW, 13)
+	btn.Position = UDim2.fromOffset(rightEdgeX - btnW, posY)
+	btn.BackgroundTransparency = 1
+	btn.BorderSizePixel = 0
+	btn.Font = Enum.Font.SourceSans
+	btn.TextSize = 11
+	btn.TextColor3 = color
+	btn.TextXAlignment = Enum.TextXAlignment.Right
+	btn.Text = text
+	btn:SetAttribute("ZOffset", zOff)
+	btn.Parent = parent
+
+	local line = Instance.new("Frame")
+	line.Name = name .. "Line"
+	line.Size = UDim2.fromOffset(textW, 1)
+	line.Position = UDim2.fromOffset(rightEdgeX - textW, posY + 11)
+	line.BackgroundColor3 = color
+	line.BorderSizePixel = 0
+	line.Active = false
+	line:SetAttribute("ZOffset", zOff)
+	line.Parent = parent
+
+	return btn, line
+end
+
+local function updateUnderlinedLink(btn: TextButton, line: Frame, text: string, rightEdgeX: number)
+	btn.Text = text
+	local textW = VolterText.measureText(text, false, 1)
+	local btnW = math.max(textW + 6, 76)
+	btn.Size = UDim2.fromOffset(btnW, 13)
+	btn.Position = UDim2.fromOffset(rightEdgeX - btnW, btn.Position.Y.Offset)
+	line.Size = UDim2.fromOffset(textW, 1)
+	line.Position = UDim2.fromOffset(rightEdgeX - textW, line.Position.Y.Offset)
+end
+
 -- Strict Habbo occupancy color coding:
--- Empty (0) -> Gray | Some players (1..69%) -> Green | Almost full (70..99%) -> Yellow | Full (100%) -> Red
-local function getOccupancyColor(occ: number, maxU: number, _fallback: Color3?): Color3
+-- Empty (0) -> Gray (#C0C0C0) | Some players (1..69%) -> Green (#63C07F) | Almost full (70..99%) -> Yellow | Full (100%) -> Red
+local function getOccupancyColor(occ: number, maxU: number): Color3
 	if occ <= 0 then
 		return NAV_COL.PillSilver
 	end
@@ -331,6 +464,18 @@ local function classifyGuestCategory(room: any): string
 	return "chill"
 end
 
+local function getGuestCategoryById(catId: string?): GuestCategoryDef?
+	if catId == nil then
+		return nil
+	end
+	for _, cat in GUEST_CATEGORIES do
+		if cat.id == catId then
+			return cat
+		end
+	end
+	return nil
+end
+
 local function isRoomOwnedByLocal(self: NavigatorState, room: any): boolean
 	if room.roomType ~= "private" then
 		return false
@@ -346,6 +491,7 @@ local function isRoomOwnedByLocal(self: NavigatorState, room: any): boolean
 	return false
 end
 
+-- Exact 1:1 authentic 15px Habbo scrollbar (`scroll_up` 15x14, `scroll_down` 15x14, `scroll_lift` 15x15)
 local function buildV7Scrollbar(
 	parent: Instance,
 	name: string,
@@ -357,74 +503,125 @@ local function buildV7Scrollbar(
 ): ScrollbarWidget
 	local bar = Instance.new("Frame")
 	bar.Name = name
-	bar.Size = UDim2.fromOffset(16, height)
+	bar.Size = UDim2.fromOffset(15, height)
 	bar.Position = UDim2.fromOffset(posX, posY)
-	bar.BackgroundColor3 = NAV_COL.ScrollTrack
+	bar.BackgroundTransparency = 1
 	bar.BorderSizePixel = 0
 	bar:SetAttribute("ZOffset", zOff)
-	addCorner(bar, 7)
-	addStroke(bar, NAV_COL.BorderDark, 1)
 	bar.Parent = parent
+
+	-- Center vertical track (#DEDEDE with crisp 1px black left/right rails connecting scroll_up & scroll_down)
+	local track = Instance.new("Frame")
+	track.Name = "Track"
+	track.Size = UDim2.new(0, 15, 1, -28)
+	track.Position = UDim2.fromOffset(0, 14)
+	track.BackgroundColor3 = NAV_COL.ScrollTrack
+	track.BorderSizePixel = 0
+	track:SetAttribute("ZOffset", zOff + 1)
+	track.Parent = bar
+
+	local railL = Instance.new("Frame")
+	railL.Size = UDim2.new(0, 1, 1, 0)
+	railL.Position = UDim2.fromOffset(0, 0)
+	railL.BackgroundColor3 = NAV_COL.BorderDark
+	railL.BorderSizePixel = 0
+	railL:SetAttribute("ZOffset", zOff + 2)
+	railL.Parent = track
+
+	local railR = Instance.new("Frame")
+	railR.Size = UDim2.new(0, 1, 1, 0)
+	railR.Position = UDim2.fromOffset(14, 0)
+	railR.BackgroundColor3 = NAV_COL.BorderDark
+	railR.BorderSizePixel = 0
+	railR:SetAttribute("ZOffset", zOff + 2)
+	railR.Parent = track
 
 	local upBtn = Instance.new("TextButton")
 	upBtn.Name = "ScrollUp"
 	upBtn.Text = ""
-	upBtn.Size = UDim2.fromOffset(14, 14)
-	upBtn.Position = UDim2.fromOffset(1, 1)
+	upBtn.AutoButtonColor = false
+	upBtn.Size = UDim2.fromOffset(15, 14)
+	upBtn.Position = UDim2.fromOffset(0, 0)
 	upBtn.BackgroundTransparency = 1
 	upBtn.BorderSizePixel = 0
-	upBtn:SetAttribute("ZOffset", zOff + 1)
+	upBtn:SetAttribute("ZOffset", zOff + 2)
 	upBtn.Parent = bar
 
 	local upImg = Instance.new("ImageLabel")
-	upImg.Size = UDim2.fromScale(1, 1)
+	upImg.Size = UDim2.fromOffset(15, 14)
 	upImg.BackgroundTransparency = 1
-	upImg:SetAttribute("ZOffset", zOff + 2)
+	upImg.ResampleMode = Enum.ResamplerMode.Pixelated
+	upImg:SetAttribute("ZOffset", zOff + 3)
 	RealV7SpriteCache.applySprite(upImg, "ui_chrome", "scroll_up")
 	upImg.Parent = upBtn
 
 	local downBtn = Instance.new("TextButton")
 	downBtn.Name = "ScrollDown"
 	downBtn.Text = ""
-	downBtn.Size = UDim2.fromOffset(14, 14)
-	downBtn.Position = UDim2.new(0, 1, 1, -15)
+	downBtn.AutoButtonColor = false
+	downBtn.Size = UDim2.fromOffset(15, 14)
+	downBtn.Position = UDim2.new(0, 0, 1, -14)
 	downBtn.BackgroundTransparency = 1
 	downBtn.BorderSizePixel = 0
-	downBtn:SetAttribute("ZOffset", zOff + 1)
+	downBtn:SetAttribute("ZOffset", zOff + 2)
 	downBtn.Parent = bar
 
 	local downImg = Instance.new("ImageLabel")
-	downImg.Size = UDim2.fromScale(1, 1)
+	downImg.Size = UDim2.fromOffset(15, 14)
 	downImg.BackgroundTransparency = 1
-	downImg:SetAttribute("ZOffset", zOff + 2)
+	downImg.ResampleMode = Enum.ResamplerMode.Pixelated
+	downImg:SetAttribute("ZOffset", zOff + 3)
 	RealV7SpriteCache.applySprite(downImg, "ui_chrome", "scroll_down")
 	downImg.Parent = downBtn
 
-	local track = Instance.new("Frame")
-	track.Name = "Track"
-	track.Size = UDim2.new(0, 14, 1, -32)
-	track.Position = UDim2.fromOffset(1, 16)
-	track.BackgroundColor3 = NAV_COL.ScrollTrack
-	track.BorderSizePixel = 0
-	track:SetAttribute("ZOffset", zOff + 1)
-	track.Parent = bar
-
 	local thumb = Instance.new("Frame")
 	thumb.Name = "Thumb"
-	thumb.Size = UDim2.fromOffset(14, 24)
+	thumb.Size = UDim2.fromOffset(15, 15)
 	thumb.Position = UDim2.fromOffset(0, 0)
 	thumb.BackgroundColor3 = NAV_COL.ScrollThumb
-	thumb.BorderSizePixel = 1
-	thumb.BorderColor3 = Color3.fromRGB(90, 96, 102)
-	thumb:SetAttribute("ZOffset", zOff + 2)
+	thumb.BorderSizePixel = 0
+	thumb:SetAttribute("ZOffset", zOff + 3)
 	thumb.Parent = track
+
+	local thumbBdrT = Instance.new("Frame")
+	thumbBdrT.Size = UDim2.new(1, 0, 0, 1)
+	thumbBdrT.Position = UDim2.fromOffset(0, 0)
+	thumbBdrT.BackgroundColor3 = NAV_COL.BorderDark
+	thumbBdrT.BorderSizePixel = 0
+	thumbBdrT:SetAttribute("ZOffset", zOff + 4)
+	thumbBdrT.Parent = thumb
+
+	local thumbBdrB = Instance.new("Frame")
+	thumbBdrB.Size = UDim2.new(1, 0, 0, 1)
+	thumbBdrB.Position = UDim2.new(0, 0, 1, -1)
+	thumbBdrB.BackgroundColor3 = NAV_COL.BorderDark
+	thumbBdrB.BorderSizePixel = 0
+	thumbBdrB:SetAttribute("ZOffset", zOff + 4)
+	thumbBdrB.Parent = thumb
+
+	local thumbBdrL = Instance.new("Frame")
+	thumbBdrL.Size = UDim2.new(0, 1, 1, 0)
+	thumbBdrL.Position = UDim2.fromOffset(0, 0)
+	thumbBdrL.BackgroundColor3 = NAV_COL.BorderDark
+	thumbBdrL.BorderSizePixel = 0
+	thumbBdrL:SetAttribute("ZOffset", zOff + 4)
+	thumbBdrL.Parent = thumb
+
+	local thumbBdrR = Instance.new("Frame")
+	thumbBdrR.Size = UDim2.new(0, 1, 1, 0)
+	thumbBdrR.Position = UDim2.fromOffset(14, 0)
+	thumbBdrR.BackgroundColor3 = NAV_COL.BorderDark
+	thumbBdrR.BorderSizePixel = 0
+	thumbBdrR:SetAttribute("ZOffset", zOff + 4)
+	thumbBdrR.Parent = thumb
 
 	local grip = Instance.new("ImageLabel")
 	grip.Name = "Grip"
-	grip.Size = UDim2.fromOffset(14, 14)
+	grip.Size = UDim2.fromOffset(15, 15)
 	grip.Position = UDim2.new(0, 0, 0.5, -7)
 	grip.BackgroundTransparency = 1
-	grip:SetAttribute("ZOffset", zOff + 3)
+	grip.ResampleMode = Enum.ResamplerMode.Pixelated
+	grip:SetAttribute("ZOffset", zOff + 4)
 	RealV7SpriteCache.applySprite(grip, "ui_chrome", "scroll_lift")
 	grip.Parent = thumb
 
@@ -437,33 +634,33 @@ local function buildV7Scrollbar(
 	}
 
 	local function syncThumb()
-		local curTrackH = math.max(18, bar.Size.Y.Offset - 32)
+		local curTrackH = math.max(15, bar.Size.Y.Offset - 28)
 		local canvasH = math.max(1, scroll.CanvasSize.Y.Offset)
 		local viewH = math.max(1, scroll.Size.Y.Offset)
 		local maxScroll = math.max(0, canvasH - viewH)
 		if maxScroll <= 0 then
-			thumb.Size = UDim2.fromOffset(14, math.min(curTrackH, 24))
+			thumb.Size = UDim2.fromOffset(15, 15)
 			thumb.Position = UDim2.fromOffset(0, 0)
 			return
 		end
 		local curPosY = if scroll.CanvasPosition ~= nil then scroll.CanvasPosition.Y else 0
-		local thumbH = math.clamp(math.floor((viewH / canvasH) * curTrackH), 18, curTrackH)
+		local thumbH = math.clamp(math.floor((viewH / canvasH) * curTrackH), 15, curTrackH)
 		local ratio = math.clamp(curPosY / maxScroll, 0, 1)
 		local thumbY = math.floor(ratio * (curTrackH - thumbH))
-		thumb.Size = UDim2.fromOffset(14, thumbH)
+		thumb.Size = UDim2.fromOffset(15, thumbH)
 		thumb.Position = UDim2.fromOffset(0, thumbY)
 	end
 	widget.sync = syncThumb
 
 	upBtn.MouseButton1Click:Connect(function()
 		local curPosY = if scroll.CanvasPosition ~= nil then scroll.CanvasPosition.Y else 0
-		scroll.CanvasPosition = Vector2.new(0, math.max(0, curPosY - 40))
+		scroll.CanvasPosition = Vector2.new(0, math.max(0, curPosY - 36))
 		syncThumb()
 	end)
 	downBtn.MouseButton1Click:Connect(function()
 		local curPosY = if scroll.CanvasPosition ~= nil then scroll.CanvasPosition.Y else 0
 		local maxScroll = math.max(0, scroll.CanvasSize.Y.Offset - scroll.Size.Y.Offset)
-		scroll.CanvasPosition = Vector2.new(0, math.min(maxScroll, curPosY + 40))
+		scroll.CanvasPosition = Vector2.new(0, math.min(maxScroll, curPosY + 36))
 		syncThumb()
 	end)
 	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(syncThumb)
@@ -495,26 +692,26 @@ local function refreshBottomInfo(self: NavigatorState)
 		if selRoom ~= nil then
 			local thumbKey = getRoomThumbKey(selRoom.roomId)
 			self._infoArt.Size = UDim2.fromOffset(57, 67)
-			self._infoArt.Position = UDim2.fromOffset(12, 15)
+			self._infoArt.Position = UDim2.fromOffset(15, 21)
 			RealV7SpriteCache.applySprite(self._infoArt, "ui_chrome", thumbKey)
 			self._infoArtBorder.Visible = true
 			self._infoArtBorder.Size = UDim2.fromOffset(59, 69)
-			self._infoArtBorder.Position = UDim2.fromOffset(11, 14)
+			self._infoArtBorder.Position = UDim2.fromOffset(14, 20)
 
 			local occ = selRoom.occupantCount or 0
 			local maxU = selRoom.maxUsers or 50
 			local isFull = occ >= maxU
-			self._infoTitle.Position = UDim2.fromOffset(78, 10)
-			self._infoTitle.Size = UDim2.fromOffset(240, 14)
+			self._infoTitle.Position = UDim2.fromOffset(85, 17)
+			self._infoTitle.Size = UDim2.fromOffset(230, 12)
 			self._infoTitle.Text = selRoom.name or "Public Space"
 
 			self._infoSubline.Visible = true
-			self._infoSubline.Position = UDim2.fromOffset(78, 25)
-			self._infoSubline.Size = UDim2.fromOffset(244, 13)
-			self._infoSubline.Text = string.format("(%d/%d)  Public Space", occ, maxU)
+			self._infoSubline.Position = UDim2.fromOffset(85, 28)
+			self._infoSubline.Size = UDim2.fromOffset(230, 12)
+			self._infoSubline.Text = string.format("(%d/%d) Public Space", occ, maxU)
 
-			self._infoBody.Position = UDim2.fromOffset(78, 40)
-			self._infoBody.Size = UDim2.fromOffset(258, 28)
+			self._infoBody.Position = UDim2.fromOffset(85, 40)
+			self._infoBody.Size = UDim2.fromOffset(236, 32)
 			self._infoBody.Text = if selRoom.description ~= nil and selRoom.description ~= ""
 				then selRoom.description
 				else "Meet and greet with your fellow Habbos!"
@@ -522,41 +719,41 @@ local function refreshBottomInfo(self: NavigatorState)
 			self._infoModifyBtn.Visible = false
 			self._infoFavBtn.Visible = true
 			local isFav = self._favourites[selRoom.roomId] == true
-			self._infoFavBtn.Text = if isFav then "★ Fav" else "+ Fav"
-			self._infoFavBtn.Position = UDim2.fromOffset(218, 70)
+			self._infoFavBtn.Text = if isFav then "Remove favourite" else "Add to favourites"
+			self._infoFavBtn.Position = UDim2.fromOffset(115, 76)
 
-			self._infoGoBtn.Visible = true
+			self._infoGoOuter.Visible = true
 			self._infoGoBtn.Text = if isFull then "Full" else "Go"
-			self._infoGoBtn.BackgroundColor3 = if isFull then NAV_COL.BadgeFull else NAV_COL.ButtonBg
+			self._infoGoBtn.BackgroundColor3 = if isFull then NAV_COL.PillRed else NAV_COL.ButtonBg
 			self._infoGoBtn.TextColor3 = if isFull then NAV_COL.TextWhite else NAV_COL.TextDark
 		else
-			-- Default Public Spaces info card: Habbo Traffic Light Bellhop (49x70)
+			-- Exact 1:1 Public Spaces default footer (`image-40.png`): Traffic Light Bellhop (49x70)
 			self._infoArt.Size = UDim2.fromOffset(49, 70)
-			self._infoArt.Position = UDim2.fromOffset(14, 14)
+			self._infoArt.Position = UDim2.fromOffset(19, 19)
 			RealV7SpriteCache.applySprite(self._infoArt, "ui_chrome", "nav_bellhop")
 			self._infoArtBorder.Visible = false
 
-			self._infoTitle.Position = UDim2.fromOffset(74, 14)
-			self._infoTitle.Size = UDim2.fromOffset(246, 14)
+			self._infoTitle.Position = UDim2.fromOffset(85, 18)
+			self._infoTitle.Size = UDim2.fromOffset(230, 12)
 			self._infoTitle.Text = "Public Spaces"
 
 			self._infoSubline.Visible = false
-			self._infoBody.Position = UDim2.fromOffset(74, 30)
-			self._infoBody.Size = UDim2.fromOffset(260, 56)
-			self._infoBody.Text =
-				"All the cool places to meet and greet in Habbo Hotel! Find a room you like, click Go and start chatting with your fellow Habbos."
+			self._infoBody.Position = UDim2.fromOffset(85, 30)
+			self._infoBody.Size = UDim2.fromOffset(232, 60)
+			self._infoBody.Text = "These are hotel's public rooms. What are you waiting for? Go and have a look around!"
 
 			self._infoModifyBtn.Visible = false
 			self._infoFavBtn.Visible = false
-			self._infoGoBtn.Visible = false
+			self._infoGoOuter.Visible = false
 		end
 	else
 		local selRoom = findRoomById(self, self._selectedGuestRoomId)
 		self._infoArtBorder.Visible = false
 		if selRoom ~= nil then
+			-- Exact 1:1 Selected Guest Room Detail Card (`image-43.png`)
 			local doorKey, dw, dh = getDoorSpriteKey(selRoom.accessMode)
 			self._infoArt.Size = UDim2.fromOffset(dw, dh)
-			self._infoArt.Position = UDim2.fromOffset(if dw <= 34 then 18 else 10, math.floor((98 - dh) * 0.5))
+			self._infoArt.Position = UDim2.fromOffset(if dw <= 34 then 29 else 18, 6 + math.floor((97 - dh) * 0.5))
 			RealV7SpriteCache.applySprite(self._infoArt, "ui_chrome", doorKey)
 
 			local occ = selRoom.occupantCount or 0
@@ -565,52 +762,71 @@ local function refreshBottomInfo(self: NavigatorState)
 			local ownerStr = selRoom.ownerName or "Habbo"
 			local ownedByMe = isRoomOwnedByLocal(self, selRoom)
 
-			self._infoTitle.Position = UDim2.fromOffset(66, 10)
-			self._infoTitle.Size = UDim2.fromOffset(252, 14)
+			self._infoTitle.Position = UDim2.fromOffset(85, 17)
+			self._infoTitle.Size = UDim2.fromOffset(230, 12)
 			self._infoTitle.Text = selRoom.name or "Guest Room"
 
 			self._infoSubline.Visible = true
-			self._infoSubline.Position = UDim2.fromOffset(66, 25)
-			self._infoSubline.Size = UDim2.fromOffset(266, 13)
-			self._infoSubline.Text = string.format("(%d/%d)   Owner: %s", occ, maxU, ownerStr)
+			self._infoSubline.Position = UDim2.fromOffset(85, 28)
+			self._infoSubline.Size = UDim2.fromOffset(232, 12)
+			self._infoSubline.Text = string.format("(%d/%d) Owner: %s", occ, maxU, ownerStr)
 
-			self._infoBody.Position = UDim2.fromOffset(66, 40)
-			self._infoBody.Size = UDim2.fromOffset(268, 26)
+			self._infoBody.Position = UDim2.fromOffset(85, 40)
+			self._infoBody.Size = UDim2.fromOffset(238, 32)
 			self._infoBody.Text = if selRoom.description ~= nil and selRoom.description ~= ""
 				then selRoom.description
 				else "Guest Room in Habbo Hotel."
 
 			self._infoModifyBtn.Visible = ownedByMe
-			self._infoModifyBtn.Position = UDim2.fromOffset(162, 70)
+			self._infoModifyBtn.Position = UDim2.fromOffset(85, 76)
 
 			self._infoFavBtn.Visible = true
 			local isFav = self._favourites[selRoom.roomId] == true
-			self._infoFavBtn.Text = if isFav then "★ Fav" else "+ Fav"
-			self._infoFavBtn.Position = UDim2.fromOffset(if ownedByMe then 228 else 218, 70)
+			self._infoFavBtn.Text = if isFav then "Remove favourite" else "Add to favourites"
+			self._infoFavBtn.Position = UDim2.fromOffset(if ownedByMe then 144 else 115, 76)
 
-			self._infoGoBtn.Visible = true
+			self._infoGoOuter.Visible = true
 			self._infoGoBtn.Text = if isFull then "Full" else "Go"
-			self._infoGoBtn.BackgroundColor3 = if isFull then NAV_COL.BadgeFull else NAV_COL.ButtonBg
+			self._infoGoBtn.BackgroundColor3 = if isFull then NAV_COL.PillRed else NAV_COL.ButtonBg
 			self._infoGoBtn.TextColor3 = if isFull then NAV_COL.TextWhite else NAV_COL.TextDark
-		else
-			-- Exact 1:1 Guest Rooms default info panel (two Habbos at candlelit table + exact copy!)
-			self._infoArt.Size = UDim2.fromOffset(55, 57)
-			self._infoArt.Position = UDim2.fromOffset(14, 21)
-			RealV7SpriteCache.applySprite(self._infoArt, "ui_chrome", "nav_guest_couple")
+		elseif self._roomsSubTab == "own" then
+			-- Exact 1:1 Own Room(s) default footer (`image-42.png`): Big Golden Key (54x56)!
+			self._infoArt.Size = UDim2.fromOffset(54, 56)
+			self._infoArt.Position = UDim2.fromOffset(18, 22)
+			RealV7SpriteCache.applySprite(self._infoArt, "ui_chrome", "nav_own_key")
 
-			self._infoTitle.Position = UDim2.fromOffset(78, 12)
-			self._infoTitle.Size = UDim2.fromOffset(240, 14)
-			self._infoTitle.Text = "Guest Rooms"
+			self._infoTitle.Position = UDim2.fromOffset(85, 18)
+			self._infoTitle.Size = UDim2.fromOffset(230, 12)
+			self._infoTitle.Text = "Rooms"
 
 			self._infoSubline.Visible = false
-			self._infoBody.Position = UDim2.fromOffset(78, 27)
-			self._infoBody.Size = UDim2.fromOffset(256, 62)
+			self._infoBody.Position = UDim2.fromOffset(85, 30)
+			self._infoBody.Size = UDim2.fromOffset(234, 60)
 			self._infoBody.Text =
-				"These are Hotel's Guest rooms. Why don't you go and visit one of them right now? Btw, do you have your own room yet?"
+				"If you didn't know, these are your rooms. Here you can modify your rooms or create new ones should you feel like it."
 
 			self._infoModifyBtn.Visible = false
 			self._infoFavBtn.Visible = false
-			self._infoGoBtn.Visible = false
+			self._infoGoOuter.Visible = false
+		else
+			-- Exact 1:1 Guest Rooms default footer (`image-41.png`): Two Habbos at table (55x57)!
+			self._infoArt.Size = UDim2.fromOffset(55, 57)
+			self._infoArt.Position = UDim2.fromOffset(15, 26)
+			RealV7SpriteCache.applySprite(self._infoArt, "ui_chrome", "nav_guest_couple")
+
+			self._infoTitle.Position = UDim2.fromOffset(85, 18)
+			self._infoTitle.Size = UDim2.fromOffset(230, 12)
+			self._infoTitle.Text = "Guest Rooms"
+
+			self._infoSubline.Visible = false
+			self._infoBody.Position = UDim2.fromOffset(85, 30)
+			self._infoBody.Size = UDim2.fromOffset(234, 60)
+			self._infoBody.Text =
+				"These are the rooms owned and controlled by users. Select a category first and then browse some rooms and meet some people!"
+
+			self._infoModifyBtn.Visible = false
+			self._infoFavBtn.Visible = false
+			self._infoGoOuter.Visible = false
 		end
 	end
 end
@@ -621,99 +837,215 @@ local function clearChildren(container: Instance)
 	end
 end
 
-local function addPublicRoomPill(
-	self: NavigatorState,
+-- Exact 1:1 Habbo 16px-tall Category Pill (`+ Label ... Open >>>`)
+local function createCategoryPill(
+	parent: ScrollingFrame,
+	name: string,
+	label: string,
+	yPos: number,
+	pillColor: Color3,
+	expanded: boolean,
+	onClick: () -> ()
+): number
+	local isDarkBg = (pillColor == NAV_COL.PillRed)
+	local txtColor = if isDarkBg then NAV_COL.TextWhite else NAV_COL.TextDark
+
+	local catRow = Instance.new("TextButton")
+	catRow.Name = name
+	catRow.Text = ""
+	catRow.AutoButtonColor = false
+	catRow.Size = UDim2.fromOffset(310, 16)
+	catRow.Position = UDim2.fromOffset(0, yPos)
+	catRow.BackgroundColor3 = pillColor
+	catRow.BorderSizePixel = 0
+	catRow:SetAttribute("ZOffset", 7)
+	addCorner(catRow, 8)
+	catRow.Parent = parent
+
+	-- Crisp 8x8 pixel `+` / `−` icon at (6, 4)
+	local signImg = Instance.new("ImageLabel")
+	signImg.Name = "ToggleSign"
+	signImg.Size = UDim2.fromOffset(8, 8)
+	signImg.Position = UDim2.fromOffset(6, 4)
+	signImg.BackgroundTransparency = 1
+	signImg.ResampleMode = Enum.ResamplerMode.Pixelated
+	signImg:SetAttribute("ZOffset", 8)
+	RealV7SpriteCache.applySprite(signImg, "ui_chrome", if expanded then "nav_glyph_minus" else "nav_glyph_plus")
+	signImg.Parent = catRow
+
+	local titleLbl = ClassicTheme.createLabel(
+		catRow,
+		"CatLabel",
+		label,
+		UDim2.fromOffset(226, 14),
+		UDim2.fromOffset(17, 1),
+		11,
+		false,
+		txtColor
+	)
+	titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	titleLbl:SetAttribute("ZOffset", 8)
+
+	local openWord = if expanded then "Close" else "Open"
+	local openW = VolterText.measureText(openWord, false, 1)
+	local openRightX = 281
+	local openLbl = ClassicTheme.createLabel(
+		catRow,
+		"OpenTxt",
+		openWord,
+		UDim2.fromOffset(34, 14),
+		UDim2.fromOffset(openRightX - 34, 1),
+		11,
+		false,
+		txtColor,
+		Enum.TextXAlignment.Right
+	)
+	openLbl:SetAttribute("ZOffset", 8)
+
+	local underline = Instance.new("Frame")
+	underline.Name = "Underline"
+	underline.Size = UDim2.fromOffset(openW, 1)
+	underline.Position = UDim2.fromOffset(openRightX - openW, 12)
+	underline.BackgroundColor3 = txtColor
+	underline.BorderSizePixel = 0
+	underline:SetAttribute("ZOffset", 8)
+	underline.Parent = catRow
+
+	-- Crisp 21x8 pixel `>>>` chevrons at (285, 4)
+	local chevImg = Instance.new("ImageLabel")
+	chevImg.Name = "Chevrons"
+	chevImg.Size = UDim2.fromOffset(21, 8)
+	chevImg.Position = UDim2.fromOffset(285, 4)
+	chevImg.BackgroundTransparency = 1
+	chevImg.ResampleMode = Enum.ResamplerMode.Pixelated
+	chevImg:SetAttribute("ZOffset", 8)
+	RealV7SpriteCache.applySprite(chevImg, "ui_chrome", "nav_glyph_chev3")
+	chevImg.Parent = catRow
+
+	catRow.MouseButton1Click:Connect(onClick)
+	return yPos + 18
+end
+
+-- Exact 1:1 Habbo Split Two-Pill Room Row (`image-42.png` & `image-43.png`!):
+-- Left pill: 250x16 #DADADA (#C2D6E4 when selected) + 2px #EFEFEF gap + Right pill: 58x16 occupancy-colored `Go >`!
+local function createSplitRoomRow(
+	parent: ScrollingFrame,
+	rowName: string,
 	room: any,
 	yPos: number,
 	indentX: number,
-	defaultPillColor: Color3,
-	onRebuild: () -> ()
+	isSelected: boolean,
+	showOwnerInLabel: boolean,
+	maxCapFallback: number,
+	onSelect: () -> (),
+	onEnter: () -> ()
 ): number
-	local rowW = 304 - indentX
-	local occ = room.occupantCount or 0
-	local maxU = room.maxUsers or 50
-	local isFull = occ >= maxU and maxU > 0
-	local isSelected = self._selectedPublicRoomId == room.roomId
-	local occColor = getOccupancyColor(occ, maxU)
-	local pillBg = if isSelected then NAV_COL.RowSelected else occColor
-	local rowTxtColor = if (not isSelected and isFull) then NAV_COL.TextWhite else NAV_COL.TextDark
+	local totalW = 310 - indentX
+	local goPillW = 58
+	local gapW = 2
+	local leftPillW = totalW - goPillW - gapW
 
+	local occ = room.occupantCount or 0
+	local maxU = room.maxUsers or maxCapFallback
+	local isFull = occ >= maxU and maxU > 0
+	local occColor = getOccupancyColor(occ, maxU)
+	local goTxtCol = if isFull then NAV_COL.TextWhite else NAV_COL.TextDark
+
+	-- Wrapper button with rowName (so clicking anywhere on the left pill selects the room!)
 	local row = Instance.new("TextButton")
-	row.Name = "PubRoom_" .. room.roomId
+	row.Name = rowName
 	row.Text = ""
 	row.AutoButtonColor = false
-	row.Size = UDim2.fromOffset(rowW, 18)
+	row.Size = UDim2.fromOffset(leftPillW, 16)
 	row.Position = UDim2.fromOffset(indentX, yPos)
-	row.BackgroundColor3 = pillBg
+	row.BackgroundColor3 = if isSelected then NAV_COL.RowSelected else NAV_COL.RowNeutral
 	row.BorderSizePixel = 0
 	row:SetAttribute("ZOffset", 7)
-	addCorner(row, 9)
-	if isSelected then
-		addStroke(row, Color3.fromRGB(48, 86, 118), 1, 9)
-	end
-	row.Parent = self._publicScroll
+	addCorner(row, 8)
+	row.Parent = parent
 
+	local roomLabel = room.name or room.roomId
+	if showOwnerInLabel and room.ownerName ~= nil and room.ownerName ~= "" then
+		roomLabel = roomLabel .. " (" .. room.ownerName .. ")"
+	end
 	local nameLbl = ClassicTheme.createLabel(
 		row,
 		"Name",
-		(if indentX > 0 then "  " else "") .. (room.name or room.roomId),
-		UDim2.fromOffset(rowW - 88, 18),
-		UDim2.fromOffset(10, 0),
+		roomLabel,
+		UDim2.fromOffset(leftPillW - 28, 14),
+		UDim2.fromOffset(17, 1),
 		11,
-		isSelected or (indentX == 0),
-		rowTxtColor
+		isSelected,
+		NAV_COL.TextDark
 	)
 	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	nameLbl:SetAttribute("ZOffset", 8)
 
-	if occ > 0 and not isFull then
-		local cntLbl = ClassicTheme.createLabel(
-			row,
-			"Count",
-			string.format("(%d/%d)", occ, maxU),
-			UDim2.fromOffset(40, 18),
-			UDim2.fromOffset(rowW - 92, 0),
-			10,
-			false,
-			NAV_COL.TextMuted,
-			Enum.TextXAlignment.Right
-		)
-		cntLbl:SetAttribute("ZOffset", 8)
+	if room.accessMode == "doorbell" or room.accessMode == "password" then
+		local lockKey = if room.accessMode == "password" then "lock_password" else "lock_doorbell"
+		local lockIcon = Instance.new("ImageLabel")
+		lockIcon.Name = "LockIcon"
+		lockIcon.Size = UDim2.fromOffset(6, 7)
+		lockIcon.Position = UDim2.fromOffset(leftPillW - 14, 4)
+		lockIcon.BackgroundTransparency = 1
+		lockIcon.ResampleMode = Enum.ResamplerMode.Pixelated
+		lockIcon:SetAttribute("ZOffset", 8)
+		RealV7SpriteCache.applySprite(lockIcon, "ui_chrome", lockKey)
+		lockIcon.Parent = row
 	end
 
-	local badgeBg = if isFull then Color3.fromRGB(145, 28, 28) else Color3.fromRGB(242, 242, 242)
-	local badgeTxtColor = if isFull then NAV_COL.TextWhite else NAV_COL.TextDark
+	-- Right occupancy-colored `Go >` pill (58x16, r=8) right beside the left pill!
 	local goPill = Instance.new("TextButton")
 	goPill.Name = "GoBtn"
+	goPill.Text = ""
 	goPill.AutoButtonColor = false
-	goPill.Size = UDim2.fromOffset(46, 15)
-	goPill.Position = UDim2.fromOffset(rowW - 49, 1)
-	goPill.BackgroundColor3 = badgeBg
+	goPill.Size = UDim2.fromOffset(goPillW, 16)
+	goPill.Position = UDim2.fromOffset(leftPillW + gapW, 0)
+	goPill.BackgroundColor3 = occColor
 	goPill.BorderSizePixel = 0
-	goPill.Font = Enum.Font.SourceSansBold
-	goPill.TextSize = 10
-	goPill.TextColor3 = badgeTxtColor
-	goPill.Text = if isFull then "Full ▸" else "Go ▸"
-	goPill:SetAttribute("ZOffset", 9)
-	addCorner(goPill, 7)
-	addStroke(goPill, Color3.fromRGB(80, 80, 80), 1, 9)
+	goPill:SetAttribute("ZOffset", 8)
+	addCorner(goPill, 8)
 	goPill.Parent = row
 
-	row.MouseButton1Click:Connect(function()
-		self._selectedPublicRoomId = room.roomId
-		self._showBottomInfo = true
-		refreshBottomInfo(self)
-		onRebuild()
-	end)
+	local goWord = if isFull then "Full" else "Go"
+	local goW = VolterText.measureText(goWord, false, 1)
+	local goRightX = 41
+	local goLbl = ClassicTheme.createLabel(
+		goPill,
+		"GoTxt",
+		goWord,
+		UDim2.fromOffset(26, 14),
+		UDim2.fromOffset(goRightX - 26, 1),
+		11,
+		false,
+		goTxtCol,
+		Enum.TextXAlignment.Right
+	)
+	goLbl:SetAttribute("ZOffset", 9)
 
-	goPill.MouseButton1Click:Connect(function()
-		self._selectedPublicRoomId = room.roomId
-		self._showBottomInfo = true
-		refreshBottomInfo(self)
-		self._callbacks.onEnterRoom(room.roomId)
-	end)
+	local goUnderline = Instance.new("Frame")
+	goUnderline.Name = "Underline"
+	goUnderline.Size = UDim2.fromOffset(goW, 1)
+	goUnderline.Position = UDim2.fromOffset(goRightX - goW, 12)
+	goUnderline.BackgroundColor3 = goTxtCol
+	goUnderline.BorderSizePixel = 0
+	goUnderline:SetAttribute("ZOffset", 9)
+	goUnderline.Parent = goPill
 
-	return yPos + 21
+	local chevImg = Instance.new("ImageLabel")
+	chevImg.Name = "GoChevron"
+	chevImg.Size = UDim2.fromOffset(7, 8)
+	chevImg.Position = UDim2.fromOffset(45, 4)
+	chevImg.BackgroundTransparency = 1
+	chevImg.ResampleMode = Enum.ResamplerMode.Pixelated
+	chevImg:SetAttribute("ZOffset", 9)
+	RealV7SpriteCache.applySprite(chevImg, "ui_chrome", "nav_glyph_chev1")
+	chevImg.Parent = goPill
+
+	row.MouseButton1Click:Connect(onSelect)
+	goPill.MouseButton1Click:Connect(onEnter)
+
+	return yPos + 18
 end
 
 local function rebuildPublicList(self: NavigatorState)
@@ -729,21 +1061,9 @@ local function rebuildPublicList(self: NavigatorState)
 	end
 
 	local consumed: { [string]: boolean } = {}
-	local y = 2
+	local y = 0
 
-	-- Top-level Welcome Lounge row
-	local welcome = publicById["pub_welcome_lounge"]
-	if welcome ~= nil then
-		consumed["pub_welcome_lounge"] = true
-		local isFull = (welcome.occupantCount or 0) >= (welcome.maxUsers or 50)
-		if not (self._hideFullRooms and isFull) then
-			y = addPublicRoomPill(self, welcome, y, 0, NAV_COL.RowNeutral, function()
-				rebuildPublicList(self)
-			end)
-		end
-	end
-
-	-- 8 Collapsible Public Space Categories
+	-- 6 Classic Collapsible Public Space Categories (exact `image-40.png`!)
 	for _, cat in PUBLIC_CATEGORIES do
 		local catRooms: { any } = {}
 		local totalOcc = 0
@@ -764,93 +1084,19 @@ local function rebuildPublicList(self: NavigatorState)
 		local expanded = self._expandedCategories[cat.id] == true
 		local pillColor = getOccupancyColor(totalOcc, totalMax)
 
-		local catRow = Instance.new("TextButton")
-		catRow.Name = "Cat_" .. cat.id
-		catRow.Text = ""
-		catRow.AutoButtonColor = false
-		catRow.Size = UDim2.fromOffset(304, 18)
-		catRow.Position = UDim2.fromOffset(0, y)
-		catRow.BackgroundColor3 = pillColor
-		catRow.BorderSizePixel = 0
-		catRow:SetAttribute("ZOffset", 7)
-		addCorner(catRow, 9)
-		catRow.Parent = self._publicScroll
-
-		local pmLbl = ClassicTheme.createLabel(
-			catRow,
-			"ToggleSign",
-			if expanded then "−" else "+",
-			UDim2.fromOffset(12, 18),
-			UDim2.fromOffset(5, 0),
-			11,
-			true,
-			NAV_COL.TextWhite,
-			Enum.TextXAlignment.Center
-		)
-		pmLbl:SetAttribute("ZOffset", 8)
-
-		local titleLbl = ClassicTheme.createLabel(
-			catRow,
-			"CatLabel",
-			cat.label,
-			UDim2.fromOffset(212, 18),
-			UDim2.fromOffset(19, 0),
-			11,
-			false,
-			NAV_COL.TextDark
-		)
-		titleLbl:SetAttribute("ZOffset", 8)
-
-		local openLbl = ClassicTheme.createLabel(
-			catRow,
-			"OpenTxt",
-			if expanded then "Close" else "Open",
-			UDim2.fromOffset(34, 18),
-			UDim2.fromOffset(240, 0),
-			11,
-			false,
-			NAV_COL.TextDark,
-			Enum.TextXAlignment.Right
-		)
-		openLbl:SetAttribute("ZOffset", 8)
-
-		local underline = Instance.new("Frame")
-		underline.Name = "Underline"
-		underline.Size = UDim2.fromOffset(24, 1)
-		underline.Position = UDim2.fromOffset(250, 14)
-		underline.BackgroundColor3 = NAV_COL.TextDark
-		underline.BorderSizePixel = 0
-		underline:SetAttribute("ZOffset", 8)
-		underline.Parent = catRow
-
-		local chevrons = ClassicTheme.createLabel(
-			catRow,
-			"Chevrons",
-			if expanded then "▾▾▾" else "▸▸▸",
-			UDim2.fromOffset(24, 18),
-			UDim2.fromOffset(276, 0),
-			10,
-			true,
-			NAV_COL.TextWhite,
-			Enum.TextXAlignment.Center
-		)
-		chevrons:SetAttribute("ZOffset", 8)
-
-		catRow.MouseButton1Click:Connect(function()
+		y = createCategoryPill(self._publicScroll, "Cat_" .. cat.id, cat.label, y, pillColor, expanded, function()
 			self._expandedCategories[cat.id] = not expanded
 			rebuildPublicList(self)
 		end)
-
-		y += 21
 
 		if expanded then
 			if #catRooms == 0 then
 				local emptyRow = ClassicTheme.createLabel(
 					self._publicScroll,
 					"Empty_" .. cat.id,
-					"    No rooms currently open in " .. cat.label .. ".",
-					UDim2.fromOffset(290, 16),
-					UDim2.fromOffset(10, y),
+					"No rooms currently open in " .. cat.label .. ".",
+					UDim2.fromOffset(290, 14),
+					UDim2.fromOffset(18, y + 1),
 					10,
 					false,
 					NAV_COL.TextMuted
@@ -859,21 +1105,60 @@ local function rebuildPublicList(self: NavigatorState)
 				y += 18
 			else
 				for _, cr in catRooms do
-					y = addPublicRoomPill(self, cr, y, 10, NAV_COL.RowGuestOdd, function()
-						rebuildPublicList(self)
-					end)
+					y = createSplitRoomRow(
+						self._publicScroll,
+						"PubRoom_" .. cr.roomId,
+						cr,
+						y,
+						8,
+						self._selectedPublicRoomId == cr.roomId,
+						false,
+						50,
+						function()
+							self._selectedPublicRoomId = cr.roomId
+							self._showBottomInfo = true
+							refreshBottomInfo(self)
+							rebuildPublicList(self)
+						end,
+						function()
+							self._selectedPublicRoomId = cr.roomId
+							self._showBottomInfo = true
+							refreshBottomInfo(self)
+							self._callbacks.onEnterRoom(cr.roomId)
+						end
+					)
 				end
 			end
 		end
 	end
 
+	-- Any additional uncategorized public rooms
 	for _, r in publicOrder do
 		if not consumed[r.roomId] then
 			local isFull = (r.occupantCount or 0) >= (r.maxUsers or 50)
 			if not (self._hideFullRooms and isFull) then
-				y = addPublicRoomPill(self, r, y, 0, NAV_COL.RowNeutral, function()
-					rebuildPublicList(self)
-				end)
+				y = createSplitRoomRow(
+					self._publicScroll,
+					"PubRoom_" .. r.roomId,
+					r,
+					y,
+					0,
+					self._selectedPublicRoomId == r.roomId,
+					false,
+					50,
+					function()
+						self._selectedPublicRoomId = r.roomId
+						self._showBottomInfo = true
+						refreshBottomInfo(self)
+						rebuildPublicList(self)
+					end,
+					function()
+						self._selectedPublicRoomId = r.roomId
+						self._showBottomInfo = true
+						refreshBottomInfo(self)
+						self._callbacks.onEnterRoom(r.roomId)
+					end
+				)
 			end
 		end
 	end
@@ -882,120 +1167,10 @@ local function rebuildPublicList(self: NavigatorState)
 	self._publicScrollbar.sync()
 end
 
-local function addGuestRoomRow(
-	self: NavigatorState,
-	room: any,
-	idx: number,
-	y: number,
-	indentX: number,
-	showOwnerInLabel: boolean,
-	onRebuild: () -> ()
-): number
-	local rowW = 304 - indentX
-	local isSelected = self._selectedGuestRoomId == room.roomId
-	local occ = room.occupantCount or 0
-	local maxU = room.maxUsers or 25
-	local isFull = occ >= maxU and maxU > 0
-	local occColor = getOccupancyColor(occ, maxU)
-	local rowBg = if isSelected then NAV_COL.RowSelected else occColor
-	local rowTxtColor = if (not isSelected and isFull) then NAV_COL.TextWhite else NAV_COL.TextDark
-
-	local row = Instance.new("TextButton")
-	row.Name = "GuestRoom_" .. room.roomId
-	row.Text = ""
-	row.AutoButtonColor = false
-	row.Size = UDim2.fromOffset(rowW, 18)
-	row.Position = UDim2.fromOffset(indentX, y)
-	row.BackgroundColor3 = rowBg
-	row.BorderSizePixel = 0
-	row:SetAttribute("ZOffset", 7)
-	addCorner(row, 4)
-	if isSelected then
-		addStroke(row, Color3.fromRGB(48, 86, 118), 1, 4)
-	end
-	row.Parent = self._roomsScroll
-
-	local roomLabel = room.name or room.roomId
-	if showOwnerInLabel and room.ownerName ~= nil and room.ownerName ~= "" then
-		roomLabel = roomLabel .. " (" .. room.ownerName .. ")"
-	end
-	local nameLbl = ClassicTheme.createLabel(
-		row,
-		"Name",
-		roomLabel,
-		UDim2.fromOffset(rowW - 84, 18),
-		UDim2.fromOffset(8, 0),
-		11,
-		isSelected,
-		rowTxtColor
-	)
-	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	nameLbl:SetAttribute("ZOffset", 8)
-
-	if room.accessMode == "doorbell" or room.accessMode == "password" then
-		local lockKey = if room.accessMode == "password" then "lock_password" else "lock_doorbell"
-		local lockIcon = Instance.new("ImageLabel")
-		lockIcon.Name = "LockIcon"
-		lockIcon.Size = UDim2.fromOffset(6, 7)
-		lockIcon.Position = UDim2.fromOffset(rowW - 64, 5)
-		lockIcon.BackgroundTransparency = 1
-		lockIcon:SetAttribute("ZOffset", 8)
-		RealV7SpriteCache.applySprite(lockIcon, "ui_chrome", lockKey)
-		lockIcon.Parent = row
-	elseif occ > 0 then
-		local cntLbl = ClassicTheme.createLabel(
-			row,
-			"Count",
-			string.format("%d/%d", occ, maxU),
-			UDim2.fromOffset(30, 18),
-			UDim2.fromOffset(rowW - 76, 0),
-			10,
-			false,
-			NAV_COL.TextMuted,
-			Enum.TextXAlignment.Right
-		)
-		cntLbl:SetAttribute("ZOffset", 8)
-	end
-
-	local goBg = if isFull then Color3.fromRGB(145, 28, 28) else Color3.fromRGB(242, 242, 242)
-	local goTxtCol = if isFull then NAV_COL.TextWhite else NAV_COL.TextDark
-	local goBtn = Instance.new("TextButton")
-	goBtn.Name = "GoBtn"
-	goBtn.AutoButtonColor = false
-	goBtn.Size = UDim2.fromOffset(40, 15)
-	goBtn.Position = UDim2.fromOffset(rowW - 43, 1)
-	goBtn.BackgroundColor3 = goBg
-	goBtn.BorderSizePixel = 0
-	goBtn.Font = Enum.Font.SourceSansBold
-	goBtn.TextSize = 10
-	goBtn.TextColor3 = goTxtCol
-	goBtn.Text = if isFull then "Full" else "Go"
-	goBtn:SetAttribute("ZOffset", 9)
-	addCorner(goBtn, 6)
-	addStroke(goBtn, Color3.fromRGB(80, 80, 80), 1, 9)
-	goBtn.Parent = row
-
-	row.MouseButton1Click:Connect(function()
-		self._selectedGuestRoomId = room.roomId
-		self._showBottomInfo = true
-		refreshBottomInfo(self)
-		onRebuild()
-	end)
-
-	goBtn.MouseButton1Click:Connect(function()
-		self._selectedGuestRoomId = room.roomId
-		self._showBottomInfo = true
-		refreshBottomInfo(self)
-		self._callbacks.onEnterRoom(room.roomId)
-	end)
-
-	return y + 21
-end
-
 local function rebuildRoomsList(self: NavigatorState)
 	clearChildren(self._roomsScroll)
 
-	-- 1. DEFAULT GUEST ROOMS CATEGORIES VIEW (Exact 1:1 image-13.png!)
+	-- 1. CATEGORIES HOME (`image-41.png`) OR CATEGORY DRILL-DOWN (`image-43.png`)
 	if self._roomsSubTab == "categories" then
 		local buckets: { [string]: { any } } = {}
 		for _, cat in GUEST_CATEGORIES do
@@ -1011,121 +1186,94 @@ local function rebuildRoomsList(self: NavigatorState)
 			end
 		end
 
-		local y = 2
+		-- 1B. CATEGORY DRILL-DOWN VIEW (`image-43.png`!): shows rooms inside the chosen category
+		if self._selectedGuestCatId ~= nil then
+			local catRooms: { any } = buckets[self._selectedGuestCatId] or {}
+			table.sort(catRooms, function(a, b)
+				local ao = a.occupantCount or 0
+				local bo = b.occupantCount or 0
+				if ao ~= bo then
+					return ao > bo
+				end
+				return (a.name or "") < (b.name or "")
+			end)
+
+			local y = 0
+			if #catRooms == 0 then
+				local emptyLbl = ClassicTheme.createLabel(
+					self._roomsScroll,
+					"EmptyCategoryRooms",
+					"No rooms currently open in this category.",
+					UDim2.fromOffset(296, 20),
+					UDim2.fromOffset(12, 8),
+					11,
+					false,
+					NAV_COL.TextMuted
+				)
+				emptyLbl:SetAttribute("ZOffset", 8)
+			else
+				for _, cr in catRooms do
+					y = createSplitRoomRow(
+						self._roomsScroll,
+						"GuestRoom_" .. cr.roomId,
+						cr,
+						y,
+						0,
+						self._selectedGuestRoomId == cr.roomId,
+						false,
+						25,
+						function()
+							self._selectedGuestRoomId = cr.roomId
+							self._showBottomInfo = true
+							refreshBottomInfo(self)
+							rebuildRoomsList(self)
+						end,
+						function()
+							self._selectedGuestRoomId = cr.roomId
+							self._showBottomInfo = true
+							refreshBottomInfo(self)
+							self._callbacks.onEnterRoom(cr.roomId)
+						end
+					)
+				end
+			end
+
+			self._roomsScroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 4, self._roomsScroll.Size.Y.Offset))
+			self._roomsScrollbar.sync()
+			return
+		end
+
+		-- 1A. CATEGORIES HOME VIEW (`image-41.png`!): 10 classic rounded category pills
+		local y = 0
 		for _, cat in GUEST_CATEGORIES do
 			local catRooms = buckets[cat.id]
-			local expanded = self._expandedGuestCats[cat.id] == true
 			local totalOcc = 0
 			local totalMax = 0
 			for _, cr in catRooms do
 				totalOcc += (cr.occupantCount or 0)
 				totalMax += (cr.maxUsers or 25)
 			end
-			-- Strict occupancy color coding: Empty -> Gray, Some -> Green, Almost full -> Yellow, Full -> Red
 			local pillColor = getOccupancyColor(totalOcc, totalMax)
 
-			local catRow = Instance.new("TextButton")
-			catRow.Name = "GuestCat_" .. cat.id
-			catRow.Text = ""
-			catRow.AutoButtonColor = false
-			catRow.Size = UDim2.fromOffset(304, 18)
-			catRow.Position = UDim2.fromOffset(0, y)
-			catRow.BackgroundColor3 = pillColor
-			catRow.BorderSizePixel = 0
-			catRow:SetAttribute("ZOffset", 7)
-			addCorner(catRow, 9)
-			catRow.Parent = self._roomsScroll
-
-			local pmLbl = ClassicTheme.createLabel(
-				catRow,
-				"ToggleSign",
-				if expanded then "−" else "+",
-				UDim2.fromOffset(12, 18),
-				UDim2.fromOffset(5, 0),
-				11,
-				true,
-				NAV_COL.TextWhite,
-				Enum.TextXAlignment.Center
-			)
-			pmLbl:SetAttribute("ZOffset", 8)
-
-			local titleLbl = ClassicTheme.createLabel(
-				catRow,
-				"CatLabel",
-				cat.label,
-				UDim2.fromOffset(218, 18),
-				UDim2.fromOffset(19, 0),
-				11,
-				false,
-				NAV_COL.TextDark
-			)
-			titleLbl.TextTruncate = Enum.TextTruncate.AtEnd
-			titleLbl:SetAttribute("ZOffset", 8)
-
-			local openLbl = ClassicTheme.createLabel(
-				catRow,
-				"OpenTxt",
-				if expanded then "Close" else "Open",
-				UDim2.fromOffset(34, 18),
-				UDim2.fromOffset(240, 0),
-				11,
-				false,
-				NAV_COL.TextDark,
-				Enum.TextXAlignment.Right
-			)
-			openLbl:SetAttribute("ZOffset", 8)
-
-			local underline = Instance.new("Frame")
-			underline.Name = "Underline"
-			underline.Size = UDim2.fromOffset(24, 1)
-			underline.Position = UDim2.fromOffset(250, 14)
-			underline.BackgroundColor3 = NAV_COL.TextDark
-			underline.BorderSizePixel = 0
-			underline:SetAttribute("ZOffset", 8)
-			underline.Parent = catRow
-
-			local chevrons = ClassicTheme.createLabel(
-				catRow,
-				"Chevrons",
-				if expanded then "▾▾▾" else "▸▸▸",
-				UDim2.fromOffset(24, 18),
-				UDim2.fromOffset(276, 0),
-				10,
-				true,
-				NAV_COL.TextWhite,
-				Enum.TextXAlignment.Center
-			)
-			chevrons:SetAttribute("ZOffset", 8)
-
-			catRow.MouseButton1Click:Connect(function()
-				self._expandedGuestCats[cat.id] = not expanded
+			y = createCategoryPill(self._roomsScroll, "GuestCat_" .. cat.id, cat.label, y, pillColor, false, function()
+				self._selectedGuestCatId = cat.id
+				self._selectedGuestRoomId = nil
+				self._showBottomInfo = true
+				-- Refresh full sub-view layout so the `<< Guest Rooms` breadcrumb strip appears!
+				self._roomsBreadcrumbStrip.Visible = true
+				self._roomsListCard.Position = UDim2.fromOffset(0, 98)
+				self._roomsListCard.Size = UDim2.fromOffset(342, 219)
+				self._roomsListHeader.Text = cat.label
+				self._roomsListHeader.Position = UDim2.fromOffset(21, 9)
+				self._roomsCardHideBtn.Visible = false
+				self._roomsCardHideLine.Visible = false
+				self._roomsScroll.Position = UDim2.fromOffset(4, 27)
+				self._roomsScroll.Size = UDim2.fromOffset(312, 188)
+				self._roomsScrollbar.bar.Position = UDim2.fromOffset(320, 27)
+				self._roomsScrollbar.bar.Size = UDim2.fromOffset(15, 188)
 				rebuildRoomsList(self)
+				refreshBottomInfo(self)
 			end)
-
-			y += 20
-
-			if expanded then
-				if #catRooms == 0 then
-					local emptyRow = ClassicTheme.createLabel(
-						self._roomsScroll,
-						"Empty_" .. cat.id,
-						"    No open rooms in " .. cat.label .. ".",
-						UDim2.fromOffset(290, 16),
-						UDim2.fromOffset(10, y),
-						10,
-						false,
-						NAV_COL.TextMuted
-					)
-					emptyRow:SetAttribute("ZOffset", 7)
-					y += 18
-				else
-					for rIdx, cr in catRooms do
-						y = addGuestRoomRow(self, cr, rIdx, y, 10, true, function()
-							rebuildRoomsList(self)
-						end)
-					end
-				end
-			end
 		end
 
 		self._roomsScroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 4, self._roomsScroll.Size.Y.Offset))
@@ -1133,7 +1281,7 @@ local function rebuildRoomsList(self: NavigatorState)
 		return
 	end
 
-	-- 2. SEARCH / OWN ROOM(S) / FAVOURITE ROOMS SUB-VIEWS
+	-- 2. SEARCH / OWN ROOM(S) / FAVOURITES SUB-VIEWS
 	local filtered: { any } = {}
 	local q = string.lower(self._searchQuery)
 
@@ -1175,18 +1323,18 @@ local function rebuildRoomsList(self: NavigatorState)
 		end)
 	end
 
-	local y = 2
+	local y = 0
 	if #filtered == 0 then
 		local emptyMsg = if self._roomsSubTab == "own"
 			then "You have not created any rooms yet.\nClick 'Create Own Room' above to build one!"
-			elseif self._roomsSubTab == "favourites" then "No favourite rooms yet.\nSelect any room and click '+ Fav' to save it here."
+			elseif self._roomsSubTab == "favourites" then "No favourite rooms yet.\nSelect any room and click 'Add to favourites' to save it."
 			else "No guest rooms matched your search."
 		local emptyLbl = ClassicTheme.createLabel(
 			self._roomsScroll,
 			"EmptyRooms",
 			emptyMsg,
-			UDim2.fromOffset(292, 42),
-			UDim2.fromOffset(6, 14),
+			UDim2.fromOffset(296, 40),
+			UDim2.fromOffset(8, 12),
 			11,
 			false,
 			NAV_COL.TextMuted,
@@ -1199,10 +1347,29 @@ local function rebuildRoomsList(self: NavigatorState)
 		return
 	end
 
-	for idx, room in filtered do
-		y = addGuestRoomRow(self, room, idx, y, 0, self._roomsSubTab == "search", function()
-			rebuildRoomsList(self)
-		end)
+	for _, room in filtered do
+		y = createSplitRoomRow(
+			self._roomsScroll,
+			"GuestRoom_" .. room.roomId,
+			room,
+			y,
+			0,
+			self._selectedGuestRoomId == room.roomId,
+			self._roomsSubTab == "search",
+			25,
+			function()
+				self._selectedGuestRoomId = room.roomId
+				self._showBottomInfo = true
+				refreshBottomInfo(self)
+				rebuildRoomsList(self)
+			end,
+			function()
+				self._selectedGuestRoomId = room.roomId
+				self._showBottomInfo = true
+				refreshBottomInfo(self)
+				self._callbacks.onEnterRoom(room.roomId)
+			end
+		)
 	end
 
 	self._roomsScroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 4, self._roomsScroll.Size.Y.Offset))
@@ -1222,29 +1389,55 @@ local function refreshCreateSelectors(self: NavigatorState)
 	end
 end
 
+local function refreshPublicLayout(self: NavigatorState)
+	local showStrip = self._currentRoomId ~= nil
+	self._pubActionStrip.Visible = showStrip
+	if showStrip then
+		self._pubInnerCard.Position = UDim2.fromOffset(0, 75)
+		self._pubInnerCard.Size = UDim2.fromOffset(342, 242)
+		self._publicHideFullBtn.Visible = false
+		self._publicHideFullLine.Visible = false
+		self._publicScroll.Position = UDim2.fromOffset(4, 22)
+		self._publicScroll.Size = UDim2.fromOffset(312, 215)
+		self._publicScrollbar.bar.Position = UDim2.fromOffset(320, 22)
+		self._publicScrollbar.bar.Size = UDim2.fromOffset(15, 215)
+	else
+		-- Exact 1:1 `image-40.png` geometry: #EFEFEF card flush at y=57..316 (260px tall)!
+		self._pubInnerCard.Position = UDim2.fromOffset(0, 57)
+		self._pubInnerCard.Size = UDim2.fromOffset(342, 260)
+		self._publicHideFullBtn.Visible = true
+		self._publicHideFullLine.Visible = true
+		self._publicScroll.Position = UDim2.fromOffset(4, 23)
+		self._publicScroll.Size = UDim2.fromOffset(312, 232)
+		self._publicScrollbar.bar.Position = UDim2.fromOffset(320, 23)
+		self._publicScrollbar.bar.Size = UDim2.fromOffset(15, 232)
+	end
+end
+
 local function refreshRoomsSubView(self: NavigatorState)
 	local isCat = self._roomsSubTab == "categories"
 	local isSearch = self._roomsSubTab == "search"
 	local isOwn = self._roomsSubTab == "own"
 	local isFav = self._roomsSubTab == "favourites"
+	local inDrilldown = isCat and self._selectedGuestCatId ~= nil
 
-	self._subTabSearchBtn.BackgroundColor3 = if isSearch then NAV_COL.SubTabActive else NAV_COL.SubTabInactive
-	self._subTabOwnBtn.BackgroundColor3 = if isOwn then NAV_COL.SubTabActive else NAV_COL.SubTabInactive
-	self._subTabFavBtn.BackgroundColor3 = if isFav then NAV_COL.SubTabActive else NAV_COL.SubTabInactive
+	self._subTabSearchBtn.BackgroundColor3 = if isSearch then NAV_COL.TabActive else NAV_COL.TabInactive
+	self._subTabOwnBtn.BackgroundColor3 = if isOwn then NAV_COL.TabActive else NAV_COL.TabInactive
+	self._subTabFavBtn.BackgroundColor3 = if isFav then NAV_COL.TabActive else NAV_COL.TabInactive
 
-	local srKey = if isSearch then "nav_ico_act_sr" else "nav_ico_sr"
-	local orKey = if isOwn then "nav_ico_act_or" else "nav_ico_or"
-	local fvKey = if isFav then "nav_ico_act_fv" else "nav_ico_fv"
-	RealV7SpriteCache.applySprite(self._subTabSearchIcon, "ui_chrome", srKey)
-	RealV7SpriteCache.applySprite(self._subTabOwnIcon, "ui_chrome", orKey)
-	RealV7SpriteCache.applySprite(self._subTabFavIcon, "ui_chrome", fvKey)
+	-- Seamless tab-to-band merge (no black bottom line under active Search / Own Room(s) sub-tab, exact `image-42.png`!)
+	self._subTabSearchSeam.Visible = isSearch
+	self._subTabOwnSeam.Visible = isOwn and not self._creatingRoom
+	self._subTabFavSeam.Visible = false
 
-	self._roomsActionLeftBtn.Text = if isCat then "◄◄ Hotel view" else "◄◄ Guest Rooms"
+	RealV7SpriteCache.applySprite(self._subTabSearchIcon, "ui_chrome", if isSearch then "nav_ico_act_sr" else "nav_ico_sr")
+	RealV7SpriteCache.applySprite(self._subTabOwnIcon, "ui_chrome", if isOwn then "nav_ico_act_or" else "nav_ico_or")
+	RealV7SpriteCache.applySprite(self._subTabFavIcon, "ui_chrome", if isFav then "nav_ico_act_fv" else "nav_ico_fv")
 
 	if self._creatingRoom then
+		self._roomsBreadcrumbStrip.Visible = false
 		self._ownCreateBanner.Visible = false
 		self._searchBarFrame.Visible = false
-		self._favHintFrame.Visible = false
 		self._roomsListCard.Visible = false
 		self._createPanel.Visible = true
 		return
@@ -1252,34 +1445,69 @@ local function refreshRoomsSubView(self: NavigatorState)
 
 	self._createPanel.Visible = false
 	self._roomsListCard.Visible = true
+	self._roomsBreadcrumbStrip.Visible = inDrilldown
 	self._ownCreateBanner.Visible = isOwn
 	self._searchBarFrame.Visible = isSearch
-	self._favHintFrame.Visible = isFav
 
-	if isCat then
-		self._roomsListCard.Position = UDim2.fromOffset(6, 44)
-		self._roomsListCard.Size = UDim2.fromOffset(338, 212)
-		self._roomsScroll.Size = UDim2.fromOffset(308, 186)
-		self._roomsScrollbar.bar.Size = UDim2.fromOffset(16, 186)
+	if inDrilldown then
+		-- Exact 1:1 `image-43.png` Category Drill-Down!
+		local catDef = getGuestCategoryById(self._selectedGuestCatId)
+		self._roomsListCard.Position = UDim2.fromOffset(0, 98)
+		self._roomsListCard.Size = UDim2.fromOffset(342, 219)
+		self._roomsListHeader.Text = if catDef ~= nil then catDef.label else "Guest Rooms"
+		self._roomsListHeader.Position = UDim2.fromOffset(21, 9)
+		self._roomsCardHideBtn.Visible = false
+		self._roomsCardHideLine.Visible = false
+		self._roomsScroll.Position = UDim2.fromOffset(4, 27)
+		self._roomsScroll.Size = UDim2.fromOffset(312, 188)
+		self._roomsScrollbar.bar.Position = UDim2.fromOffset(320, 27)
+		self._roomsScrollbar.bar.Size = UDim2.fromOffset(15, 188)
+	elseif isCat then
+		-- Exact 1:1 `image-41.png` Categories Home!
+		self._roomsListCard.Position = UDim2.fromOffset(0, 80)
+		self._roomsListCard.Size = UDim2.fromOffset(342, 237)
 		self._roomsListHeader.Text = "Guest Rooms"
+		self._roomsListHeader.Position = UDim2.fromOffset(11, 6)
+		self._roomsCardHideBtn.Visible = true
+		self._roomsCardHideLine.Visible = true
+		self._roomsScroll.Position = UDim2.fromOffset(4, 21)
+		self._roomsScroll.Size = UDim2.fromOffset(312, 212)
+		self._roomsScrollbar.bar.Position = UDim2.fromOffset(320, 21)
+		self._roomsScrollbar.bar.Size = UDim2.fromOffset(15, 212)
 	elseif isOwn then
-		self._roomsListCard.Position = UDim2.fromOffset(6, 94)
-		self._roomsListCard.Size = UDim2.fromOffset(338, 162)
-		self._roomsScroll.Size = UDim2.fromOffset(308, 136)
-		self._roomsScrollbar.bar.Size = UDim2.fromOffset(16, 136)
+		-- Exact 1:1 `image-42.png` Own Room(s)!
+		self._roomsListCard.Position = UDim2.fromOffset(0, 125)
+		self._roomsListCard.Size = UDim2.fromOffset(342, 192)
 		self._roomsListHeader.Text = "Your Rooms."
+		self._roomsListHeader.Position = UDim2.fromOffset(21, 7)
+		self._roomsCardHideBtn.Visible = false
+		self._roomsCardHideLine.Visible = false
+		self._roomsScroll.Position = UDim2.fromOffset(4, 21)
+		self._roomsScroll.Size = UDim2.fromOffset(312, 167)
+		self._roomsScrollbar.bar.Position = UDim2.fromOffset(320, 21)
+		self._roomsScrollbar.bar.Size = UDim2.fromOffset(15, 167)
 	elseif isSearch then
-		self._roomsListCard.Position = UDim2.fromOffset(6, 74)
-		self._roomsListCard.Size = UDim2.fromOffset(338, 182)
-		self._roomsScroll.Size = UDim2.fromOffset(308, 156)
-		self._roomsScrollbar.bar.Size = UDim2.fromOffset(16, 156)
+		self._roomsListCard.Position = UDim2.fromOffset(0, 110)
+		self._roomsListCard.Size = UDim2.fromOffset(342, 207)
 		self._roomsListHeader.Text = if self._searchQuery ~= "" then "Search Results" else "Popular Guest Rooms"
+		self._roomsListHeader.Position = UDim2.fromOffset(11, 6)
+		self._roomsCardHideBtn.Visible = true
+		self._roomsCardHideLine.Visible = true
+		self._roomsScroll.Position = UDim2.fromOffset(4, 21)
+		self._roomsScroll.Size = UDim2.fromOffset(312, 182)
+		self._roomsScrollbar.bar.Position = UDim2.fromOffset(320, 21)
+		self._roomsScrollbar.bar.Size = UDim2.fromOffset(15, 182)
 	else
-		self._roomsListCard.Position = UDim2.fromOffset(6, 66)
-		self._roomsListCard.Size = UDim2.fromOffset(338, 190)
-		self._roomsScroll.Size = UDim2.fromOffset(308, 164)
-		self._roomsScrollbar.bar.Size = UDim2.fromOffset(16, 164)
-		self._roomsListHeader.Text = "Favourite Rooms."
+		self._roomsListCard.Position = UDim2.fromOffset(0, 80)
+		self._roomsListCard.Size = UDim2.fromOffset(342, 237)
+		self._roomsListHeader.Text = "Favourite Rooms"
+		self._roomsListHeader.Position = UDim2.fromOffset(11, 6)
+		self._roomsCardHideBtn.Visible = false
+		self._roomsCardHideLine.Visible = false
+		self._roomsScroll.Position = UDim2.fromOffset(4, 21)
+		self._roomsScroll.Size = UDim2.fromOffset(312, 212)
+		self._roomsScrollbar.bar.Position = UDim2.fromOffset(320, 21)
+		self._roomsScrollbar.bar.Size = UDim2.fromOffset(15, 212)
 	end
 
 	rebuildRoomsList(self)
@@ -1287,27 +1515,28 @@ end
 
 local function refreshAll(self: NavigatorState)
 	local isPublic = self._mainTab == "public"
+	local roomsTopActive = (not isPublic) and (self._roomsSubTab ~= "own")
 
 	self._pubTabBtn.BackgroundColor3 = if isPublic then NAV_COL.TabActive else NAV_COL.TabInactive
-	self._pubTabSeam.Visible = isPublic
-	self._pubTabBottomBorder.Visible = not isPublic
-	local pubIconKey = if isPublic then "nav_ico_act_pr" else "nav_ico_pr"
-	RealV7SpriteCache.applySprite(self._pubTabIcon, "ui_chrome", pubIconKey)
+	self._pubTabBevel.BackgroundColor3 = if isPublic then NAV_COL.TabActiveBevel else NAV_COL.TabInactiveBevel
+	RealV7SpriteCache.applySprite(self._pubTabIcon, "ui_chrome", if isPublic then "nav_ico_act_pr" else "nav_ico_pr")
 
-	self._roomsTabBtn.BackgroundColor3 = if not isPublic then NAV_COL.TabActive else NAV_COL.TabInactive
-	self._roomsTabSeam.Visible = not isPublic
-	self._roomsTabBottomBorder.Visible = isPublic
-	local roomsIconKey = if not isPublic then "nav_ico_act_gr" else "nav_ico_gr"
-	RealV7SpriteCache.applySprite(self._roomsTabIcon, "ui_chrome", roomsIconKey)
+	-- Notice in `image-42.png`, when `Own Room(s)` sub-tab is active, both top tabs render in inactive #88ADBD!
+	self._roomsTabBtn.BackgroundColor3 = if roomsTopActive then NAV_COL.TabActive else NAV_COL.TabInactive
+	self._roomsTabBevel.BackgroundColor3 = if roomsTopActive then NAV_COL.TabActiveBevel else NAV_COL.TabInactiveBevel
+	RealV7SpriteCache.applySprite(self._roomsTabIcon, "ui_chrome", if roomsTopActive then "nav_ico_act_gr" else "nav_ico_gr")
 
 	local hideLabel = if self._hideFullRooms then "Show Full Rooms" else "Hide Full Rooms"
-	self._publicHideFullBtn.Text = hideLabel
-	self._roomsHideFullBtn.Text = hideLabel
+	updateUnderlinedLink(self._publicHideFullBtn, self._publicHideFullLine, hideLabel, 335)
+	updateUnderlinedLink(self._pubActionHideBtn, self._pubActionHideLine, hideLabel, 335)
+	updateUnderlinedLink(self._roomsCardHideBtn, self._roomsCardHideLine, hideLabel, 335)
+	updateUnderlinedLink(self._roomsStripHideBtn, self._roomsStripHideLine, hideLabel, 335)
 
 	self._publicView.Visible = isPublic
 	self._roomsView.Visible = not isPublic
 
 	if isPublic then
+		refreshPublicLayout(self)
 		rebuildPublicList(self)
 	else
 		refreshRoomsSubView(self)
@@ -1319,15 +1548,15 @@ function NavigatorWindow.new(
 	windowManager: WindowManager.WindowManagerInstance,
 	callbacks: NavigatorCallbacks
 ): NavigatorInstance
-	-- Exact 1:1 native 720x540 Shockwave Hotel Navigator dimensions: 362x443
-	-- Symmetrical 6px left/right steel-blue margins: inner 350x412 body sits flush at (6, 25)!
-	local win = windowManager:createWindow("navigator", "Hotel Navigator", 362, 443, 345, 32)
+	-- Exact 1:1 Habbo Hotel Navigator dimensions from references: 362x452!
+	-- Exact 10px left/right/bottom steel-blue margins & 29px titlebar -> inner 342x413 at (10, 29)!
+	local win = windowManager:createWindow("navigator", "Hotel Navigator", 362, 452, 345, 28)
 	local body = win.body
 	local contentWell = body.Parent
 	if contentWell ~= nil and contentWell:IsA("Frame") then
 		contentWell.BackgroundTransparency = 1
-		contentWell.Position = UDim2.fromOffset(6, 25)
-		contentWell.Size = UDim2.fromOffset(350, 412)
+		contentWell.Position = UDim2.fromOffset(10, 29)
+		contentWell.Size = UDim2.fromOffset(342, 413)
 		for _, ch in contentWell:GetChildren() do
 			if ch ~= body and ch:IsA("GuiObject") then
 				ch.Visible = false
@@ -1335,29 +1564,30 @@ function NavigatorWindow.new(
 		end
 	end
 	body.Position = UDim2.fromOffset(0, 0)
-	body.Size = UDim2.fromOffset(350, 412)
+	body.Size = UDim2.fromOffset(342, 413)
 
 	-- =========================================================================
-	-- 1. TOP PRIMARY TABS ("Public Spaces" & "Guest Rooms")
+	-- 1. TOP PRIMARY TABS ("Public Spaces" & "Rooms", y=0..57, h=58)
 	-- =========================================================================
 	local pubTabBtn = Instance.new("TextButton")
 	pubTabBtn.Name = "TabPublicSpaces"
 	pubTabBtn.Text = ""
 	pubTabBtn.AutoButtonColor = false
-	pubTabBtn.Size = UDim2.fromOffset(174, 49)
+	pubTabBtn.Size = UDim2.fromOffset(172, 62)
 	pubTabBtn.Position = UDim2.fromOffset(0, 0)
 	pubTabBtn.BackgroundColor3 = NAV_COL.TabActive
 	pubTabBtn.BorderSizePixel = 0
 	pubTabBtn:SetAttribute("ZOffset", 4)
-	addCorner(pubTabBtn, 7)
-	addStroke(pubTabBtn, NAV_COL.BorderDark, 1, 7)
+	addCorner(pubTabBtn, 6)
+	addStroke(pubTabBtn, NAV_COL.BorderDark, 1, 6)
 	pubTabBtn.Parent = body
 
 	local pubTabIcon = Instance.new("ImageLabel")
 	pubTabIcon.Name = "PubIcon"
 	pubTabIcon.Size = UDim2.fromOffset(47, 49)
-	pubTabIcon.Position = UDim2.fromOffset(10, 0)
+	pubTabIcon.Position = UDim2.fromOffset(13, 5)
 	pubTabIcon.BackgroundTransparency = 1
+	pubTabIcon.ResampleMode = Enum.ResamplerMode.Pixelated
 	pubTabIcon:SetAttribute("ZOffset", 7)
 	RealV7SpriteCache.applySprite(pubTabIcon, "ui_chrome", "nav_ico_act_pr")
 	pubTabIcon.Parent = pubTabBtn
@@ -1366,59 +1596,44 @@ function NavigatorWindow.new(
 		pubTabBtn,
 		"PubLabel",
 		"Public Spaces",
-		UDim2.fromOffset(110, 20),
-		UDim2.fromOffset(62, 13),
+		UDim2.fromOffset(104, 16),
+		UDim2.fromOffset(65, 13),
 		11,
 		true,
 		NAV_COL.TextDark
 	)
 	pubTabLbl:SetAttribute("ZOffset", 7)
 
-	local pubTabSeam = Instance.new("Frame")
-	pubTabSeam.Name = "PubTabSeam"
-	pubTabSeam.Size = UDim2.fromOffset(172, 12)
-	pubTabSeam.Position = UDim2.fromOffset(1, 40)
-	pubTabSeam.BackgroundColor3 = NAV_COL.TabActive
-	pubTabSeam.BorderSizePixel = 0
-	pubTabSeam:SetAttribute("ZOffset", 6)
-	pubTabSeam.Parent = body
-
-	local pubOuterEdge = Instance.new("Frame")
-	pubOuterEdge.Size = UDim2.fromOffset(1, 12)
-	pubOuterEdge.Position = UDim2.fromOffset(-1, 0)
-	pubOuterEdge.BackgroundColor3 = NAV_COL.BorderDark
-	pubOuterEdge.BorderSizePixel = 0
-	pubOuterEdge:SetAttribute("ZOffset", 6)
-	pubOuterEdge.Parent = pubTabSeam
-
-	local pubTabBottomBorder = Instance.new("Frame")
-	pubTabBottomBorder.Name = "PubTabBottomBorder"
-	pubTabBottomBorder.Size = UDim2.fromOffset(174, 1)
-	pubTabBottomBorder.Position = UDim2.fromOffset(0, 45)
-	pubTabBottomBorder.BackgroundColor3 = NAV_COL.BorderDark
-	pubTabBottomBorder.BorderSizePixel = 0
-	pubTabBottomBorder.Visible = false
-	pubTabBottomBorder:SetAttribute("ZOffset", 6)
-	pubTabBottomBorder.Parent = body
+	-- Exact 2px bottom bevel strip inside Public Spaces tab (y=55..56)
+	local pubTabBevel = Instance.new("Frame")
+	pubTabBevel.Name = "PubTabBevel"
+	pubTabBevel.Size = UDim2.fromOffset(170, 2)
+	pubTabBevel.Position = UDim2.fromOffset(1, 55)
+	pubTabBevel.BackgroundColor3 = NAV_COL.TabActiveBevel
+	pubTabBevel.BorderSizePixel = 0
+	pubTabBevel.Active = false
+	pubTabBevel:SetAttribute("ZOffset", 6)
+	pubTabBevel.Parent = pubTabBtn
 
 	local roomsTabBtn = Instance.new("TextButton")
 	roomsTabBtn.Name = "TabRooms"
 	roomsTabBtn.Text = ""
 	roomsTabBtn.AutoButtonColor = false
-	roomsTabBtn.Size = UDim2.fromOffset(174, 49)
-	roomsTabBtn.Position = UDim2.fromOffset(176, 0)
+	roomsTabBtn.Size = UDim2.fromOffset(171, 62)
+	roomsTabBtn.Position = UDim2.fromOffset(171, 0)
 	roomsTabBtn.BackgroundColor3 = NAV_COL.TabInactive
 	roomsTabBtn.BorderSizePixel = 0
 	roomsTabBtn:SetAttribute("ZOffset", 4)
-	addCorner(roomsTabBtn, 7)
-	addStroke(roomsTabBtn, NAV_COL.BorderDark, 1, 7)
+	addCorner(roomsTabBtn, 6)
+	addStroke(roomsTabBtn, NAV_COL.BorderDark, 1, 6)
 	roomsTabBtn.Parent = body
 
 	local roomsTabIcon = Instance.new("ImageLabel")
 	roomsTabIcon.Name = "RoomsIcon"
 	roomsTabIcon.Size = UDim2.fromOffset(38, 41)
-	roomsTabIcon.Position = UDim2.fromOffset(14, 4)
+	roomsTabIcon.Position = UDim2.fromOffset(14, 8)
 	roomsTabIcon.BackgroundTransparency = 1
+	roomsTabIcon.ResampleMode = Enum.ResamplerMode.Pixelated
 	roomsTabIcon:SetAttribute("ZOffset", 7)
 	RealV7SpriteCache.applySprite(roomsTabIcon, "ui_chrome", "nav_ico_gr")
 	roomsTabIcon.Parent = roomsTabBtn
@@ -1426,108 +1641,89 @@ function NavigatorWindow.new(
 	local roomsTabLbl = ClassicTheme.createLabel(
 		roomsTabBtn,
 		"RoomsLabel",
-		"Guest Rooms",
-		UDim2.fromOffset(112, 20),
-		UDim2.fromOffset(58, 13),
+		"Rooms",
+		UDim2.fromOffset(100, 16),
+		UDim2.fromOffset(64, 13),
 		11,
 		true,
 		NAV_COL.TextDark
 	)
 	roomsTabLbl:SetAttribute("ZOffset", 7)
 
-	local roomsTabSeam = Instance.new("Frame")
-	roomsTabSeam.Name = "RoomsTabSeam"
-	roomsTabSeam.Size = UDim2.fromOffset(172, 12)
-	roomsTabSeam.Position = UDim2.fromOffset(177, 40)
-	roomsTabSeam.BackgroundColor3 = NAV_COL.TabActive
-	roomsTabSeam.BorderSizePixel = 0
-	roomsTabSeam.Visible = false
-	roomsTabSeam:SetAttribute("ZOffset", 6)
-	roomsTabSeam.Parent = body
-
-	local roomsOuterEdge = Instance.new("Frame")
-	roomsOuterEdge.Size = UDim2.fromOffset(1, 12)
-	roomsOuterEdge.Position = UDim2.fromOffset(172, 0)
-	roomsOuterEdge.BackgroundColor3 = NAV_COL.BorderDark
-	roomsOuterEdge.BorderSizePixel = 0
-	roomsOuterEdge:SetAttribute("ZOffset", 6)
-	roomsOuterEdge.Parent = roomsTabSeam
-
-	local roomsTabBottomBorder = Instance.new("Frame")
-	roomsTabBottomBorder.Name = "RoomsTabBottomBorder"
-	roomsTabBottomBorder.Size = UDim2.fromOffset(174, 1)
-	roomsTabBottomBorder.Position = UDim2.fromOffset(176, 45)
-	roomsTabBottomBorder.BackgroundColor3 = NAV_COL.BorderDark
-	roomsTabBottomBorder.BorderSizePixel = 0
-	roomsTabBottomBorder:SetAttribute("ZOffset", 6)
-	roomsTabBottomBorder.Parent = body
+	local roomsTabBevel = Instance.new("Frame")
+	roomsTabBevel.Name = "RoomsTabBevel"
+	roomsTabBevel.Size = UDim2.fromOffset(169, 2)
+	roomsTabBevel.Position = UDim2.fromOffset(1, 55)
+	roomsTabBevel.BackgroundColor3 = NAV_COL.TabInactiveBevel
+	roomsTabBevel.BorderSizePixel = 0
+	roomsTabBevel.Active = false
+	roomsTabBevel:SetAttribute("ZOffset", 6)
+	roomsTabBevel.Parent = roomsTabBtn
 
 	-- =========================================================================
-	-- 2. MAIN #D4DDE1 CONTAINER (y = 45..307, height = 262)
+	-- 2A. PUBLIC SPACES VIEW (`image-40.png`: y=57..316, flush edge-to-edge!)
 	-- =========================================================================
-	local mainCard = Instance.new("Frame")
-	mainCard.Name = "MainCard"
-	mainCard.Size = UDim2.fromOffset(350, 262)
-	mainCard.Position = UDim2.fromOffset(0, 45)
-	mainCard.BackgroundColor3 = NAV_COL.TabActive
-	mainCard.BorderSizePixel = 0
-	mainCard:SetAttribute("ZOffset", 5)
-	addCorner(mainCard, 6)
-	addStroke(mainCard, NAV_COL.BorderDark, 1)
-	mainCard.Parent = body
-
-	-- -------------------------------------------------------------------------
-	-- 2A. PUBLIC SPACES VIEW
-	-- -------------------------------------------------------------------------
 	local publicView = Instance.new("Frame")
 	publicView.Name = "PublicSpacesView"
 	publicView.Size = UDim2.fromScale(1, 1)
 	publicView.BackgroundTransparency = 1
 	publicView:SetAttribute("ZOffset", 6)
-	publicView.Parent = mainCard
+	publicView.Parent = body
+
+	-- Optional 18px #D4DDE1 `<< Hotel view` strip shown ONLY when inside a room (hidden on Hotel View to match image-40.png 1:1!)
+	local pubActionStrip = Instance.new("Frame")
+	pubActionStrip.Name = "PubActionStrip"
+	pubActionStrip.Size = UDim2.fromOffset(342, 19)
+	pubActionStrip.Position = UDim2.fromOffset(0, 57)
+	pubActionStrip.BackgroundColor3 = NAV_COL.TabActive
+	pubActionStrip.BorderSizePixel = 0
+	pubActionStrip.Visible = false
+	pubActionStrip:SetAttribute("ZOffset", 6)
+	addStroke(pubActionStrip, NAV_COL.BorderDark, 1)
+	pubActionStrip.Parent = publicView
+
+	local pubActionBevel = Instance.new("Frame")
+	pubActionBevel.Size = UDim2.fromOffset(340, 2)
+	pubActionBevel.Position = UDim2.fromOffset(1, 16)
+	pubActionBevel.BackgroundColor3 = NAV_COL.TabActiveBevel
+	pubActionBevel.BorderSizePixel = 0
+	pubActionBevel:SetAttribute("ZOffset", 7)
+	pubActionBevel.Parent = pubActionStrip
+
+	local pubBackIcon = Instance.new("ImageLabel")
+	pubBackIcon.Name = "BackArrows"
+	pubBackIcon.Size = UDim2.fromOffset(14, 8)
+	pubBackIcon.Position = UDim2.fromOffset(20, 5)
+	pubBackIcon.BackgroundTransparency = 1
+	pubBackIcon.ResampleMode = Enum.ResamplerMode.Pixelated
+	pubBackIcon:SetAttribute("ZOffset", 7)
+	RealV7SpriteCache.applySprite(pubBackIcon, "ui_chrome", "nav_glyph_back2")
+	pubBackIcon.Parent = pubActionStrip
 
 	local pubActionLeftBtn = Instance.new("TextButton")
 	pubActionLeftBtn.Name = "PubHotelViewBtn"
 	pubActionLeftBtn.AutoButtonColor = false
-	pubActionLeftBtn.Size = UDim2.fromOffset(120, 16)
-	pubActionLeftBtn.Position = UDim2.fromOffset(12, 6)
+	pubActionLeftBtn.Size = UDim2.fromOffset(110, 14)
+	pubActionLeftBtn.Position = UDim2.fromOffset(38, 2)
 	pubActionLeftBtn.BackgroundTransparency = 1
 	pubActionLeftBtn.BorderSizePixel = 0
 	pubActionLeftBtn.Font = Enum.Font.SourceSansBold
 	pubActionLeftBtn.TextSize = 11
 	pubActionLeftBtn.TextColor3 = NAV_COL.ActionLink
 	pubActionLeftBtn.TextXAlignment = Enum.TextXAlignment.Left
-	pubActionLeftBtn.Text = "◄◄ Hotel view"
+	pubActionLeftBtn.TextYAlignment = Enum.TextYAlignment.Center
+	pubActionLeftBtn.Text = "Hotel view"
 	pubActionLeftBtn:SetAttribute("ZOffset", 7)
-	pubActionLeftBtn.Parent = publicView
+	pubActionLeftBtn.Parent = pubActionStrip
 
-	local publicHideFullBtn = Instance.new("TextButton")
-	publicHideFullBtn.Name = "HideFullRoomsBtn"
-	publicHideFullBtn.AutoButtonColor = false
-	publicHideFullBtn.Size = UDim2.fromOffset(112, 16)
-	publicHideFullBtn.Position = UDim2.fromOffset(230, 6)
-	publicHideFullBtn.BackgroundTransparency = 1
-	publicHideFullBtn.BorderSizePixel = 0
-	publicHideFullBtn.Font = Enum.Font.SourceSans
-	publicHideFullBtn.TextSize = 11
-	publicHideFullBtn.TextColor3 = NAV_COL.HideFullLink
-	publicHideFullBtn.TextXAlignment = Enum.TextXAlignment.Right
-	publicHideFullBtn.Text = "Hide Full Rooms"
-	publicHideFullBtn:SetAttribute("ZOffset", 7)
-	publicHideFullBtn.Parent = publicView
+	local pubActionHideBtn, pubActionHideLine =
+		createUnderlinedLink(pubActionStrip, "PubStripHideFullBtn", "Hide Full Rooms", 335, 3, NAV_COL.HideFullLink, 7)
 
-	local pubHideLine = Instance.new("Frame")
-	pubHideLine.Size = UDim2.fromOffset(78, 1)
-	pubHideLine.Position = UDim2.fromOffset(264, 20)
-	pubHideLine.BackgroundColor3 = NAV_COL.HideFullLink
-	pubHideLine.BorderSizePixel = 0
-	pubHideLine:SetAttribute("ZOffset", 7)
-	pubHideLine.Parent = publicView
-
+	-- Main #EFEFEF Public Rooms list card (flush y=57..316 on Hotel View, y=75..316 in room!)
 	local pubInnerCard = Instance.new("Frame")
 	pubInnerCard.Name = "PublicListCard"
-	pubInnerCard.Size = UDim2.fromOffset(338, 232)
-	pubInnerCard.Position = UDim2.fromOffset(6, 24)
+	pubInnerCard.Size = UDim2.fromOffset(342, 260)
+	pubInnerCard.Position = UDim2.fromOffset(0, 57)
 	pubInnerCard.BackgroundColor3 = NAV_COL.ListCardBg
 	pubInnerCard.BorderSizePixel = 0
 	pubInnerCard:SetAttribute("ZOffset", 6)
@@ -1539,38 +1735,41 @@ function NavigatorWindow.new(
 		pubInnerCard,
 		"PublicRoomsHeader",
 		"Public Rooms",
-		UDim2.fromOffset(160, 16),
-		UDim2.fromOffset(12, 5),
+		UDim2.fromOffset(160, 14),
+		UDim2.fromOffset(11, 6),
 		11,
 		true,
 		NAV_COL.TextDark
 	)
 	pubHdr:SetAttribute("ZOffset", 7)
 
+	local publicHideFullBtn, publicHideFullLine =
+		createUnderlinedLink(pubInnerCard, "HideFullRoomsBtn", "Hide Full Rooms", 335, 6, NAV_COL.HideFullLink, 7)
+
 	local publicScroll = Instance.new("ScrollingFrame")
 	publicScroll.Name = "PublicScroll"
-	publicScroll.Size = UDim2.fromOffset(308, 204)
-	publicScroll.Position = UDim2.fromOffset(6, 22)
+	publicScroll.Size = UDim2.fromOffset(312, 232)
+	publicScroll.Position = UDim2.fromOffset(4, 23)
 	publicScroll.BackgroundTransparency = 1
 	publicScroll.BorderSizePixel = 0
 	publicScroll.ScrollBarThickness = 0
 	publicScroll.CanvasPosition = Vector2.new(0, 0)
-	publicScroll.CanvasSize = UDim2.fromOffset(0, 210)
+	publicScroll.CanvasSize = UDim2.fromOffset(0, 232)
 	publicScroll:SetAttribute("ZOffset", 7)
 	publicScroll.Parent = pubInnerCard
 
-	local publicScrollbar = buildV7Scrollbar(pubInnerCard, "PublicScrollbar", publicScroll, 317, 22, 204, 7)
+	local publicScrollbar = buildV7Scrollbar(pubInnerCard, "PublicScrollbar", publicScroll, 320, 23, 232, 7)
 
-	-- -------------------------------------------------------------------------
-	-- 2B. GUEST ROOMS VIEW (3 Sub-Tabs + Action Strip + Categories / Sub-Views)
-	-- -------------------------------------------------------------------------
+	-- =========================================================================
+	-- 2B. ROOMS VIEW (3 Sub-Tabs + Breadcrumb / Create Banner + List Card)
+	-- =========================================================================
 	local roomsView = Instance.new("Frame")
 	roomsView.Name = "RoomsView"
 	roomsView.Size = UDim2.fromScale(1, 1)
 	roomsView.BackgroundTransparency = 1
 	roomsView.Visible = false
 	roomsView:SetAttribute("ZOffset", 6)
-	roomsView.Parent = mainCard
+	roomsView.Parent = body
 
 	local function createRoomsSubTab(
 		name: string,
@@ -1580,16 +1779,16 @@ function NavigatorWindow.new(
 		label: string,
 		posX: number,
 		width: number
-	): (TextButton, ImageLabel)
+	): (TextButton, ImageLabel, Frame)
 		local btn = Instance.new("TextButton")
 		btn.Name = name
 		btn.Text = ""
 		btn.AutoButtonColor = false
-		btn.Size = UDim2.fromOffset(width, 22)
-		btn.Position = UDim2.fromOffset(posX, 3)
-		btn.BackgroundColor3 = NAV_COL.SubTabInactive
+		btn.Size = UDim2.fromOffset(width, 24)
+		btn.Position = UDim2.fromOffset(posX, 57)
+		btn.BackgroundColor3 = NAV_COL.TabInactive
 		btn.BorderSizePixel = 0
-		btn:SetAttribute("ZOffset", 6)
+		btn:SetAttribute("ZOffset", 7)
 		addCorner(btn, 6)
 		addStroke(btn, NAV_COL.BorderDark, 1, 6)
 		btn.Parent = roomsView
@@ -1597,9 +1796,10 @@ function NavigatorWindow.new(
 		local ico = Instance.new("ImageLabel")
 		ico.Name = "Icon"
 		ico.Size = UDim2.fromOffset(iconW, iconH)
-		ico.Position = UDim2.fromOffset(6, math.floor((22 - iconH) * 0.5))
+		ico.Position = UDim2.fromOffset(6, math.floor((24 - iconH) * 0.5))
 		ico.BackgroundTransparency = 1
-		ico:SetAttribute("ZOffset", 8)
+		ico.ResampleMode = Enum.ResamplerMode.Pixelated
+		ico:SetAttribute("ZOffset", 9)
 		RealV7SpriteCache.applySprite(ico, "ui_chrome", iconKey)
 		ico.Parent = btn
 
@@ -1607,166 +1807,159 @@ function NavigatorWindow.new(
 			btn,
 			"Label",
 			label,
-			UDim2.fromOffset(width - (iconW + 10), 20),
-			UDim2.fromOffset(iconW + 9, 1),
+			UDim2.fromOffset(width - (iconW + 10), 16),
+			UDim2.fromOffset(iconW + 10, 4),
 			11,
 			false,
 			NAV_COL.TextDark
 		)
+		lbl.TextYAlignment = Enum.TextYAlignment.Center
 		lbl.TextTruncate = Enum.TextTruncate.AtEnd
-		lbl:SetAttribute("ZOffset", 8)
+		lbl:SetAttribute("ZOffset", 9)
 
-		return btn, ico
+		-- Seamless bottom cover hiding the 1px black bottom edge when active (exact `image-42.png`!)
+		local seam = Instance.new("Frame")
+		seam.Name = "ActiveSeam"
+		seam.Size = UDim2.fromOffset(width - 2, 6)
+		seam.Position = UDim2.fromOffset(1, 20)
+		seam.BackgroundColor3 = NAV_COL.TabActive
+		seam.BorderSizePixel = 0
+		seam.Visible = false
+		seam.Active = false
+		seam:SetAttribute("ZOffset", 9)
+		seam.Parent = btn
+
+		return btn, ico, seam
 	end
 
-	local subTabSearchBtn, subTabSearchIcon =
-		createRoomsSubTab("SubTabSearch", "nav_ico_sr", 14, 14, "Search", 4, 112)
-	local subTabOwnBtn, subTabOwnIcon =
-		createRoomsSubTab("SubTabOwn", "nav_ico_or", 15, 15, "Own Room(s)", 118, 114)
-	local subTabFavBtn, subTabFavIcon =
-		createRoomsSubTab("SubTabFav", "nav_ico_fv", 13, 14, "Favourite Rooms", 234, 112)
+	-- Exact 3 Sub-Tabs spanning 0..342 (115 + 115 + 114 sharing 1px borders)
+	local subTabSearchBtn, subTabSearchIcon, subTabSearchSeam =
+		createRoomsSubTab("SubTabSearch", "nav_ico_sr", 14, 14, "Search", 0, 115)
+	local subTabOwnBtn, subTabOwnIcon, subTabOwnSeam =
+		createRoomsSubTab("SubTabOwn", "nav_ico_or", 15, 15, "Own Room(s)", 114, 115)
+	local subTabFavBtn, subTabFavIcon, subTabFavSeam =
+		createRoomsSubTab("SubTabFav", "nav_ico_fv", 13, 14, "Favourites", 228, 114)
 
-	-- Exact Action Strip: left "◄◄ Hotel view" / right underlined "Hide Full Rooms"
+	-- Exact 1:1 `image-43.png` Category Drill-Down Breadcrumb Strip (`<< Guest Rooms` + `Hide Full Rooms`, y=80..98)
+	local roomsBreadcrumbStrip = Instance.new("Frame")
+	roomsBreadcrumbStrip.Name = "RoomsBreadcrumbStrip"
+	roomsBreadcrumbStrip.Size = UDim2.fromOffset(342, 24)
+	roomsBreadcrumbStrip.Position = UDim2.fromOffset(0, 79)
+	roomsBreadcrumbStrip.BackgroundColor3 = NAV_COL.TabActive
+	roomsBreadcrumbStrip.BorderSizePixel = 0
+	roomsBreadcrumbStrip.Visible = false
+	roomsBreadcrumbStrip:SetAttribute("ZOffset", 5)
+	addCorner(roomsBreadcrumbStrip, 6)
+	addStroke(roomsBreadcrumbStrip, NAV_COL.BorderDark, 1)
+	roomsBreadcrumbStrip.Parent = roomsView
+
+	local roomsStripBevel = Instance.new("Frame")
+	roomsStripBevel.Size = UDim2.fromOffset(340, 2)
+	roomsStripBevel.Position = UDim2.fromOffset(1, 17)
+	roomsStripBevel.BackgroundColor3 = NAV_COL.TabActiveBevel
+	roomsStripBevel.BorderSizePixel = 0
+	roomsStripBevel:SetAttribute("ZOffset", 6)
+	roomsStripBevel.Parent = roomsBreadcrumbStrip
+
+	local roomsBackIcon = Instance.new("ImageLabel")
+	roomsBackIcon.Name = "BackArrows"
+	roomsBackIcon.Size = UDim2.fromOffset(14, 8)
+	roomsBackIcon.Position = UDim2.fromOffset(20, 6)
+	roomsBackIcon.BackgroundTransparency = 1
+	roomsBackIcon.ResampleMode = Enum.ResamplerMode.Pixelated
+	roomsBackIcon:SetAttribute("ZOffset", 6)
+	RealV7SpriteCache.applySprite(roomsBackIcon, "ui_chrome", "nav_glyph_back2")
+	roomsBackIcon.Parent = roomsBreadcrumbStrip
+
 	local roomsActionLeftBtn = Instance.new("TextButton")
 	roomsActionLeftBtn.Name = "RoomsHotelViewBtn"
 	roomsActionLeftBtn.AutoButtonColor = false
-	roomsActionLeftBtn.Size = UDim2.fromOffset(130, 16)
-	roomsActionLeftBtn.Position = UDim2.fromOffset(16, 27)
+	roomsActionLeftBtn.Size = UDim2.fromOffset(120, 14)
+	roomsActionLeftBtn.Position = UDim2.fromOffset(38, 3)
 	roomsActionLeftBtn.BackgroundTransparency = 1
 	roomsActionLeftBtn.BorderSizePixel = 0
 	roomsActionLeftBtn.Font = Enum.Font.SourceSansBold
 	roomsActionLeftBtn.TextSize = 11
 	roomsActionLeftBtn.TextColor3 = NAV_COL.ActionLink
 	roomsActionLeftBtn.TextXAlignment = Enum.TextXAlignment.Left
-	roomsActionLeftBtn.Text = "◄◄ Hotel view"
-	roomsActionLeftBtn:SetAttribute("ZOffset", 7)
-	roomsActionLeftBtn.Parent = roomsView
+	roomsActionLeftBtn.TextYAlignment = Enum.TextYAlignment.Center
+	roomsActionLeftBtn.Text = "Guest Rooms"
+	roomsActionLeftBtn:SetAttribute("ZOffset", 6)
+	roomsActionLeftBtn.Parent = roomsBreadcrumbStrip
 
-	local roomsHideFullBtn = Instance.new("TextButton")
-	roomsHideFullBtn.Name = "RoomsHideFullBtn"
-	roomsHideFullBtn.AutoButtonColor = false
-	roomsHideFullBtn.Size = UDim2.fromOffset(112, 16)
-	roomsHideFullBtn.Position = UDim2.fromOffset(230, 27)
-	roomsHideFullBtn.BackgroundTransparency = 1
-	roomsHideFullBtn.BorderSizePixel = 0
-	roomsHideFullBtn.Font = Enum.Font.SourceSans
-	roomsHideFullBtn.TextSize = 11
-	roomsHideFullBtn.TextColor3 = NAV_COL.HideFullLink
-	roomsHideFullBtn.TextXAlignment = Enum.TextXAlignment.Right
-	roomsHideFullBtn.Text = "Hide Full Rooms"
-	roomsHideFullBtn:SetAttribute("ZOffset", 7)
-	roomsHideFullBtn.Parent = roomsView
+	local roomsStripHideBtn, roomsStripHideLine =
+		createUnderlinedLink(roomsBreadcrumbStrip, "RoomsHideFullBtn", "Hide Full Rooms", 335, 4, NAV_COL.HideFullLink, 6)
 
-	local roomsHideLine = Instance.new("Frame")
-	roomsHideLine.Size = UDim2.fromOffset(78, 1)
-	roomsHideLine.Position = UDim2.fromOffset(264, 41)
-	roomsHideLine.BackgroundColor3 = NAV_COL.HideFullLink
-	roomsHideLine.BorderSizePixel = 0
-	roomsHideLine:SetAttribute("ZOffset", 7)
-	roomsHideLine.Parent = roomsView
-
-	-- Own Room(s) Top Create Banner (`nav_ico_roomomatic` teleporter + Create Own Room button)
+	-- Exact 1:1 `image-42.png` Own Room(s) Top Create Banner (`y=80..125`, height 46px, merges seamlessly with SubTabOwn!)
 	local ownCreateBanner = Instance.new("Frame")
 	ownCreateBanner.Name = "OwnCreateBanner"
-	ownCreateBanner.Size = UDim2.fromOffset(338, 46)
-	ownCreateBanner.Position = UDim2.fromOffset(6, 46)
-	ownCreateBanner.BackgroundTransparency = 1
+	ownCreateBanner.Size = UDim2.fromOffset(342, 52)
+	ownCreateBanner.Position = UDim2.fromOffset(0, 80)
+	ownCreateBanner.BackgroundColor3 = NAV_COL.TabActive
+	ownCreateBanner.BorderSizePixel = 0
 	ownCreateBanner.Visible = false
-	ownCreateBanner:SetAttribute("ZOffset", 8)
+	ownCreateBanner:SetAttribute("ZOffset", 5)
+	addCorner(ownCreateBanner, 6)
+	addStroke(ownCreateBanner, NAV_COL.BorderDark, 1)
 	ownCreateBanner.Parent = roomsView
 
 	local ownPrompt = ClassicTheme.createLabel(
 		ownCreateBanner,
 		"CreatePrompt",
 		"Here you can create your own room!",
-		UDim2.fromOffset(248, 14),
-		UDim2.fromOffset(8, 2),
+		UDim2.fromOffset(250, 14),
+		UDim2.fromOffset(11, 6),
 		11,
 		false,
 		NAV_COL.TextDark
 	)
-	ownPrompt:SetAttribute("ZOffset", 8)
+	ownPrompt:SetAttribute("ZOffset", 6)
 
-	local createOwnRoomBtn = createClassicPillButton(
-		ownCreateBanner,
-		"CreateOwnRoomBtn",
-		"Create Own Room",
-		UDim2.fromOffset(140, 20),
-		UDim2.fromOffset(52, 20),
-		NAV_COL.ButtonBg,
-		NAV_COL.TextDark,
-		9
-	)
+	local createOwnRoomBtn =
+		createHabboBevelButton(ownCreateBanner, "CreateOwnRoomBtn", "Create Own Room", 112, 17, 7, 22, 6)
 
 	local romIcon = Instance.new("ImageLabel")
 	romIcon.Name = "RoomOMaticIcon"
 	romIcon.Size = UDim2.fromOffset(19, 36)
-	romIcon.Position = UDim2.fromOffset(278, 5)
+	romIcon.Position = UDim2.fromOffset(306, 5)
 	romIcon.BackgroundTransparency = 1
-	romIcon:SetAttribute("ZOffset", 9)
+	romIcon.ResampleMode = Enum.ResamplerMode.Pixelated
+	romIcon:SetAttribute("ZOffset", 6)
 	RealV7SpriteCache.applySprite(romIcon, "ui_chrome", "nav_ico_roomomatic")
 	romIcon.Parent = ownCreateBanner
 
-	-- Search sub-tab bar
+	-- Seamless #D4DDE1 Search sub-tab bar (y=80..110, height 31px)
 	local searchBarFrame = Instance.new("Frame")
 	searchBarFrame.Name = "SearchBarFrame"
-	searchBarFrame.Size = UDim2.fromOffset(338, 26)
-	searchBarFrame.Position = UDim2.fromOffset(6, 46)
-	searchBarFrame.BackgroundTransparency = 1
+	searchBarFrame.Size = UDim2.fromOffset(342, 36)
+	searchBarFrame.Position = UDim2.fromOffset(0, 80)
+	searchBarFrame.BackgroundColor3 = NAV_COL.TabActive
+	searchBarFrame.BorderSizePixel = 0
 	searchBarFrame.Visible = false
-	searchBarFrame:SetAttribute("ZOffset", 8)
+	searchBarFrame:SetAttribute("ZOffset", 5)
+	addCorner(searchBarFrame, 6)
+	addStroke(searchBarFrame, NAV_COL.BorderDark, 1)
 	searchBarFrame.Parent = roomsView
 
 	local searchBox = ClassicTheme.createTextBox(
 		searchBarFrame,
 		"SearchBox",
 		"Search room name or owner...",
-		UDim2.fromOffset(260, 20),
-		UDim2.fromOffset(2, 2)
+		UDim2.fromOffset(256, 18),
+		UDim2.fromOffset(8, 6)
 	)
-	searchBox:SetAttribute("ZOffset", 9)
+	searchBox:SetAttribute("ZOffset", 6)
 
-	local searchGoBtn = createClassicPillButton(
-		searchBarFrame,
-		"SearchGoBtn",
-		"Search",
-		UDim2.fromOffset(68, 20),
-		UDim2.fromOffset(266, 2),
-		NAV_COL.ButtonBg,
-		NAV_COL.TextDark,
-		9
-	)
+	local searchGoBtn = createHabboBevelButton(searchBarFrame, "SearchGoBtn", "Search", 66, 17, 268, 6, 6)
 
-	-- Favourites sub-tab hint
-	local favHintFrame = Instance.new("Frame")
-	favHintFrame.Name = "FavHintFrame"
-	favHintFrame.Size = UDim2.fromOffset(338, 18)
-	favHintFrame.Position = UDim2.fromOffset(6, 46)
-	favHintFrame.BackgroundTransparency = 1
-	favHintFrame.Visible = false
-	favHintFrame:SetAttribute("ZOffset", 8)
-	favHintFrame.Parent = roomsView
-
-	local favHintLbl = ClassicTheme.createLabel(
-		favHintFrame,
-		"FavHint",
-		"Select any room & click '+ Fav' below to save it here.",
-		UDim2.fromOffset(330, 16),
-		UDim2.fromOffset(4, 1),
-		10,
-		false,
-		NAV_COL.TextMuted
-	)
-	favHintLbl:SetAttribute("ZOffset", 8)
-
-	-- Inner rounded #EFEFEF Guest Rooms / Sub-view List Card
+	-- Inner #EFEFEF Guest Rooms / Sub-view List Card
 	local roomsListCard = Instance.new("Frame")
 	roomsListCard.Name = "RoomsListCard"
-	roomsListCard.Size = UDim2.fromOffset(338, 212)
-	roomsListCard.Position = UDim2.fromOffset(6, 44)
+	roomsListCard.Size = UDim2.fromOffset(342, 237)
+	roomsListCard.Position = UDim2.fromOffset(0, 80)
 	roomsListCard.BackgroundColor3 = NAV_COL.ListCardBg
 	roomsListCard.BorderSizePixel = 0
-	roomsListCard:SetAttribute("ZOffset", 7)
+	roomsListCard:SetAttribute("ZOffset", 6)
 	addCorner(roomsListCard, 6)
 	addStroke(roomsListCard, NAV_COL.BorderDark, 1)
 	roomsListCard.Parent = roomsView
@@ -1775,36 +1968,40 @@ function NavigatorWindow.new(
 		roomsListCard,
 		"RoomsListHeader",
 		"Guest Rooms",
-		UDim2.fromOffset(200, 16),
-		UDim2.fromOffset(12, 5),
+		UDim2.fromOffset(230, 14),
+		UDim2.fromOffset(11, 6),
 		11,
 		true,
 		NAV_COL.TextDark
 	)
+	roomsListHeader.TextTruncate = Enum.TextTruncate.AtEnd
 	roomsListHeader:SetAttribute("ZOffset", 8)
+
+	local roomsCardHideBtn, roomsCardHideLine =
+		createUnderlinedLink(roomsListCard, "RoomsCardHideFullBtn", "Hide Full Rooms", 335, 6, NAV_COL.HideFullLink, 8)
 
 	local roomsScroll = Instance.new("ScrollingFrame")
 	roomsScroll.Name = "RoomsScroll"
-	roomsScroll.Size = UDim2.fromOffset(308, 186)
-	roomsScroll.Position = UDim2.fromOffset(6, 22)
+	roomsScroll.Size = UDim2.fromOffset(312, 212)
+	roomsScroll.Position = UDim2.fromOffset(4, 21)
 	roomsScroll.BackgroundTransparency = 1
 	roomsScroll.BorderSizePixel = 0
 	roomsScroll.ScrollBarThickness = 0
 	roomsScroll.CanvasPosition = Vector2.new(0, 0)
-	roomsScroll.CanvasSize = UDim2.fromOffset(0, 194)
+	roomsScroll.CanvasSize = UDim2.fromOffset(0, 212)
 	roomsScroll:SetAttribute("ZOffset", 8)
 	roomsScroll.Parent = roomsListCard
 
-	local roomsScrollbar = buildV7Scrollbar(roomsListCard, "RoomsScrollbar", roomsScroll, 317, 22, 186, 8)
+	local roomsScrollbar = buildV7Scrollbar(roomsListCard, "RoomsScrollbar", roomsScroll, 320, 21, 212, 8)
 
 	-- -------------------------------------------------------------------------
 	-- 2C. ROOM-O-MATIC CREATE GUEST ROOM VIEW
 	-- -------------------------------------------------------------------------
 	local createPanel = Instance.new("Frame")
 	createPanel.Name = "CreatePanel"
-	createPanel.Size = UDim2.fromOffset(338, 212)
-	createPanel.Position = UDim2.fromOffset(6, 44)
-	createPanel.BackgroundColor3 = NAV_COL.ListWhiteBg
+	createPanel.Size = UDim2.fromOffset(342, 237)
+	createPanel.Position = UDim2.fromOffset(0, 80)
+	createPanel.BackgroundColor3 = NAV_COL.ListCardBg
 	createPanel.BorderSizePixel = 0
 	createPanel.Visible = false
 	createPanel:SetAttribute("ZOffset", 9)
@@ -1816,68 +2013,59 @@ function NavigatorWindow.new(
 		createPanel,
 		"CrHdr",
 		"Room-o-Matic: Create Your Own Room",
-		UDim2.fromOffset(240, 16),
-		UDim2.fromOffset(8, 6),
+		UDim2.fromOffset(240, 14),
+		UDim2.fromOffset(10, 7),
 		11,
 		true,
 		ClassicTheme.Colors.TitleBarBg
 	)
 	crHdr:SetAttribute("ZOffset", 10)
 
-	local backCreateBtn = createClassicPillButton(
-		createPanel,
-		"BackCreateBtn",
-		"< Back",
-		UDim2.fromOffset(54, 18),
-		UDim2.fromOffset(276, 5),
-		NAV_COL.ButtonBg,
-		NAV_COL.TextDark,
-		10
-	)
+	local backCreateBtn = createHabboBevelButton(createPanel, "BackCreateBtn", "< Back", 54, 17, 279, 5, 10)
 
-	local nmLbl = ClassicTheme.createLabel(createPanel, "NmLbl", "Room Name:", UDim2.fromOffset(100, 14), UDim2.fromOffset(8, 26), 10, true)
+	local nmLbl = ClassicTheme.createLabel(createPanel, "NmLbl", "Room Name:", UDim2.fromOffset(100, 13), UDim2.fromOffset(10, 28), 10, true)
 	nmLbl:SetAttribute("ZOffset", 10)
-	local nameInput = ClassicTheme.createTextBox(createPanel, "NameInput", "My Classic Lounge", UDim2.fromOffset(322, 20), UDim2.fromOffset(8, 40))
+	local nameInput = ClassicTheme.createTextBox(createPanel, "NameInput", "My Classic Lounge", UDim2.fromOffset(322, 20), UDim2.fromOffset(10, 42))
 	nameInput:SetAttribute("ZOffset", 10)
 
-	local dsLbl = ClassicTheme.createLabel(createPanel, "DsLbl", "Description:", UDim2.fromOffset(100, 14), UDim2.fromOffset(8, 63), 10, true)
+	local dsLbl = ClassicTheme.createLabel(createPanel, "DsLbl", "Description:", UDim2.fromOffset(100, 13), UDim2.fromOffset(10, 66), 10, true)
 	dsLbl:SetAttribute("ZOffset", 10)
-	local descInput = ClassicTheme.createTextBox(createPanel, "DescInput", "Come hang out & trade!", UDim2.fromOffset(322, 20), UDim2.fromOffset(8, 77))
+	local descInput = ClassicTheme.createTextBox(createPanel, "DescInput", "Come hang out & trade!", UDim2.fromOffset(322, 20), UDim2.fromOffset(10, 80))
 	descInput:SetAttribute("ZOffset", 10)
 
-	local flLbl = ClassicTheme.createLabel(createPanel, "FlLbl", "Floorplan:", UDim2.fromOffset(120, 14), UDim2.fromOffset(8, 100), 10, true)
+	local flLbl = ClassicTheme.createLabel(createPanel, "FlLbl", "Floorplan:", UDim2.fromOffset(120, 13), UDim2.fromOffset(10, 105), 10, true)
 	flLbl:SetAttribute("ZOffset", 10)
 
 	local modelButtons: { [string]: TextButton } = {}
 	for idx, mId in { "model_a", "model_b", "model_c" } do
 		local def = RoomModels[mId]
-		local mb = createClassicPillButton(
+		local mb = createHabboBevelButton(
 			createPanel,
 			"Model_" .. mId,
 			if def ~= nil then def.displayName else mId,
-			UDim2.fromOffset(102, 20),
-			UDim2.fromOffset(8 + (idx - 1) * 110, 114),
-			NAV_COL.ButtonBg,
-			NAV_COL.TextDark,
+			102,
+			19,
+			10 + (idx - 1) * 110,
+			119,
 			10
 		)
 		mb.TextSize = 10
 		modelButtons[mId] = mb
 	end
 
-	local cpLbl = ClassicTheme.createLabel(createPanel, "CpLbl", "Max Visitors:", UDim2.fromOffset(120, 14), UDim2.fromOffset(8, 138), 10, true)
+	local cpLbl = ClassicTheme.createLabel(createPanel, "CpLbl", "Max Visitors:", UDim2.fromOffset(120, 13), UDim2.fromOffset(10, 145), 10, true)
 	cpLbl:SetAttribute("ZOffset", 10)
 
 	local capButtons: { [number]: TextButton } = {}
 	for idx, cap in { 10, 25, 50 } do
-		local cb = createClassicPillButton(
+		local cb = createHabboBevelButton(
 			createPanel,
 			"Cap_" .. tostring(cap),
 			tostring(cap) .. " Habbos",
-			UDim2.fromOffset(102, 20),
-			UDim2.fromOffset(8 + (idx - 1) * 110, 152),
-			NAV_COL.ButtonBg,
-			NAV_COL.TextDark,
+			102,
+			19,
+			10 + (idx - 1) * 110,
+			159,
 			10
 		)
 		cb.TextSize = 10
@@ -1888,32 +2076,25 @@ function NavigatorWindow.new(
 		createPanel,
 		"Status",
 		"",
-		UDim2.fromOffset(178, 18),
-		UDim2.fromOffset(8, 180),
+		UDim2.fromOffset(178, 16),
+		UDim2.fromOffset(10, 194),
 		10,
 		false,
 		ClassicTheme.Colors.RedFull
 	)
 	statusLabel:SetAttribute("ZOffset", 10)
 
-	local submitBtn = createClassicPillButton(
-		createPanel,
-		"CreateBtn",
-		"Create & Enter Room",
-		UDim2.fromOffset(140, 22),
-		UDim2.fromOffset(190, 178),
-		ClassicTheme.Colors.ButtonPrimary,
-		NAV_COL.TextWhite,
-		10
-	)
+	local submitBtn = createHabboBevelButton(createPanel, "CreateBtn", "Create & Enter Room", 140, 20, 192, 192, 10)
+	submitBtn.BackgroundColor3 = ClassicTheme.Colors.ButtonPrimary
+	submitBtn.TextColor3 = NAV_COL.TextWhite
 
 	-- =========================================================================
-	-- 3. BOTTOM INFO / SELECTED ROOM DETAIL PANEL (y = 311..409, height = 98)
+	-- 3. BOTTOM INFO / SELECTED ROOM DETAIL PANEL (y=310..412, Z=5 behind list card's r=6 bottom corners!)
 	-- =========================================================================
 	local infoPanel = Instance.new("Frame")
 	infoPanel.Name = "InfoPanel"
-	infoPanel.Size = UDim2.fromOffset(350, 98)
-	infoPanel.Position = UDim2.fromOffset(0, 311)
+	infoPanel.Size = UDim2.fromOffset(342, 103)
+	infoPanel.Position = UDim2.fromOffset(0, 310)
 	infoPanel.BackgroundColor3 = NAV_COL.TabActive
 	infoPanel.BorderSizePixel = 0
 	infoPanel:SetAttribute("ZOffset", 5)
@@ -1921,22 +2102,32 @@ function NavigatorWindow.new(
 	addStroke(infoPanel, NAV_COL.BorderDark, 1)
 	infoPanel.Parent = body
 
+	-- Exact 2px #9BBCC7 top bevel right below y=316 (`y=7` inside infoPanel = `y=317` in body, exact `image-40..43`!)
+	local infoTopBevel = Instance.new("Frame")
+	infoTopBevel.Size = UDim2.fromOffset(340, 2)
+	infoTopBevel.Position = UDim2.fromOffset(1, 7)
+	infoTopBevel.BackgroundColor3 = NAV_COL.TabActiveBevel
+	infoTopBevel.BorderSizePixel = 0
+	infoTopBevel:SetAttribute("ZOffset", 5)
+	infoTopBevel.Parent = infoPanel
+
 	local infoArtBorder = Instance.new("Frame")
 	infoArtBorder.Name = "ArtBorder"
 	infoArtBorder.Size = UDim2.fromOffset(59, 69)
-	infoArtBorder.Position = UDim2.fromOffset(11, 14)
-	infoArtBorder.BackgroundColor3 = Color3.fromRGB(20, 24, 28)
+	infoArtBorder.Position = UDim2.fromOffset(14, 20)
+	infoArtBorder.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 	infoArtBorder.BorderSizePixel = 0
 	infoArtBorder.Visible = false
-	infoArtBorder:SetAttribute("ZOffset", 6)
+	infoArtBorder:SetAttribute("ZOffset", 7)
 	infoArtBorder.Parent = infoPanel
 
 	local infoArt = Instance.new("ImageLabel")
 	infoArt.Name = "InfoArt"
 	infoArt.Size = UDim2.fromOffset(49, 70)
-	infoArt.Position = UDim2.fromOffset(14, 14)
+	infoArt.Position = UDim2.fromOffset(19, 19)
 	infoArt.BackgroundTransparency = 1
-	infoArt:SetAttribute("ZOffset", 7)
+	infoArt.ResampleMode = Enum.ResamplerMode.Pixelated
+	infoArt:SetAttribute("ZOffset", 8)
 	RealV7SpriteCache.applySprite(infoArt, "ui_chrome", "nav_bellhop")
 	infoArt.Parent = infoPanel
 
@@ -1944,94 +2135,68 @@ function NavigatorWindow.new(
 		infoPanel,
 		"InfoTitle",
 		"Public Spaces",
-		UDim2.fromOffset(246, 14),
-		UDim2.fromOffset(74, 14),
+		UDim2.fromOffset(230, 12),
+		UDim2.fromOffset(85, 18),
 		11,
 		true,
 		NAV_COL.TextDark
 	)
 	infoTitle.TextTruncate = Enum.TextTruncate.AtEnd
-	infoTitle:SetAttribute("ZOffset", 7)
+	infoTitle:SetAttribute("ZOffset", 8)
 
 	local infoSubline = ClassicTheme.createLabel(
 		infoPanel,
 		"InfoSubline",
 		"",
-		UDim2.fromOffset(256, 13),
-		UDim2.fromOffset(74, 28),
-		10,
-		false,
+		UDim2.fromOffset(232, 12),
+		UDim2.fromOffset(85, 28),
+		11,
+		true,
 		NAV_COL.TextDark
 	)
 	infoSubline.Visible = false
-	infoSubline:SetAttribute("ZOffset", 7)
+	infoSubline:SetAttribute("ZOffset", 8)
 
 	local infoBody = ClassicTheme.createLabel(
 		infoPanel,
 		"InfoBody",
-		"All the cool places to meet and greet in Habbo Hotel! Find a room you like, click Go and start chatting with your fellow Habbos.",
-		UDim2.fromOffset(260, 56),
-		UDim2.fromOffset(74, 30),
-		10,
+		"These are hotel's public rooms. What are you waiting for? Go and have a look around!",
+		UDim2.fromOffset(232, 60),
+		UDim2.fromOffset(85, 30),
+		11,
 		false,
 		NAV_COL.TextDark
 	)
 	infoBody.TextWrapped = true
 	infoBody.TextYAlignment = Enum.TextYAlignment.Top
-	infoBody:SetAttribute("ZOffset", 7)
+	infoBody:SetAttribute("ZOffset", 8)
 
-	local infoModifyBtn = createClassicPillButton(
-		infoPanel,
-		"InfoModifyBtn",
-		"Modify",
-		UDim2.fromOffset(58, 20),
-		UDim2.fromOffset(162, 70),
-		NAV_COL.ButtonBg,
-		NAV_COL.TextDark,
-		8
-	)
+	local infoModifyBtn = createHabboBevelButton(infoPanel, "InfoModifyBtn", "Modify", 54, 17, 85, 76, 9)
 	infoModifyBtn.Visible = false
 
-	local infoFavBtn = createClassicPillButton(
-		infoPanel,
-		"InfoFavBtn",
-		"+ Fav",
-		UDim2.fromOffset(52, 20),
-		UDim2.fromOffset(228, 70),
-		NAV_COL.ButtonBg,
-		NAV_COL.TextDark,
-		8
-	)
+	local infoFavBtn = createHabboBevelButton(infoPanel, "InfoFavBtn", "Add to favourites", 115, 17, 115, 76, 9)
 	infoFavBtn.Visible = false
 
-	local infoGoBtn = createClassicPillButton(
-		infoPanel,
-		"InfoGoBtn",
-		"Go",
-		UDim2.fromOffset(52, 20),
-		UDim2.fromOffset(288, 70),
-		NAV_COL.ButtonBg,
-		NAV_COL.TextDark,
-		8
-	)
-	infoGoBtn.Visible = false
+	local infoGoOuter, infoGoBtn = createHabboPrimaryGoButton(infoPanel, "InfoGoBtn", 281, 73, 9)
+	infoGoOuter.Visible = false
 
 	local infoCloseBtn = Instance.new("TextButton")
 	infoCloseBtn.Name = "InfoCloseBtn"
 	infoCloseBtn.Text = ""
 	infoCloseBtn.AutoButtonColor = false
 	infoCloseBtn.Size = UDim2.fromOffset(13, 13)
-	infoCloseBtn.Position = UDim2.fromOffset(330, 6)
+	infoCloseBtn.Position = UDim2.fromOffset(322, 14)
 	infoCloseBtn.BackgroundTransparency = 1
 	infoCloseBtn.BorderSizePixel = 0
-	infoCloseBtn:SetAttribute("ZOffset", 8)
+	infoCloseBtn:SetAttribute("ZOffset", 9)
 	infoCloseBtn.Parent = infoPanel
 
 	local infoCloseImg = Instance.new("ImageLabel")
-	infoCloseImg.Size = UDim2.fromScale(1, 1)
+	infoCloseImg.Size = UDim2.fromOffset(13, 13)
 	infoCloseImg.BackgroundTransparency = 1
-	infoCloseImg:SetAttribute("ZOffset", 9)
-	RealV7SpriteCache.applySprite(infoCloseImg, "ui_chrome", "btn_close_up")
+	infoCloseImg.ResampleMode = Enum.ResamplerMode.Pixelated
+	infoCloseImg:SetAttribute("ZOffset", 10)
+	RealV7SpriteCache.applySprite(infoCloseImg, "ui_chrome", "btn_close_down")
 	infoCloseImg.Parent = infoCloseBtn
 
 	-- =========================================================================
@@ -2042,6 +2207,7 @@ function NavigatorWindow.new(
 		_callbacks = callbacks,
 		_mainTab = "public",
 		_roomsSubTab = "categories",
+		_selectedGuestCatId = nil,
 		_creatingRoom = false,
 		_hideFullRooms = false,
 		_searchQuery = "",
@@ -2055,31 +2221,40 @@ function NavigatorWindow.new(
 		_showBottomInfo = true,
 		_pubTabBtn = pubTabBtn,
 		_pubTabIcon = pubTabIcon,
-		_pubTabSeam = pubTabSeam,
-		_pubTabBottomBorder = pubTabBottomBorder,
+		_pubTabBevel = pubTabBevel,
 		_roomsTabBtn = roomsTabBtn,
 		_roomsTabIcon = roomsTabIcon,
-		_roomsTabSeam = roomsTabSeam,
-		_roomsTabBottomBorder = roomsTabBottomBorder,
+		_roomsTabBevel = roomsTabBevel,
 		_publicView = publicView,
+		_pubActionStrip = pubActionStrip,
+		_pubActionHideBtn = pubActionHideBtn,
+		_pubActionHideLine = pubActionHideLine,
+		_pubInnerCard = pubInnerCard,
 		_publicHideFullBtn = publicHideFullBtn,
+		_publicHideFullLine = publicHideFullLine,
 		_publicScroll = publicScroll,
 		_publicScrollbar = publicScrollbar,
 		_roomsView = roomsView,
 		_subTabSearchBtn = subTabSearchBtn,
 		_subTabSearchIcon = subTabSearchIcon,
+		_subTabSearchSeam = subTabSearchSeam,
 		_subTabOwnBtn = subTabOwnBtn,
 		_subTabOwnIcon = subTabOwnIcon,
+		_subTabOwnSeam = subTabOwnSeam,
 		_subTabFavBtn = subTabFavBtn,
 		_subTabFavIcon = subTabFavIcon,
+		_subTabFavSeam = subTabFavSeam,
+		_roomsBreadcrumbStrip = roomsBreadcrumbStrip,
 		_roomsActionLeftBtn = roomsActionLeftBtn,
-		_roomsHideFullBtn = roomsHideFullBtn,
+		_roomsStripHideBtn = roomsStripHideBtn,
+		_roomsStripHideLine = roomsStripHideLine,
 		_ownCreateBanner = ownCreateBanner,
 		_searchBarFrame = searchBarFrame,
 		_searchBox = searchBox,
-		_favHintFrame = favHintFrame,
 		_roomsListCard = roomsListCard,
 		_roomsListHeader = roomsListHeader,
+		_roomsCardHideBtn = roomsCardHideBtn,
+		_roomsCardHideLine = roomsCardHideLine,
 		_roomsScroll = roomsScroll,
 		_roomsScrollbar = roomsScrollbar,
 		_createPanel = createPanel,
@@ -2098,6 +2273,7 @@ function NavigatorWindow.new(
 		_infoBody = infoBody,
 		_infoModifyBtn = infoModifyBtn,
 		_infoFavBtn = infoFavBtn,
+		_infoGoOuter = infoGoOuter,
 		_infoGoBtn = infoGoBtn,
 		_infoCloseBtn = infoCloseBtn,
 	}
@@ -2112,6 +2288,8 @@ function NavigatorWindow.new(
 	roomsTabBtn.MouseButton1Click:Connect(function()
 		self._mainTab = "rooms"
 		self._roomsSubTab = "categories"
+		self._selectedGuestCatId = nil
+		self._selectedGuestRoomId = nil
 		self._creatingRoom = false
 		self._showBottomInfo = true
 		refreshAll(self)
@@ -2124,15 +2302,14 @@ function NavigatorWindow.new(
 	end)
 
 	roomsActionLeftBtn.MouseButton1Click:Connect(function()
-		if self._roomsSubTab == "categories" and not self._creatingRoom then
-			if callbacks.onHotelView ~= nil then
-				callbacks.onHotelView()
-			end
-		else
+		if self._selectedGuestCatId ~= nil or self._roomsSubTab ~= "categories" or self._creatingRoom then
 			self._roomsSubTab = "categories"
-			self._creatingRoom = false
+			self._selectedGuestCatId = nil
 			self._selectedGuestRoomId = nil
+			self._creatingRoom = false
 			refreshAll(self)
+		elseif callbacks.onHotelView ~= nil then
+			callbacks.onHotelView()
 		end
 	end)
 
@@ -2141,22 +2318,30 @@ function NavigatorWindow.new(
 		refreshAll(self)
 	end
 	publicHideFullBtn.MouseButton1Click:Connect(toggleHideFull)
-	roomsHideFullBtn.MouseButton1Click:Connect(toggleHideFull)
+	pubActionHideBtn.MouseButton1Click:Connect(toggleHideFull)
+	roomsCardHideBtn.MouseButton1Click:Connect(toggleHideFull)
+	roomsStripHideBtn.MouseButton1Click:Connect(toggleHideFull)
 
 	subTabSearchBtn.MouseButton1Click:Connect(function()
 		self._roomsSubTab = "search"
+		self._selectedGuestCatId = nil
+		self._selectedGuestRoomId = nil
 		self._creatingRoom = false
 		self._showBottomInfo = true
 		refreshAll(self)
 	end)
 	subTabOwnBtn.MouseButton1Click:Connect(function()
 		self._roomsSubTab = "own"
+		self._selectedGuestCatId = nil
+		self._selectedGuestRoomId = nil
 		self._creatingRoom = false
 		self._showBottomInfo = true
 		refreshAll(self)
 	end)
 	subTabFavBtn.MouseButton1Click:Connect(function()
 		self._roomsSubTab = "favourites"
+		self._selectedGuestCatId = nil
+		self._selectedGuestRoomId = nil
 		self._creatingRoom = false
 		self._showBottomInfo = true
 		refreshAll(self)
@@ -2236,10 +2421,10 @@ function NavigatorWindow.new(
 	end)
 
 	infoCloseBtn.MouseButton1Down:Connect(function()
-		RealV7SpriteCache.applySprite(infoCloseImg, "ui_chrome", "btn_close_down")
+		RealV7SpriteCache.applySprite(infoCloseImg, "ui_chrome", "btn_close_up")
 	end)
 	infoCloseBtn.MouseButton1Up:Connect(function()
-		RealV7SpriteCache.applySprite(infoCloseImg, "ui_chrome", "btn_close_up")
+		RealV7SpriteCache.applySprite(infoCloseImg, "ui_chrome", "btn_close_down")
 	end)
 	infoCloseBtn.MouseButton1Click:Connect(function()
 		if self._mainTab == "public" and self._selectedPublicRoomId ~= nil then
@@ -2279,6 +2464,7 @@ end
 function NavigatorWindow.setRoomsSubTab(self: NavigatorState, subTab: NavigatorRoomsSubTab)
 	self._mainTab = "rooms"
 	self._roomsSubTab = subTab
+	self._selectedGuestCatId = nil
 	self._creatingRoom = false
 	self._showBottomInfo = true
 	refreshAll(self)

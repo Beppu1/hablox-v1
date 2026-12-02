@@ -390,8 +390,8 @@ remoteEvents[names.RequestToggleFurni].OnServerEvent:Connect(function(player: Pl
 	manager:handleToggleFurniRequest(player.UserId, itemId, os.clock())
 end)
 
-remoteEvents[names.RequestSetRoomStyle].OnServerEvent:Connect(function(player: Player, wallId: any, floorId: any)
-	manager:handleSetRoomStyleRequest(player.UserId, wallId, floorId, os.clock())
+remoteEvents[names.RequestSetRoomStyle].OnServerEvent:Connect(function(player: Player, wallId: any, floorId: any, handItemId: any)
+	manager:handleSetRoomStyleRequest(player.UserId, wallId, floorId, os.clock(), handItemId)
 end)
 
 -- Milestone 4: Economy, Safe Trading, Console/Friends & Room Permissions remotes

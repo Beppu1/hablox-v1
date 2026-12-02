@@ -56,7 +56,7 @@ export type ClientNetInstance = {
 	sendMoveFurni: (self: ClientNetInstance, itemId: string, x: number, y: number, dir: number) -> (),
 	sendPickupFurni: (self: ClientNetInstance, itemId: string) -> (),
 	sendToggleFurni: (self: ClientNetInstance, itemId: string) -> (),
-	sendSetRoomStyle: (self: ClientNetInstance, wallId: string?, floorId: string?) -> (),
+	sendSetRoomStyle: (self: ClientNetInstance, wallId: string?, floorId: string?, handItemId: string?) -> (),
 	-- Milestone 4 senders
 	sendClaimDailyCredits: (self: ClientNetInstance) -> (),
 	sendRedeemVoucher: (self: ClientNetInstance, code: string) -> (),
@@ -233,8 +233,8 @@ function ClientNet.sendToggleFurni(self: ClientNetState, itemId: string)
 	self._remotes[PacketSchemas.RemoteNames.RequestToggleFurni]:FireServer(itemId)
 end
 
-function ClientNet.sendSetRoomStyle(self: ClientNetState, wallId: string?, floorId: string?)
-	self._remotes[PacketSchemas.RemoteNames.RequestSetRoomStyle]:FireServer(wallId, floorId)
+function ClientNet.sendSetRoomStyle(self: ClientNetState, wallId: string?, floorId: string?, handItemId: string?)
+	self._remotes[PacketSchemas.RemoteNames.RequestSetRoomStyle]:FireServer(wallId, floorId, handItemId)
 end
 
 -- Milestone 4 senders

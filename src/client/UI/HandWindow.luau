@@ -21,6 +21,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local FurniCatalog = require(Shared.Furniture.FurniCatalog)
+local RoomStyles = require(Shared.Config.RoomStyles)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
@@ -180,6 +181,24 @@ local function applyFurniOnPalm(slot: SlotWidget, defId: string)
 	end
 end
 
+local function applyStyleOnPalm(slot: SlotWidget, info: RoomStyles.HandStyleDisplayInfo)
+	local spriteKey = if info.kind == "wall" then "hand_wallpaper_icon" else "hand_floor_icon"
+	local tint = Color3.fromRGB(info.rgb[1], info.rgb[2], info.rgb[3])
+	local rect = RealV7SpriteCache.applySprite(slot.sprite, "room_arch", spriteKey, tint)
+	if rect ~= nil then
+		local sw = rect.w
+		local sh = rect.h
+		slot.sprite.Size = UDim2.fromOffset(sw, sh)
+		local sx = math.floor((44 - sw) * 0.5)
+		local sy = math.max(0, 38 - sh)
+		slot.spriteY = sy
+		slot.sprite.Position = UDim2.fromOffset(sx, sy)
+		slot.sprite.Visible = true
+	else
+		slot.sprite.Visible = false
+	end
+end
+
 local function applyHandPose(self: HandState, openPose: boolean)
 	if self._usingOpenSprite == openPose then
 		return
@@ -240,7 +259,12 @@ local function refreshGrid(self: HandState)
 			if def ~= nil then
 				applyFurniOnPalm(slot, def.defId)
 			else
-				slot.sprite.Visible = false
+				local styleInfo = RoomStyles.getHandStyleDisplayInfo(item.defId)
+				if styleInfo ~= nil then
+					applyStyleOnPalm(slot, styleInfo)
+				else
+					slot.sprite.Visible = false
+				end
 			end
 			slot.btn.Visible = true
 		else
@@ -472,6 +496,12 @@ function HandWindow.new(parent: GuiObject, callbacks: HandCallbacks): HandWindow
 				if def ~= nil then
 					hoverLabel.Text = def.name
 					hoverPill.Visible = true
+				else
+					local styleInfo = RoomStyles.getHandStyleDisplayInfo(slot.defId)
+					if styleInfo ~= nil then
+						hoverLabel.Text = styleInfo.name
+						hoverPill.Visible = true
+					end
 				end
 			end
 		end)

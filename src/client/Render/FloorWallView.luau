@@ -228,14 +228,8 @@ local function rebuildVisuals(self: FloorWallViewState)
 	local leftDoorKey = "wall_left_door_" .. wallPat
 
 	local floorPattern = fs.floorPattern or "plain"
-	local floorTopKey = if floorPattern == "wood"
-		then "floor_top_wood"
-		elseif floorPattern == "parquet" then "floor_top_parquet"
-		else "floor_top_plain"
-
 	local topColorA = rgbColor(fs.topRGB)
 	local topColorB = rgbColor(fs.altTopRGB)
-	local slabTint = rgbColor(fs.topRGB)
 	local maxZ = geom.maxZ or 0
 
 	-- Index walls by (side, x, y) so we detect exact exposed wall ends
@@ -479,6 +473,21 @@ local function rebuildVisuals(self: FloorWallViewState)
 		local useAlt = ((tile.x + tile.y) % 2 == 1)
 		local tileTint = if useAlt then topColorB else topColorA
 
+		-- Select authentic Habbo per-pattern 64x32 floor diamond (seamless carpet, staggered wood planks,
+		-- 4x4 classic mini-tiles, 2x2 stone parquet, or crisp plain tiles!)
+		local floorTopKey: string
+		if floorPattern == "carpet" then
+			floorTopKey = "floor_top_carpet"
+		elseif floorPattern == "wood" then
+			floorTopKey = if useAlt then "floor_top_wood_b" else "floor_top_wood_a"
+		elseif floorPattern == "tiles" then
+			floorTopKey = "floor_top_wood"
+		elseif floorPattern == "parquet" then
+			floorTopKey = "floor_top_parquet"
+		else
+			floorTopKey = "floor_top_plain"
+		end
+
 		-- Crisp 64x32 isometric interior tile diamond (zero overlapping slab bleed between interior tiles!)
 		placeArchSprite(
 			self._floorLayer,
@@ -518,7 +527,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 			)
 		end
 
-		-- Exposed 3D beveled slab edges on outer perimeter & elevation drops (seals upper-tier floor edge cleanly into stairs!)
+		-- Exposed 3D beveled slab edges on outer perimeter & elevation drops tinted to match THIS tile's exact colour!
 		if tile.drawLeftEdge then
 			placeArchSprite(
 				self._floorLayer,
@@ -528,7 +537,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 				tile.stageY,
 				zoom,
 				zIdx + 1,
-				slabTint
+				tileTint
 			)
 		end
 
@@ -541,7 +550,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 				tile.stageY,
 				zoom,
 				zIdx + 1,
-				slabTint
+				tileTint
 			)
 		end
 	end

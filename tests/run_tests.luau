@@ -2065,8 +2065,8 @@ t:suite("29. Authentic Shockwave Assets, Exact Anchors & Multi-Level Walls", fun
 
 		local fs101 = RoomStyles.getFloorStyle("101")
 		local fs107 = RoomStyles.getFloorStyle("107")
-		t:assertEqual(fs101.floorPattern, "parquet", "floor 101 uses parquet pattern")
-		t:assertEqual(fs107.floorPattern, "wood", "floor 107 uses ceramic tile pattern")
+		t:assertEqual(fs101.floorPattern, "wood", "floor 101 uses staggered wood floorboards pattern")
+		t:assertEqual(fs107.floorPattern, "tiles", "floor 107 uses ceramic tile pattern")
 	end)
 end)
 
@@ -2547,6 +2547,78 @@ t:suite("Room Furniture Alignment, Heights & Atlas Parity", function()
 		t:assertNear(interSeat.z, 0.05, 1e-4, "calibrated flush seat height z=0.05")
 		t:assertEqual(interBed.kind, "lay", "mode_bed tile (7,4) is lay")
 		t:assertNear(interBed.z, 0.25, 1e-4, "calibrated flush bed lay height z=0.25")
+	end)
+end)
+
+t:suite("Spaces Hand Consumption & Authentic Room Floor Patterns", function()
+	t:test("Buying Spaces wallpaper & flooring charges credits, sends to Hand, applies once clicked & disappears from Hand", function()
+		local mgr = RoomManager.new({
+			Constants = Constants, RoomModels = RoomModels, RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord, HeightmapParser = HeightmapParser, OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder, FigureCodec = FigureCodec, AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog, FurniCatalog = FurniCatalog, FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function() end,
+			broadcastToUsers = function() end,
+		})
+
+		mgr:onPlayerAdded(8801, "Decorator")
+		mgr:joinRoom(8801, "pub_welcome_lounge")
+		local initCredits = mgr:getEconomyService():getBalance(8801)
+		local initHandCount = #mgr:getPlayerInventory(8801)
+
+		-- Buy Wallpaper (3 Credits) & Flooring (2 Credits) even while in a Public Space -> both go to Hand!
+		local wallDef = RoomStyles.makeWallHandDefId("w_live_101")
+		local floorDef = RoomStyles.makeFloorHandDefId("f_wod_302")
+		local okW, wallItemId = mgr:handleCatalogAcquireRequest(8801, wallDef, 1.0)
+		local okF, floorItemId = mgr:handleCatalogAcquireRequest(8801, floorDef, 1.5)
+		t:assertTrue(okW and wallItemId ~= nil, "buying wallpaper adds to Hand")
+		t:assertTrue(okF and floorItemId ~= nil, "buying flooring adds to Hand")
+		t:assertEqual(mgr:getEconomyService():getBalance(8801), initCredits - 5, "deducts 3c wallpaper + 2c flooring")
+		t:assertEqual(#mgr:getPlayerInventory(8801), initHandCount + 2, "both items present in Hand")
+
+		-- Attempting to apply from Hand inside a Public Space fails cleanly & preserves item in Hand!
+		t:assertTrue(not mgr:handleSetRoomStyleRequest(8801, nil, nil, 2.0, wallItemId), "cannot apply wallpaper in Public Space")
+		t:assertEqual(#mgr:getPlayerInventory(8801), initHandCount + 2, "failed apply does NOT consume Hand item")
+
+		-- Create & enter own Guest Room -> click wallpaper & flooring in Hand -> applies & removes from Hand!
+		local created, ownRoomId = mgr:handleCreateRoomRequest(8801, "My Lounge", "Spaces test", "model_a", 25, 3.0)
+		t:assertTrue(created and ownRoomId ~= nil, "created own Guest Room")
+		local okApplyW = mgr:handleSetRoomStyleRequest(8801, nil, nil, 3.5, wallItemId)
+		t:assertTrue(okApplyW, "wallpaper applied from Hand")
+		t:assertEqual(#mgr:getPlayerInventory(8801), initHandCount + 1, "wallpaper disappeared from Hand after applying")
+
+		local okApplyF = mgr:handleSetRoomStyleRequest(8801, nil, nil, 4.0, floorItemId)
+		t:assertTrue(okApplyF, "flooring applied from Hand")
+		t:assertEqual(#mgr:getPlayerInventory(8801), initHandCount, "flooring disappeared from Hand after applying")
+
+		-- Re-applying already consumed itemId fails cleanly
+		t:assertTrue(not mgr:handleSetRoomStyleRequest(8801, nil, nil, 4.5, floorItemId), "cannot re-apply consumed Hand flooring")
+
+		local room = mgr:getRoom(ownRoomId :: string)
+		t:assertNotNil(room, "guest room exists")
+		if room ~= nil then
+			t:assertEqual(room.wallId, "w_live_101", "room wallId updated to applied Hand wallpaper")
+			t:assertEqual(room.floorId, "f_wod_302", "room floorId updated to applied Hand flooring")
+		end
+	end)
+
+	t:test("All 6 authentic Spaces floor patterns map to crisp room_arch sprites with zero unintended checkerboard tinting", function()
+		local arch = RealV7AtlasMeta.Atlases.room_arch
+		for _, k in { "floor_top_plain", "floor_top_carpet", "floor_top_wood_a", "floor_top_wood_b", "floor_top_wood", "floor_top_parquet", "hand_wallpaper_icon", "hand_floor_icon" } do
+			t:assertNotNil(arch[k], "room_arch contains " .. k)
+		end
+		-- Non-checkered floor styles (Plain, Carpet, Wood, Classic Tiles, Stone Parquet) have uniform tile tint (topRGB == altTopRGB)
+		for _, fid in { "203", "101", "107", "110", "112", "115", "118", "f_fuz_201", "f_wod_302", "f_tl2_402", "f_tl3_501" } do
+			local fs = RoomStyles.getFloorStyle(fid)
+			t:assertEqual(fs.topRGB[1], fs.altTopRGB[1], "uniform R on non-checkered floor " .. fid)
+			t:assertEqual(fs.topRGB[2], fs.altTopRGB[2], "uniform G on non-checkered floor " .. fid)
+			t:assertEqual(fs.topRGB[3], fs.altTopRGB[3], "uniform B on non-checkered floor " .. fid)
+		end
+		-- Checkered floors retain alternating light/dark contrast
+		local checker = RoomStyles.getFloorStyle("104")
+		t:assertTrue(checker.topRGB[1] ~= checker.altTopRGB[1], "Diner Checker retains alternating tile colors")
 	end)
 end)
 

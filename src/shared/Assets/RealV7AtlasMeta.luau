@@ -75,6 +75,11 @@ local Atlases: { [string]: { [string]: SpriteRect } } = {
 		["door_left_mask"] = r(305, 60, 32, 101, 32, 101),
 		["blockhilite"] = r(2, 78, 64, 32, 32, 16),
 		["window_double"] = r(68, 78, 85, 113, 0, 112),
+		["floor_top_carpet"] = r(340, 172, 64, 32, 32, 16),
+		["floor_top_wood_a"] = r(406, 172, 64, 32, 32, 16),
+		["floor_top_wood_b"] = r(472, 172, 64, 32, 32, 16),
+		["hand_wallpaper_icon"] = r(538, 172, 26, 28, 13, 14),
+		["hand_floor_icon"] = r(566, 172, 32, 20, 16, 10),
 	}),
 	ui_chrome = freezeAtlas({
 		["win_tl"] = r(2, 2, 11, 11, 0, 0),

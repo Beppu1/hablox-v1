@@ -463,6 +463,17 @@ badgeWindow = BadgeWindow.new(windowManager, {
 
 handWindow = HandWindow.new(viewport, {
 	onStartPlace = function(itemId: string, defId: string)
+		local styleKind, styleId = RoomStyles.parseHandStyleDefId(defId)
+		if styleKind ~= nil and styleId ~= nil then
+			if currentRoomId == nil or not canModifyCurrentRoom() then
+				toolbar:showNotice("Enter your own Guest Room first to apply wallpaper & flooring!")
+				return
+			end
+			net:sendSetRoomStyle(nil, nil, itemId)
+			local info = RoomStyles.getHandStyleDisplayInfo(defId)
+			toolbar:showNotice("Applied " .. (if info ~= nil then info.name else defId) .. "!")
+			return
+		end
 		if currentRoomId == nil then
 			toolbar:showNotice("Enter a Guest Room first to place furniture!")
 			return
@@ -492,22 +503,14 @@ catalogWindow = CatalogWindow.new(windowManager, {
 		toolbar:showNotice("Added to your Hand! Open 'Hand' to place it in a Guest Room.")
 	end,
 	onApplyWall = function(wallId: string)
-		if currentRoomId == nil or not canModifyCurrentRoom() then
-			toolbar:showNotice("Enter your Guest Room to change wallpaper!")
-			return
-		end
-		net:sendSetRoomStyle(wallId, nil)
+		net:sendCatalogAcquire(RoomStyles.makeWallHandDefId(wallId))
 		local wpDef = RoomStyles.WallStyles[wallId]
-		toolbar:showNotice("Applied " .. (if wpDef ~= nil then wpDef.name else ("wallpaper #" .. wallId)) .. "!")
+		toolbar:showNotice("Bought " .. (if wpDef ~= nil then wpDef.name else ("wallpaper #" .. wallId)) .. "! Open 'Hand' and click it in your Guest Room to apply.")
 	end,
 	onApplyFloor = function(floorId: string)
-		if currentRoomId == nil or not canModifyCurrentRoom() then
-			toolbar:showNotice("Enter your Guest Room to change floor pattern!")
-			return
-		end
-		net:sendSetRoomStyle(nil, floorId)
+		net:sendCatalogAcquire(RoomStyles.makeFloorHandDefId(floorId))
 		local flDef = RoomStyles.FloorStyles[floorId]
-		toolbar:showNotice("Applied " .. (if flDef ~= nil then flDef.name else ("floor #" .. floorId)) .. "!")
+		toolbar:showNotice("Bought " .. (if flDef ~= nil then flDef.name else ("floor #" .. floorId)) .. "! Open 'Hand' and click it in your Guest Room to apply.")
 	end,
 })
 

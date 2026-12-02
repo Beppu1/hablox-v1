@@ -1304,9 +1304,75 @@ do
 	catWin:FindFirstChild("FloorColourNext", true).MouseButton1Click:_fire()
 	assert(string.find(floorInfo.Text, "Honey Oak", 1, true) ~= nil,
 		"FloorColourNext failed to advance to Wood Honey Oak (got " .. tostring(floorInfo.Text) .. ")!")
-	-- Applying the new Spaces wallpaper & floor directly to the room works end-to-end!
-	catWin:FindFirstChild("BuyWallBtn", true).MouseButton1Click:_fire()
-	catWin:FindFirstChild("BuyFloorBtn", true).MouseButton1Click:_fire()
+	-- Buying Spaces wallpaper & flooring sends BOTH items to the Giant Hand (not immediately applied)!
+	do
+		local handWin = vp:FindFirstChild("Win_hand", true)
+		local function countHandItems(): number
+			local total = 0
+			local prevB = handWin:FindFirstChild("PrevPage", true)
+			local nextB = handWin:FindFirstChild("NextPage", true)
+			while prevB.Active do prevB.MouseButton1Click:_fire() end
+			while true do
+				for si = 1, 9 do
+					local sl = handWin:FindFirstChild("Slot_" .. tostring(si), true)
+					if sl ~= nil and sl.Visible then total += 1 end
+				end
+				if not nextB.Active then break end
+				nextB.MouseButton1Click:_fire()
+			end
+			while prevB.Active do prevB.MouseButton1Click:_fire() end
+			return total
+		end
+		local handBeforeSpaces = countHandItems()
+		catWin:FindFirstChild("BuyWallBtn", true).MouseButton1Click:_fire()
+		catWin:FindFirstChild("BuyFloorBtn", true).MouseButton1Click:_fire()
+		local handAfterBuy = countHandItems()
+		assert(handAfterBuy == handBeforeSpaces + 2,
+			"Buying Spaces wallpaper & flooring must send BOTH items to Hand (before=" .. tostring(handBeforeSpaces) .. ", after=" .. tostring(handAfterBuy) .. ")!")
+
+		-- Enter Classic Starter Studio (Guest Room with rights) so we can verify applying & consuming BOTH items from Hand!
+		ReplicatedStorage:FindFirstChild("HabloxRemotes"):FindFirstChild("RequestSwitchRoom"):FireServer("test_model_a")
+		-- Navigate to the last page of Hand, verify BOTH icons render cleanly & click BOTH to apply and consume!
+		local nextHandBtn = handWin:FindFirstChild("NextPage", true)
+		local appliedWallFromHand = false
+		local appliedFloorFromHand = false
+		for _ = 1, 2 do
+			while nextHandBtn.Active do nextHandBtn.MouseButton1Click:_fire() end
+			for si = 9, 1, -1 do
+				local sl = handWin:FindFirstChild("Slot_" .. tostring(si), true)
+				if sl ~= nil and sl.Visible then
+					local sp = sl:FindFirstChild("FurniSprite")
+					if sp ~= nil and sp.ImageRectSize ~= nil then
+						if sp.ImageRectSize.X == 26 and sp.ImageRectSize.Y == 28 then
+							sl.MouseButton1Click:_fire()
+							appliedWallFromHand = true
+							break
+						elseif sp.ImageRectSize.X == 32 and sp.ImageRectSize.Y == 20 then
+							sl.MouseButton1Click:_fire()
+							appliedFloorFromHand = true
+							break
+						end
+					end
+				end
+			end
+		end
+		assert(appliedWallFromHand and appliedFloorFromHand,
+			"Spaces wallpaper (26x28) & flooring (32x20) must render in Hand and apply when clicked!")
+		assert(countHandItems() == handBeforeSpaces,
+			"Spaces wallpaper & flooring must disappear from Hand immediately after clicking to apply!")
+		-- Verify FloorLayer updated live to authentic staggered Wood floorboards (`floor_top_wood_a` at x=406 / `floor_top_wood_b` at x=472)!
+		local flLayerCheck = vp:FindFirstChild("FloorLayer", true)
+		local foundWoodTile = false
+		for _, ch in flLayerCheck:GetChildren() do
+			if string.sub(ch.Name, 1, 5) == "Tile_" and ch.ImageRectOffset ~= nil then
+				if ch.ImageRectOffset.X == 406 or ch.ImageRectOffset.X == 472 then
+					foundWoodTile = true
+					break
+				end
+			end
+		end
+		assert(foundWoodTile, "Room FloorLayer must render authentic staggered Wood floorboards after applying Hand wood flooring!")
+	end
 	-- Exact `ctlg_spaces.window` geometry & Sulake chrome (zero wall/floor seam gap, zero UICorner clipping!)
 	assert(catWin:FindFirstChild("RoomFloor", true).Position.Y.Offset == 59, "Spaces RoomFloor must sit at exact y=59 inside 132x132 preview!")
 	assert(catWin:FindFirstChild("SpBgLeft", true) ~= nil and catWin:FindFirstChild("RoomPrevMask", true) ~= nil, "Spaces missing authentic Sulake chrome!")

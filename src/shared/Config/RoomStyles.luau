@@ -11,9 +11,17 @@
 local Constants = require("./Constants")
 
 export type WallPattern = "solid" | "stripe" | "tile" | "ornament"
-export type FloorPattern = "plain" | "wood" | "parquet"
+export type FloorPattern = "plain" | "carpet" | "wood" | "tiles" | "parquet"
 export type SpacesWallPreviewKind = "plain" | "stripe" | "damask" | "plaid"
 export type SpacesFloorPreviewKind = "tile" | "carpet" | "wood"
+
+export type HandStyleDisplayInfo = {
+	kind: "wall" | "floor",
+	styleId: string,
+	name: string,
+	priceCredits: number,
+	rgb: { number },
+}
 
 export type WallStyleDef = {
 	read id: string,
@@ -210,10 +218,10 @@ local FloorStyles: { [string]: FloorStyleDef } = {
 	["101"] = table.freeze({
 		id = "101",
 		name = "Area Oak Wood",
-		description = "Warm golden hardwood parquet planks.",
-		floorPattern = "parquet" :: FloorPattern,
+		description = "Warm golden hardwood floorboards.",
+		floorPattern = "wood" :: FloorPattern,
 		topRGB = table.freeze({ 184, 136, 82 }),
-		altTopRGB = table.freeze({ 176, 128, 76 }),
+		altTopRGB = table.freeze({ 184, 136, 82 }),
 		outlineRGB = table.freeze({ 146, 104, 58 }),
 		edgeLeftRGB = table.freeze({ 138, 96, 54 }),
 		edgeRightRGB = table.freeze({ 112, 76, 40 }),
@@ -233,9 +241,9 @@ local FloorStyles: { [string]: FloorStyleDef } = {
 		id = "107",
 		name = "Iced Marble",
 		description = "Crisp arctic white-blue ceramic tiles.",
-		floorPattern = "wood" :: FloorPattern,
+		floorPattern = "tiles" :: FloorPattern,
 		topRGB = table.freeze({ 210, 226, 236 }),
-		altTopRGB = table.freeze({ 198, 216, 228 }),
+		altTopRGB = table.freeze({ 210, 226, 236 }),
 		outlineRGB = table.freeze({ 166, 186, 200 }),
 		edgeLeftRGB = table.freeze({ 152, 172, 188 }),
 		edgeRightRGB = table.freeze({ 126, 146, 162 }),
@@ -246,7 +254,7 @@ local FloorStyles: { [string]: FloorStyleDef } = {
 		description = "Cool industrial steel-grey Mode flooring.",
 		floorPattern = "parquet" :: FloorPattern,
 		topRGB = table.freeze({ 134, 142, 152 }),
-		altTopRGB = table.freeze({ 126, 134, 144 }),
+		altTopRGB = table.freeze({ 134, 142, 152 }),
 		outlineRGB = table.freeze({ 102, 108, 118 }),
 		edgeLeftRGB = table.freeze({ 96, 102, 112 }),
 		edgeRightRGB = table.freeze({ 78, 84, 92 }),
@@ -255,9 +263,9 @@ local FloorStyles: { [string]: FloorStyleDef } = {
 		id = "112",
 		name = "Terracotta Tile",
 		description = "Sun-baked courtyard clay tiles.",
-		floorPattern = "wood" :: FloorPattern,
+		floorPattern = "tiles" :: FloorPattern,
 		topRGB = table.freeze({ 194, 124, 92 }),
-		altTopRGB = table.freeze({ 184, 116, 86 }),
+		altTopRGB = table.freeze({ 194, 124, 92 }),
 		outlineRGB = table.freeze({ 152, 92, 66 }),
 		edgeLeftRGB = table.freeze({ 144, 86, 62 }),
 		edgeRightRGB = table.freeze({ 118, 68, 48 }),
@@ -266,9 +274,9 @@ local FloorStyles: { [string]: FloorStyleDef } = {
 		id = "115",
 		name = "Royal Crimson Carpet",
 		description = "Plush deep red velvet hotel carpet.",
-		floorPattern = "plain" :: FloorPattern,
+		floorPattern = "carpet" :: FloorPattern,
 		topRGB = table.freeze({ 168, 64, 72 }),
-		altTopRGB = table.freeze({ 162, 60, 68 }),
+		altTopRGB = table.freeze({ 168, 64, 72 }),
 		outlineRGB = table.freeze({ 132, 46, 54 }),
 		edgeLeftRGB = table.freeze({ 122, 42, 48 }),
 		edgeRightRGB = table.freeze({ 96, 32, 38 }),
@@ -277,9 +285,9 @@ local FloorStyles: { [string]: FloorStyleDef } = {
 		id = "118",
 		name = "Garden Lawn",
 		description = "Fresh pixel grass terrace tiles.",
-		floorPattern = "plain" :: FloorPattern,
+		floorPattern = "carpet" :: FloorPattern,
 		topRGB = table.freeze({ 118, 168, 86 }),
-		altTopRGB = table.freeze({ 110, 160, 80 }),
+		altTopRGB = table.freeze({ 118, 168, 86 }),
 		outlineRGB = table.freeze({ 88, 132, 62 }),
 		edgeLeftRGB = table.freeze({ 98, 132, 72 }),
 		edgeRightRGB = table.freeze({ 78, 108, 56 }),
@@ -637,9 +645,9 @@ local RAW_FLOOR_GROUPS: { RawFloorGroupSpec } = {
 	{
 		id = "fuzzy",
 		name = "Carpet",
-		floorPattern = "plain",
+		floorPattern = "carpet",
 		previewKind = "carpet",
-		altDelta = -4,
+		altDelta = 0,
 		colors = {
 			{ id = "f_fuz_201", name = "Leaf Green", rgb = { 119, 167, 46 } },
 			{ id = "f_fuz_202", name = "Turquoise", rgb = { 50, 179, 170 } },
@@ -659,9 +667,9 @@ local RAW_FLOOR_GROUPS: { RawFloorGroupSpec } = {
 	{
 		id = "wood",
 		name = "Wood",
-		floorPattern = "parquet",
+		floorPattern = "wood",
 		previewKind = "wood",
-		altDelta = -8,
+		altDelta = 0,
 		colors = {
 			{ id = "f_wod_301", name = "Light Oak", rgb = { 247, 222, 156 } },
 			{ id = "f_wod_302", name = "Honey Oak", rgb = { 204, 170, 77 } },
@@ -676,9 +684,9 @@ local RAW_FLOOR_GROUPS: { RawFloorGroupSpec } = {
 	{
 		id = "tiles2",
 		name = "Classic Tiles",
-		floorPattern = "wood",
+		floorPattern = "tiles",
 		previewKind = "tile",
-		altDelta = -10,
+		altDelta = 0,
 		colors = {
 			{ id = "f_tl2_401", name = "Mid Grey", rgb = { 150, 150, 150 } },
 			{ id = "f_tl2_402", name = "Ocean Blue", rgb = { 70, 141, 185 } },
@@ -699,7 +707,7 @@ local RAW_FLOOR_GROUPS: { RawFloorGroupSpec } = {
 		name = "Stone Parquet",
 		floorPattern = "parquet",
 		previewKind = "tile",
-		altDelta = -12,
+		altDelta = 0,
 		colors = {
 			{ id = "f_tl3_501", name = "Ochre Stone", rgb = { 189, 132, 39 } },
 			{ id = "f_tl3_502", name = "Mahogany", rgb = { 143, 96, 20 } },
@@ -716,7 +724,7 @@ local RAW_FLOOR_GROUPS: { RawFloorGroupSpec } = {
 		name = "Checkered",
 		floorPattern = "plain",
 		previewKind = "tile",
-		altDelta = -26,
+		altDelta = -36,
 		colors = {
 			{ id = "104", name = "Diner Checker", rgb = { 226, 224, 214 } },
 			{ id = "f_tl5_601", name = "Seafoam", rgb = { 103, 161, 157 } },
@@ -763,6 +771,8 @@ for _, grp in RAW_FLOOR_GROUPS do
 end
 
 local RoomStyles = {}
+RoomStyles.WALL_PRICE_CREDITS = 3
+RoomStyles.FLOOR_PRICE_CREDITS = 2
 RoomStyles.WallStyles = table.freeze(WallStyles)
 RoomStyles.FloorStyles = table.freeze(FloorStyles)
 RoomStyles.WallOrder = table.freeze({ "201", "202", "204", "206", "208", "301", "304", "308" })
@@ -776,6 +786,53 @@ end
 
 function RoomStyles.isValidFloorId(id: string): boolean
 	return FloorStyles[id] ~= nil
+end
+
+function RoomStyles.makeWallHandDefId(wallId: string): string
+	return "wall_" .. wallId
+end
+
+function RoomStyles.makeFloorHandDefId(floorId: string): string
+	return "floor_" .. floorId
+end
+
+function RoomStyles.parseHandStyleDefId(defId: string): ("wall" | "floor"?, string?)
+	if string.sub(defId, 1, 5) == "wall_" then
+		local styleId = string.sub(defId, 6)
+		if WallStyles[styleId] ~= nil then
+			return "wall", styleId
+		end
+	elseif string.sub(defId, 1, 6) == "floor_" then
+		local styleId = string.sub(defId, 7)
+		if FloorStyles[styleId] ~= nil then
+			return "floor", styleId
+		end
+	end
+	return nil, nil
+end
+
+function RoomStyles.getHandStyleDisplayInfo(defId: string): HandStyleDisplayInfo?
+	local kind, styleId = RoomStyles.parseHandStyleDefId(defId)
+	if kind == "wall" and styleId ~= nil then
+		local def = WallStyles[styleId]
+		return {
+			kind = "wall",
+			styleId = styleId,
+			name = "Wallpaper: " .. def.name,
+			priceCredits = RoomStyles.WALL_PRICE_CREDITS,
+			rgb = { def.rightRGB[1], def.rightRGB[2], def.rightRGB[3] },
+		}
+	elseif kind == "floor" and styleId ~= nil then
+		local def = FloorStyles[styleId]
+		return {
+			kind = "floor",
+			styleId = styleId,
+			name = "Floor: " .. def.name,
+			priceCredits = RoomStyles.FLOOR_PRICE_CREDITS,
+			rgb = { def.topRGB[1], def.topRGB[2], def.topRGB[3] },
+		}
+	end
+	return nil
 end
 
 function RoomStyles.getWallPalette(wallId: string?): ResolvedWallPalette

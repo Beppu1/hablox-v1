@@ -151,7 +151,8 @@ export type RoomManagerInstance = {
 		userId: number,
 		wallId: any,
 		floorId: any,
-		nowSec: number
+		nowSec: number,
+		handItemId: any?
 	) -> boolean,
 	-- Milestone 4: Economy, Safe Trading, Console/Friends, Room Permissions & Profile Lifecycle
 	getEconomyService: (self: RoomManagerInstance) -> EconomyService.EconomyServiceInstance,
@@ -1490,19 +1491,31 @@ function RoomManager.handleCatalogAcquireRequest(
 	if not ok or cleanDefId == nil then
 		return false, nil
 	end
+
+	local itemName: string
+	local price: number
 	local def = self._deps.FurniCatalog.get(cleanDefId)
-	if def == nil then
-		return false, nil
+	if def ~= nil then
+		itemName = def.name
+		price = def.priceCredits or 0
+	else
+		local styleInfo = if self._deps.RoomStyles.getHandStyleDisplayInfo ~= nil
+			then self._deps.RoomStyles.getHandStyleDisplayInfo(cleanDefId)
+			else nil
+		if styleInfo == nil then
+			return false, nil
+		end
+		itemName = styleInfo.name
+		price = styleInfo.priceCredits or 0
 	end
 
 	-- Milestone 4: Atomic credits deduction from authoritative EconomyService
-	local price = def.priceCredits or 0
 	if price > 0 then
-		local okCharge, reason = self._economy:charge(userId, price, "Catalogue: " .. def.name, nowSec)
+		local okCharge, reason = self._economy:charge(userId, price, "Catalogue: " .. itemName, nowSec)
 		if not okCharge then
 			self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
 				code = reason or "INSUFFICIENT_CREDITS",
-				message = string.format("Not enough Credits! Need %d Credits for %s.", price, def.name),
+				message = string.format("Not enough Credits! Need %d Credits for %s.", price, itemName),
 			})
 			return false, nil
 		end
@@ -1708,7 +1721,8 @@ function RoomManager.handleSetRoomStyleRequest(
 	userId: number,
 	wallId: any,
 	floorId: any,
-	nowSec: number
+	nowSec: number,
+	handItemId: any?
 ): boolean
 	if not self._rateLimiter:consume(userId, "furni", nowSec, 1) then
 		return false
@@ -1724,20 +1738,56 @@ function RoomManager.handleSetRoomStyleRequest(
 
 	local cleanWall: string? = nil
 	local cleanFloor: string? = nil
-	if wallId ~= nil then
-		local okW, w = Validator.validateStyleId(wallId)
-		if not okW then
+	local consumeIdx: number? = nil
+
+	if handItemId ~= nil then
+		local okId, cleanId = Validator.validateFurniId(handItemId)
+		if not okId or cleanId == nil then
 			return false
 		end
-		cleanWall = w
-	end
-	if floorId ~= nil then
-		local okF, f = Validator.validateStyleId(floorId)
-		if not okF then
+		local handItem: HandItem? = nil
+		for idx, entry in session.inventory do
+			if entry.itemId == cleanId then
+				consumeIdx = idx
+				handItem = entry
+				break
+			end
+		end
+		if consumeIdx == nil or handItem == nil then
 			return false
 		end
-		cleanFloor = f
+		if self._trade:isItemLockedInTrade(userId, cleanId) then
+			self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+				code = "ITEM_LOCKED_IN_TRADE",
+				message = "Cannot apply an item while it is offered in an active trade.",
+			})
+			return false
+		end
+		local styleKind, styleId = self._deps.RoomStyles.parseHandStyleDefId(handItem.defId)
+		if styleKind == "wall" and styleId ~= nil then
+			cleanWall = styleId
+		elseif styleKind == "floor" and styleId ~= nil then
+			cleanFloor = styleId
+		else
+			return false
+		end
+	else
+		if wallId ~= nil then
+			local okW, w = Validator.validateStyleId(wallId)
+			if not okW then
+				return false
+			end
+			cleanWall = w
+		end
+		if floorId ~= nil then
+			local okF, f = Validator.validateStyleId(floorId)
+			if not okF then
+				return false
+			end
+			cleanFloor = f
+		end
 	end
+
 	if cleanWall == nil and cleanFloor == nil then
 		return false
 	end
@@ -1751,6 +1801,13 @@ function RoomManager.handleSetRoomStyleRequest(
 				else "Invalid wall or floor pattern.",
 		})
 		return false
+	end
+
+	-- Authentic Habbo Spaces consumption: once applied from the Hand, remove it immediately and persist!
+	if consumeIdx ~= nil then
+		table.remove(session.inventory, consumeIdx)
+		sendInventory(self, session)
+		savePlayerProfile(self, session, nowSec)
 	end
 
 	persistRoomConfig(self, room)

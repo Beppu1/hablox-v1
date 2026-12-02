@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local FurniCatalog = require(Shared.Furniture.FurniCatalog)
+local RoomStyles = require(Shared.Config.RoomStyles)
 local WindowManager = require(script.Parent.WindowManager)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
@@ -62,21 +63,32 @@ local function applyFurniThumb(parent: Instance, defId: string)
 		end
 	end
 	local def = FurniCatalog.get(defId)
+	local styleInfo = if def == nil then RoomStyles.getHandStyleDisplayInfo(defId) else nil
 	local img = Instance.new("ImageLabel")
 	img.Name = "Thumb"
 	img.Size = UDim2.fromOffset(36, 36)
 	img.Position = UDim2.fromOffset(7, 4)
 	img.BackgroundTransparency = 1
-	local applied = RealV7SpriteCache.applySprite(img, "furni", defId .. "_2_0")
-	if applied == nil then
-		RealV7SpriteCache.applySprite(img, "furni", defId .. "_0_0")
+	if styleInfo ~= nil then
+		local spriteKey = if styleInfo.kind == "wall" then "hand_wallpaper_icon" else "hand_floor_icon"
+		local tint = Color3.fromRGB(styleInfo.rgb[1], styleInfo.rgb[2], styleInfo.rgb[3])
+		local rect = RealV7SpriteCache.applySprite(img, "room_arch", spriteKey, tint)
+		if rect ~= nil then
+			img.Size = UDim2.fromOffset(rect.w, rect.h)
+			img.Position = UDim2.fromOffset(math.floor((50 - rect.w) * 0.5), math.floor((38 - rect.h) * 0.5))
+		end
+	else
+		local applied = RealV7SpriteCache.applySprite(img, "furni", defId .. "_2_0")
+		if applied == nil then
+			RealV7SpriteCache.applySprite(img, "furni", defId .. "_0_0")
+		end
 	end
 	img.Parent = parent
 
 	local lbl = ClassicTheme.createLabel(
 		parent,
 		"Label",
-		if def ~= nil then def.name else defId,
+		if def ~= nil then def.name elseif styleInfo ~= nil then styleInfo.name else defId,
 		UDim2.new(1, -4, 0, 12),
 		UDim2.new(0, 2, 1, -13),
 		8,

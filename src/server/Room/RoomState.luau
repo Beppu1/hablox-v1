@@ -92,6 +92,9 @@ export type RoomConfig = {
 	wallId: string,
 	heightmapRaw: string,
 	maxUsers: number,
+	category: string?,
+	showOwner: boolean?,
+	allowOthersMove: boolean?,
 }
 
 export type AvatarJoinProfile = {
@@ -143,6 +146,9 @@ type RoomStateInternal = {
 	wallId: string,
 	heightmapRaw: string,
 	maxUsers: number,
+	category: string?,
+	showOwner: boolean,
+	allowOthersMove: boolean,
 	heightmap: any,
 	occupancy: any,
 	avatars: { [number]: ServerAvatar },
@@ -170,6 +176,9 @@ export type RoomStateInstance = {
 	wallId: string,
 	heightmapRaw: string,
 	maxUsers: number,
+	category: string?,
+	showOwner: boolean,
+	allowOthersMove: boolean,
 	heightmap: any,
 	occupancy: any,
 	occupantCount: number,
@@ -258,6 +267,9 @@ function RoomState.new(
 		wallId = config.wallId,
 		heightmapRaw = config.heightmapRaw,
 		maxUsers = config.maxUsers,
+		category = config.category,
+		showOwner = if config.showOwner == nil then true else config.showOwner,
+		allowOthersMove = config.allowOthersMove == true,
 		heightmap = parsed,
 		occupancy = occupancy,
 		avatars = {},
@@ -274,7 +286,13 @@ function RoomState.new(
 end
 
 function RoomState.canModifyRoom(self: RoomStateInternal, userId: number): boolean
-	return self.permissions:hasRights(userId)
+	if self.permissions:hasRights(userId) then
+		return true
+	end
+	if self.roomType == "private" and self.allowOthersMove then
+		return true
+	end
+	return false
 end
 
 local function cloneFurniPacket(f: PlacedFurni): any

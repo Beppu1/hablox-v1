@@ -31,6 +31,7 @@ local PackFurni2 = require(Shared.Assets.RealV7Pack_Furni2)
 local PackFurni3 = require(Shared.Assets.RealV7Pack_Furni3)
 local PackFurniSmall = require(Shared.Assets.RealV7Pack_FurniSmall)
 local PackCatPages = require(Shared.Assets.RealV7Pack_CatPages)
+local PackRoomOMatic = require(Shared.Assets.RealV7Pack_RoomOMatic)
 local PackAvatars = require(Shared.Assets.RealV7Pack_Avatars)
 local PackVolterFont = require(Shared.Assets.RealV7Pack_VolterFont)
 
@@ -50,12 +51,13 @@ local PACK_DATA: { [string]: AtlasPack } = {
 	furni_3 = PackFurni3,
 	furni_small = PackFurniSmall,
 	cat_pages = PackCatPages,
+	room_o_matic = PackRoomOMatic,
 	avatars = PackAvatars,
 	volter_font = PackVolterFont,
 }
 
 -- Deterministic preload order: smallest/critical always-resident UI, world, avatars & ALL 188 small Hand icons first!
--- `cat_pages` is lazy-loaded only when the Catalogue opens; `furni`/`furni_2`/`furni_3` use the unified dynamic page.
+-- `cat_pages` and `room_o_matic` are lazy-loaded only when opened; `furni`/`furni_2`/`furni_3` use the unified dynamic page.
 local CORE_PRELOAD_ORDER: { string } = {
 	"ui_chrome",
 	"room_arch",
@@ -67,6 +69,7 @@ local CORE_PRELOAD_ORDER: { string } = {
 
 -- Evictable non-critical atlases that can be temporarily freed and re-hydrated on demand if a low-RAM device nears cap.
 local EVICTABLE_ORDER: { string } = {
+	"room_o_matic",
 	"cat_pages",
 	"hotel_view",
 }

@@ -115,7 +115,8 @@ export type RoomManagerInstance = {
 		description: any,
 		modelId: any,
 		maxUsers: any,
-		nowSec: number
+		nowSec: number,
+		options: any?
 	) -> (boolean, string?),
 	handleUpdateLookRequest: (self: RoomManagerInstance, userId: number, figure: any, gender: any, nowSec: number) -> boolean,
 	handleUpdateMottoRequest: (self: RoomManagerInstance, userId: number, rawMotto: any, nowSec: number) -> boolean,
@@ -856,6 +857,8 @@ function RoomManager.getRoomSummaries(self: RoomManagerState): { any }
 			occupantCount = r.occupantCount,
 			maxUsers = r.maxUsers,
 			accessMode = r.permissions:getAccessMode(),
+			category = r.category,
+			showOwner = r.showOwner,
 		}
 	end
 	return summaries
@@ -1199,7 +1202,8 @@ function RoomManager.handleCreateRoomRequest(
 	description: any,
 	modelId: any,
 	maxUsers: any,
-	nowSec: number
+	nowSec: number,
+	options: any?
 ): (boolean, string?)
 	if not self._rateLimiter:consume(userId, "create_room", nowSec, 1) then
 		return false, nil
@@ -1249,8 +1253,44 @@ function RoomManager.handleCreateRoomRequest(
 		return false, nil
 	end
 
+	local autoEnter = true
+	if type(options) == "table" then
+		if type(options.category) == "string" and #options.category <= 32 then
+			created.category = options.category
+		end
+		if type(options.showOwner) == "boolean" then
+			created.showOwner = options.showOwner
+		end
+		if type(options.allowOthersMove) == "boolean" then
+			created.allowOthersMove = options.allowOthersMove
+		end
+		if options.accessMode == "doorbell" then
+			created.permissions:setAccessMode("doorbell", nil)
+		elseif options.accessMode == "password" then
+			local rawPw = if type(options.password) == "string" then Validator.sanitizePlainText(options.password, 32) else ""
+			if #rawPw > 0 then
+				created.permissions:setAccessMode("password", rawPw)
+			else
+				created.permissions:setAccessMode("open", nil)
+			end
+		else
+			created.permissions:setAccessMode("open", nil)
+		end
+		if options.autoEnter == false then
+			autoEnter = false
+		end
+	end
+
 	persistRoomConfig(self, created)
-	RoomManager.joinRoom(self, userId, newRoomId)
+	if autoEnter then
+		RoomManager.joinRoom(self, userId, newRoomId)
+	else
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.NavigatorList, {
+			rooms = RoomManager.getRoomSummaries(self),
+			createdRoomId = newRoomId,
+			createdRoomName = finalName,
+		})
+	end
 	return true, newRoomId
 end
 

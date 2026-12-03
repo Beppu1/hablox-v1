@@ -129,8 +129,8 @@ t:suite("HeightmapParser & RoomModels", function()
 		t:assertEqual(parsed:getHeight(2, 2), 2, "C height 2")
 	end)
 
-	t:test("ALL 9 models (4 guest + 5 public) have valid doorways and walkable interior entry", function()
-		t:assertEqual(#RoomModels.OrderedIds, 9, "4 guest + 5 public models")
+	t:test("ALL 25 models (20 guest + 5 public) have valid doorways and walkable interior entry", function()
+		t:assertEqual(#RoomModels.OrderedIds, 25, "20 guest + 5 public models")
 		for _, modelId in RoomModels.OrderedIds do
 			local model = RoomModels.get(modelId)
 			assert(model ~= nil, "model " .. modelId)
@@ -2619,6 +2619,152 @@ t:suite("Spaces Hand Consumption & Authentic Room Floor Patterns", function()
 		-- Checkered floors retain alternating light/dark contrast
 		local checker = RoomStyles.getFloorStyle("104")
 		t:assertTrue(checker.topRGB[1] ~= checker.altTopRGB[1], "Diner Checker retains alternating tile colors")
+	end)
+end)
+
+t:suite("Room-O-Matic & All 20 Classic Habbo Room Models", function()
+	t:test("All 20 classic guest room models (model_a..model_t) parse, build geometry, reach 100% of floor tiles & have atlas wireframes", function()
+		local SpriteCodec = require("../src/shared/Assets/SpriteCodec")
+		local RomPack = require("../src/shared/Assets/RealV7Pack_RoomOMatic")
+
+		t:assertEqual(#RoomModels.GuestModelIds, 20, "20 classic guest room models")
+		t:assertEqual(RoomModels.countTiles("model_a"), 104, "model_a exact classic tile count is 104")
+
+		-- Decode Room-O-Matic sprite atlas & verify all 33 sprites exist within bounds
+		local dec = SpriteCodec.decodeAtlas(RomPack.dataB64)
+		t:assertEqual(dec.width, 768, "room_o_matic atlas width")
+		t:assertEqual(dec.height, 512, "room_o_matic atlas height")
+		t:assertEqual(buffer.len(dec.pixels), dec.width * dec.height * 4, "room_o_matic RGBA byte length")
+
+		local romAtlas = RealV7AtlasMeta.Atlases.room_o_matic
+		t:assertNotNil(romAtlas, "room_o_matic atlas registered in RealV7AtlasMeta")
+		for _, key in {
+			"rom_shell", "rom_guy", "rom_girl", "rom_arrow_left", "rom_arrow_right",
+			"rom_ico_x", "rom_ico_right", "rom_ico_left", "rom_radio_on", "rom_radio_off",
+			"rom_check_off", "rom_check_on", "rom_dropdown_arrow",
+		} do
+			t:assertNotNil(romAtlas[key], "room_o_matic contains " .. key)
+		end
+
+		for _, modelId in RoomModels.GuestModelIds do
+			local model = RoomModels.get(modelId)
+			t:assertNotNil(model, "model exists: " .. modelId)
+			t:assertTrue(RoomModels.isGuestModel(modelId), "isGuestModel: " .. modelId)
+			t:assertNotNil(romAtlas["rom_" .. modelId], "wireframe sprite exists: rom_" .. modelId)
+
+			local parsed = HeightmapParser.parse(model.heightmap)
+			local expectedTiles = RoomModels.countTiles(modelId)
+			t:assertTrue(expectedTiles >= 30, modelId .. " has >= 30 tiles")
+
+			local geom = RoomGeometry.build(parsed, model.doorX, model.doorY)
+			-- Authentic Habbo tile count excludes the 1 doorway tile (e.g. model_a = 104 interior + 1 door = 105)
+			t:assertEqual(#geom.tiles, expectedTiles + 1, modelId .. " geometry tile count matches countTiles + door")
+			t:assertTrue(#geom.walls >= 4, modelId .. " has valid walls")
+
+			-- BFS reachability from doorway via OccupancyGrid guarantees NO stranded tiles or unwalkable drops
+			local occ = OccupancyGrid.new(parsed, model.doorX, model.doorY)
+			local visited: { [string]: boolean } = {}
+			local queue: { { x: number, y: number } } = { { x = model.doorX, y = model.doorY } }
+			visited[model.doorX .. "," .. model.doorY] = true
+			local head = 1
+			while head <= #queue do
+				local cur = queue[head]
+				head += 1
+				for dx = -1, 1 do
+					for dy = -1, 1 do
+						if dx ~= 0 or dy ~= 0 then
+							local nx, ny = cur.x + dx, cur.y + dy
+							local k = nx .. "," .. ny
+							if not visited[k] and occ:canStepBetween(cur.x, cur.y, nx, ny, false) then
+								visited[k] = true
+								table.insert(queue, { x = nx, y = ny })
+							end
+						end
+					end
+				end
+			end
+			t:assertEqual(#queue, #geom.tiles, modelId .. " 100% tiles reachable from doorway (" .. #queue .. "/" .. #geom.tiles .. ")")
+		end
+	end)
+
+	t:test("Room-O-Matic options (category, showOwner, security, allowOthersMove, autoEnter=false) & creating all 20 models via RoomManager", function()
+		local sentNavPackets: { any } = {}
+		local mgr = RoomManager.new({
+			Constants = Constants, RoomModels = RoomModels, RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord, HeightmapParser = HeightmapParser, OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder, FigureCodec = FigureCodec, AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog, FurniCatalog = FurniCatalog, FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function(_uid, evName, payload)
+				if evName == PacketSchemas.RemoteNames.NavigatorList then
+					table.insert(sentNavPackets, payload)
+				end
+			end,
+			broadcastToUsers = function() end,
+		})
+
+		mgr:onPlayerAdded(9101, "Architect")
+		mgr:onPlayerAdded(9102, "Visitor")
+		mgr:joinRoom(9101, "pub_welcome_lounge")
+
+		-- Create room via Room-O-Matic with autoEnter=false, hidden owner, password, category="gaming", allowOthersMove=true
+		local ok, createdId = mgr:handleCreateRoomRequest(9101, "Secret Arcade", "Bring friends!", "model_n", 25, 1.0, {
+			category = "gaming",
+			showOwner = false,
+			accessMode = "password",
+			password = "habbo",
+			allowOthersMove = true,
+			autoEnter = false,
+		})
+		t:assertTrue(ok and createdId ~= nil, "Room-O-Matic created room with options")
+		-- Player stays in Welcome Lounge until clicking "Go to your room"!
+		t:assertEqual(mgr:getPlayerRoomId(9101), "pub_welcome_lounge", "autoEnter=false keeps player out until Go to your room")
+		t:assertTrue(#sentNavPackets >= 1, "NavigatorList emitted with createdRoomId")
+		local lastNav = sentNavPackets[#sentNavPackets]
+		t:assertEqual(lastNav.createdRoomId, createdId, "createdRoomId returned in NavigatorList")
+		t:assertEqual(lastNav.createdRoomName, "Secret Arcade", "createdRoomName returned in NavigatorList")
+
+		local room = mgr:getRoom(createdId :: string)
+		t:assertNotNil(room, "created room exists")
+		if room ~= nil then
+			t:assertEqual(room.modelId, "model_n", "model_n preserved")
+			t:assertEqual(room.category, "gaming", "category preserved")
+			t:assertEqual(room.showOwner, false, "showOwner=false preserved")
+			t:assertEqual(room.allowOthersMove, true, "allowOthersMove=true preserved")
+			t:assertEqual(room.permissions:getAccessMode(), "password", "password security preserved")
+			t:assertTrue(room:canModifyRoom(9102), "Visitor allowed to move/place furni when allowOthersMove=true")
+		end
+
+		-- Summaries expose category & showOwner cleanly
+		local foundSummary = nil
+		for _, s in mgr:getRoomSummaries() do
+			if s.roomId == createdId then
+				foundSummary = s
+				break
+			end
+		end
+		t:assertNotNil(foundSummary, "summary present for created room")
+		if foundSummary ~= nil then
+			t:assertEqual(foundSummary.category, "gaming", "summary includes category")
+			t:assertEqual(foundSummary.showOwner, false, "summary includes showOwner=false")
+		end
+
+		-- Now enter the room & verify every single one of the 20 models can be created & joined cleanly!
+		t:assertTrue(mgr:joinRoom(9101, createdId :: string), "Owner enters newly created Room-O-Matic room")
+		for idx, modelId in RoomModels.GuestModelIds do
+			local uid = 9200 + idx
+			mgr:onPlayerAdded(uid, "Builder" .. tostring(idx))
+			local cOk, rid = mgr:handleCreateRoomRequest(uid, "Room " .. modelId, "Classic layout", modelId, 25, 10.0 + idx, {
+				category = "chill",
+				showOwner = true,
+				accessMode = "open",
+				allowOthersMove = false,
+				autoEnter = true,
+			})
+			t:assertTrue(cOk and rid ~= nil, "Created & joined guest model " .. modelId)
+			t:assertEqual(mgr:getPlayerRoomId(uid), rid, "Player spawned inside " .. modelId)
+		end
 	end)
 end)
 

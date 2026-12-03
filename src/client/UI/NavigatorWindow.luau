@@ -42,6 +42,7 @@ export type NavigatorCallbacks = {
 	onEnterRoom: (roomId: string) -> (),
 	onRefresh: () -> (),
 	onCreateRoom: (name: string, description: string, modelId: string, maxUsers: number) -> (),
+	onOpenRoomOMatic: (() -> ())?,
 	onModifyRoom: ((roomId: string) -> ())?,
 	onHotelView: (() -> ())?,
 	localUserId: number?,
@@ -453,6 +454,13 @@ local function getDoorSpriteKey(accessMode: string?): (string, number, number)
 end
 
 local function classifyGuestCategory(room: any): string
+	if type(room.category) == "string" and room.category ~= "" then
+		for _, cat in GUEST_CATEGORIES do
+			if cat.id == room.category then
+				return cat.id
+			end
+		end
+	end
 	local haystack = string.lower((room.name or "") .. " " .. (room.description or ""))
 	for _, cat in GUEST_CATEGORIES do
 		for _, kw in cat.keywords do
@@ -759,7 +767,7 @@ local function refreshBottomInfo(self: NavigatorState)
 			local occ = selRoom.occupantCount or 0
 			local maxU = selRoom.maxUsers or 25
 			local isFull = occ >= maxU
-			local ownerStr = selRoom.ownerName or "Habbo"
+			local ownerStr = if selRoom.showOwner == false then "-" else (selRoom.ownerName or "Habbo")
 			local ownedByMe = isRoomOwnedByLocal(self, selRoom)
 
 			self._infoTitle.Position = UDim2.fromOffset(85, 17)
@@ -2348,8 +2356,12 @@ function NavigatorWindow.new(
 	end)
 
 	createOwnRoomBtn.MouseButton1Click:Connect(function()
-		self._creatingRoom = true
-		refreshRoomsSubView(self)
+		if callbacks.onOpenRoomOMatic ~= nil then
+			callbacks.onOpenRoomOMatic()
+		else
+			self._creatingRoom = true
+			refreshRoomsSubView(self)
+		end
 	end)
 	backCreateBtn.MouseButton1Click:Connect(function()
 		self._creatingRoom = false

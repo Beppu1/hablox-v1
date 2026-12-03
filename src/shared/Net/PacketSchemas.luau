@@ -56,6 +56,8 @@ export type RoomSummary = {
 	occupantCount: number,
 	maxUsers: number,
 	accessMode: RoomAccessMode?,
+	category: string?,
+	showOwner: boolean?,
 }
 
 export type RoomSnapshotPacket = {
@@ -129,6 +131,8 @@ export type LeftRoomPacket = {
 
 export type NavigatorListPacket = {
 	rooms: { RoomSummary },
+	createdRoomId: string?,
+	createdRoomName: string?,
 }
 
 export type InventorySnapshotPacket = {

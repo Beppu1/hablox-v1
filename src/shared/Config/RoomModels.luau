@@ -1,7 +1,8 @@
 --!strict
 --[[
 	RoomModels.luau
-	Classic 2005-2006 Habbo guest room & public space layouts using canonical V7 ASCII heightmaps:
+	ALL 20 Classic Habbo Hotel Room-o-Matic guest room layouts (model_a..model_t)
+	plus all 5 iconic 2005 Public Spaces, using canonical V7 ASCII heightmaps:
 	  'x' = void (no tile)
 	  '0'..'9' = walkable & placeable floor tile at elevation 0..9
 	  'y' = walkable, non-placeable tile at elevation 0 (door / entry alcove)
@@ -24,7 +25,11 @@ export type RoomModelDef = {
 
 local RoomModels: { [string]: RoomModelDef } = {}
 
--- Classic Model A: 104 tiles (iconic starter room)
+-- =========================================================================
+-- ALL 20 CLASSIC HABBO HOTEL ROOM-O-MATIC GUEST ROOM MODELS (model_a..model_t)
+-- =========================================================================
+
+-- 1. Model A: 104 tiles (iconic 8x13 starter rectangle — exact Room-o-Matic default!)
 RoomModels["model_a"] = table.freeze({
 	id = "model_a",
 	displayName = "Model A (Classic Starter)",
@@ -55,7 +60,7 @@ RoomModels["model_a"] = table.freeze({
 	}, "\n"),
 })
 
--- Classic Model B: Compact square room (6x6 interior)
+-- 2. Model B: 36 tiles (compact 6x6 square room)
 RoomModels["model_b"] = table.freeze({
 	id = "model_b",
 	displayName = "Model B (Classic Compact)",
@@ -78,7 +83,7 @@ RoomModels["model_b"] = table.freeze({
 	}, "\n"),
 })
 
--- Classic Model C: L-shaped room
+-- 3. Model C: 74 tiles (classic L-shaped suite)
 RoomModels["model_c"] = table.freeze({
 	id = "model_c",
 	displayName = "Model C (Classic L-Shape)",
@@ -104,7 +109,7 @@ RoomModels["model_c"] = table.freeze({
 	}, "\n"),
 })
 
--- Classic Model D: Split-level room with clean dual-flight stairs ('C' = z=2 non-placeable doorway)
+-- 4. Model D: 90 tiles (split-level room with clean dual-flight stairs, 'C' = z=2 doorway)
 RoomModels["model_d"] = table.freeze({
 	id = "model_d",
 	displayName = "Model D (Split-Level Stairs)",
@@ -129,6 +134,478 @@ RoomModels["model_d"] = table.freeze({
 		"x0000000000",
 	}, "\n"),
 })
+
+-- 5. Model E: 80 tiles (classic 8x10 medium rectangle)
+RoomModels["model_e"] = table.freeze({
+	id = "model_e",
+	displayName = "Model E (Medium Hall)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 5,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxx",
+		"x00000000",
+		"x00000000",
+		"x00000000",
+		"x00000000",
+		"y00000000",
+		"x00000000",
+		"x00000000",
+		"x00000000",
+		"x00000000",
+		"x00000000",
+	}, "\n"),
+})
+
+-- 6. Model F: 80 tiles (notched T-shaped corner lounge)
+RoomModels["model_f"] = table.freeze({
+	id = "model_f",
+	displayName = "Model F (T-Shape Lounge)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 4,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxx",
+		"x0000000000",
+		"x0000000000",
+		"x0000000000",
+		"y0000000000",
+		"x0000000000",
+		"x000000xxxx",
+		"x000000xxxx",
+		"x000000xxxx",
+		"x000000xxxx",
+		"x000000xxxx",
+	}, "\n"),
+})
+
+-- 7. Model G: 112 tiles (classic Habbo U-shaped courtyard with twin wings)
+RoomModels["model_g"] = table.freeze({
+	id = "model_g",
+	displayName = "Model G (U-Shape Courtyard)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 5,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxx",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"y0000xxxx0000",
+		"x0000xxxx0000",
+		"x0000xxxx0000",
+		"x0000xxxx0000",
+		"x0000xxxx0000",
+		"x0000xxxx0000",
+		"x0000xxxx0000",
+		"x0000xxxx0000",
+	}, "\n"),
+})
+
+-- 8. Model H: 144 tiles (classic wide 12x12 open square room)
+RoomModels["model_h"] = table.freeze({
+	id = "model_h",
+	displayName = "Model H (Grand Square)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 6,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxx",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"y000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+	}, "\n"),
+})
+
+-- 9. Model I: 120 tiles (twin rooms joined by a central doorway corridor)
+RoomModels["model_i"] = table.freeze({
+	id = "model_i",
+	displayName = "Model I (Twin Chambers)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 3,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxx",
+		"x000000000000",
+		"x000000000000",
+		"y000000000000",
+		"x000000000000",
+		"x000000000000",
+		"xxxxx0000xxxx",
+		"xxxxx0000xxxx",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+	}, "\n"),
+})
+
+-- 10. Model J: 108 tiles (iconic Habbo '+' Cross / Plus 4-wing layout)
+RoomModels["model_j"] = table.freeze({
+	id = "model_j",
+	displayName = "Model J (Cross Lounge)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 6,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxx",
+		"xxxx00000xxxx",
+		"xxxx00000xxxx",
+		"xxxx00000xxxx",
+		"x000000000000",
+		"x000000000000",
+		"y000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"xxxx00000xxxx",
+		"xxxx00000xxxx",
+		"xxxx00000xxxx",
+	}, "\n"),
+})
+
+-- 11. Model K: 108 tiles (long 6x18 runway / corridor hall)
+RoomModels["model_k"] = table.freeze({
+	id = "model_k",
+	displayName = "Model K (Long Gallery)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 9,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxx",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"y000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+		"x000000",
+	}, "\n"),
+})
+
+-- 12. Model L: 144 tiles (spacious large L-shaped penthouse)
+RoomModels["model_l"] = table.freeze({
+	id = "model_l",
+	displayName = "Model L (Grand L-Suite)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 7,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxxxx",
+		"x00000000xxxxxx",
+		"x00000000xxxxxx",
+		"x00000000xxxxxx",
+		"x00000000xxxxxx",
+		"x00000000xxxxxx",
+		"x00000000xxxxxx",
+		"y00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+	}, "\n"),
+})
+
+-- 13. Model M: 192 tiles (classic large 12x16 party hall)
+RoomModels["model_m"] = table.freeze({
+	id = "model_m",
+	displayName = "Model M (Grand Hall)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 8,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxx",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"y000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+		"x000000000000",
+	}, "\n"),
+})
+
+-- 14. Model N: 224 tiles (massive 14x16 ballroom / trade center)
+RoomModels["model_n"] = table.freeze({
+	id = "model_n",
+	displayName = "Model N (Ballroom)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 8,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxxxx",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"y00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+		"x00000000000000",
+	}, "\n"),
+})
+
+-- 15. Model O: 110 tiles (elevated back balcony terrace + full-width stairs down)
+RoomModels["model_o"] = table.freeze({
+	id = "model_o",
+	displayName = "Model O (Raised Balcony)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 6,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxx",
+		"x1111111111",
+		"x1111111111",
+		"x1111111111",
+		"x0000000000",
+		"x0000000000",
+		"y0000000000",
+		"x0000000000",
+		"x0000000000",
+		"x0000000000",
+		"x0000000000",
+		"x0000000000",
+	}, "\n"),
+})
+
+-- 16. Model P: 120 tiles (stepped sunken center lounge with raised back-left & back-right decks)
+RoomModels["model_p"] = table.freeze({
+	id = "model_p",
+	displayName = "Model P (Sunken Lounge)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 3,
+	doorZ = 1,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxx",
+		"x111111111111",
+		"x111111111111",
+		"B111111111111",
+		"x111000000000",
+		"x111000000000",
+		"x111000000000",
+		"x111000000000",
+		"x111000000000",
+		"x111000000000",
+		"x111000000000",
+	}, "\n"),
+})
+
+-- 17. Model Q: 100 tiles (elevated upper corner mezzanine deck with clean stairs)
+RoomModels["model_q"] = table.freeze({
+	id = "model_q",
+	displayName = "Model Q (Corner Mezzanine)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 6,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxx",
+		"x1111100000",
+		"x1111100000",
+		"x1111100000",
+		"x1111100000",
+		"x0000000000",
+		"y0000000000",
+		"x0000000000",
+		"x0000000000",
+		"x0000000000",
+		"x0000000000",
+	}, "\n"),
+})
+
+-- 18. Model R: 120 tiles (raised spotlight stage + auditorium floor)
+RoomModels["model_r"] = table.freeze({
+	id = "model_r",
+	displayName = "Model R (Spotlight Stage)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 7,
+	doorZ = 0,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxx",
+		"x1111111111",
+		"x1111111111",
+		"x1111111111",
+		"x1111111111",
+		"x0000000000",
+		"x0000000000",
+		"y0000000000",
+		"x0000000000",
+		"x0000000000",
+		"x0000000000",
+		"x0000000000",
+		"x0000000000",
+	}, "\n"),
+})
+
+-- 19. Model S: 120 tiles (three-tier descending stepped terrace z=2 -> z=1 -> z=0)
+RoomModels["model_s"] = table.freeze({
+	id = "model_s",
+	displayName = "Model S (Three-Tier Loft)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 5,
+	doorZ = 2,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxx",
+		"x222211110000",
+		"x222211110000",
+		"x222211110000",
+		"x222211110000",
+		"C222211110000",
+		"x222211110000",
+		"x222211110000",
+		"x222211110000",
+		"x222211110000",
+		"x222211110000",
+	}, "\n"),
+})
+
+-- 20. Model T: 156 tiles (grand split-level penthouse with wide upper deck & stairs)
+RoomModels["model_t"] = table.freeze({
+	id = "model_t",
+	displayName = "Model T (Grand Penthouse)",
+	roomType = "private" :: "private",
+	clubOnly = false,
+	doorX = 0,
+	doorY = 3,
+	doorZ = 2,
+	doorDir = 2,
+	defaultFloorId = "203",
+	defaultWallId = "201",
+	heightmap = table.concat({
+		"xxxxxxxxxxxxxx",
+		"x2222221100000",
+		"x2222221100000",
+		"C2222221100000",
+		"x2222221100000",
+		"x2222221100000",
+		"x1111111100000",
+		"x1111111100000",
+		"x0000000000000",
+		"x0000000000000",
+		"x0000000000000",
+		"x0000000000000",
+		"x0000000000000",
+	}, "\n"),
+})
+
+-- =========================================================================
+-- 5 ICONIC 2005 PUBLIC SPACES
+-- =========================================================================
 
 -- Classic Public Space 1: Welcome Lounge (grand foyer with raised mezzanine & full-width stairs)
 RoomModels["public_welcome_lounge"] = table.freeze({
@@ -262,11 +739,30 @@ RoomModels["public_theatredrome"] = table.freeze({
 	}, "\n"),
 })
 
-local orderedIds = table.freeze({
+local guestModelIds = table.freeze({
 	"model_a",
 	"model_b",
 	"model_c",
 	"model_d",
+	"model_e",
+	"model_f",
+	"model_g",
+	"model_h",
+	"model_i",
+	"model_j",
+	"model_k",
+	"model_l",
+	"model_m",
+	"model_n",
+	"model_o",
+	"model_p",
+	"model_q",
+	"model_r",
+	"model_s",
+	"model_t",
+})
+
+local publicModelIds = table.freeze({
 	"public_welcome_lounge",
 	"public_cafe",
 	"public_terrace",
@@ -274,8 +770,27 @@ local orderedIds = table.freeze({
 	"public_theatredrome",
 })
 
-local guestModelIds = table.freeze({ "model_a", "model_b", "model_c", "model_d" })
-local publicModelIds = table.freeze({
+local orderedIds = table.freeze({
+	"model_a",
+	"model_b",
+	"model_c",
+	"model_d",
+	"model_e",
+	"model_f",
+	"model_g",
+	"model_h",
+	"model_i",
+	"model_j",
+	"model_k",
+	"model_l",
+	"model_m",
+	"model_n",
+	"model_o",
+	"model_p",
+	"model_q",
+	"model_r",
+	"model_s",
+	"model_t",
 	"public_welcome_lounge",
 	"public_cafe",
 	"public_terrace",
@@ -296,6 +811,22 @@ end
 function Module.isGuestModel(modelId: string): boolean
 	local m = RoomModels[modelId]
 	return m ~= nil and m.roomType == "private"
+end
+
+-- Exact interior walkable floor tile count (e.g. model_a == 104 tiles, matching Room-o-Matic!)
+function Module.countTiles(modelId: string): number
+	local m = RoomModels[modelId]
+	if m == nil then
+		return 0
+	end
+	local count = 0
+	for i = 1, #m.heightmap do
+		local b = string.byte(m.heightmap, i)
+		if b >= 48 and b <= 57 then -- '0'..'9'
+			count += 1
+		end
+	end
+	return count
 end
 
 return table.freeze(Module)

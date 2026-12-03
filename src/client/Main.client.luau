@@ -32,6 +32,7 @@ local ClassicTheme = require(script.Parent.UI.ClassicTheme)
 local WindowManager = require(script.Parent.UI.WindowManager)
 local HotelView = require(script.Parent.UI.HotelView)
 local NavigatorWindow = require(script.Parent.UI.NavigatorWindow)
+local RoomOMaticWindow = require(script.Parent.UI.RoomOMaticWindow)
 local WardrobeWindow = require(script.Parent.UI.WardrobeWindow)
 local BadgeWindow = require(script.Parent.UI.BadgeWindow)
 local HandWindow = require(script.Parent.UI.HandWindow)
@@ -416,6 +417,16 @@ topHeader:setInRoom(false)
 
 local pendingModifyRoomId: string? = nil
 
+local roomOMatic = RoomOMaticWindow.new(viewport, {
+	localUserName = localPlayer.Name,
+	onCreateRoom = function(name: string, description: string, modelId: string, maxUsers: number, options: any)
+		net:sendCreateRoom(name, description, modelId, maxUsers, options)
+	end,
+	onEnterRoom = function(roomId: string)
+		net:sendSwitchRoom(roomId)
+	end,
+})
+
 navigator = NavigatorWindow.new(windowManager, {
 	localUserId = localPlayer.UserId,
 	localUserName = localPlayer.Name,
@@ -427,6 +438,9 @@ navigator = NavigatorWindow.new(windowManager, {
 	end,
 	onCreateRoom = function(name: string, description: string, modelId: string, maxUsers: number)
 		net:sendCreateRoom(name, description, modelId, maxUsers)
+	end,
+	onOpenRoomOMatic = function()
+		roomOMatic:open()
 	end,
 	onHotelView = function()
 		if currentRoomId ~= nil then
@@ -849,6 +863,9 @@ net = ClientNet.new({
 			cachedRooms = packet.rooms
 			navigator:setRooms(packet.rooms, currentRoomId)
 			updateHotelStatsFromRooms(packet.rooms)
+			if type(packet.createdRoomId) == "string" then
+				roomOMatic:setCreatedRoom(packet.createdRoomId, packet.createdRoomName)
+			end
 		end
 	end,
 	onAvatarJoined = function(avatarData: any)

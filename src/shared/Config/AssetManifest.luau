@@ -20,6 +20,7 @@ AssetManifest.Atlases = table.freeze({
 	furni_3 = "",     -- official Habbo V9 furni pack 3                      (1024x960)
 	furni_small = "", -- official Habbo V9 hh_furni_small.cst Hand icons     (1024x272)
 	cat_pages = "",   -- official Habbo V9 Catalogue banners/teasers & icons (1024x480)
+	room_o_matic = "", -- authentic Habbo Room-o-Matic kiosk & 20 model wireframes (768x512, lazy)
 	avatars = "",     -- workspace_processed/v7_atlases/atlas_avatars.png    (1024x620)
 }) :: { [string]: string }
 

@@ -1489,9 +1489,10 @@ navWin:FindFirstChild("SubTabOwn", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("RoomOMaticIcon", true) ~= nil and navWin:FindFirstChild("CreateOwnRoomBtn", true) ~= nil, "Navigator Own Room(s) Create Own Room banner + teleporter missing!")
 assert(navWin:FindFirstChild("InfoArt", true).Size.X.Offset == 54 and navWin:FindFirstChild("InfoArt", true).Size.Y.Offset == 56, "Navigator Own Room(s) missing 54x56 Big Golden Key footer sprite!")
 navWin:FindFirstChild("CreateOwnRoomBtn", true).MouseButton1Click:_fire()
-assert(navWin:FindFirstChild("CreatePanel", true).Visible == true, "Navigator Create Own Room did not open Room-o-Matic panel!")
-navWin:FindFirstChild("BackCreateBtn", true).MouseButton1Click:_fire()
-assert(navWin:FindFirstChild("CreatePanel", true).Visible == false, "Navigator Back button did not exit Room-o-Matic panel!")
+local romPop = vp:FindFirstChild("Win_roomomatic", true)
+assert(romPop ~= nil and romPop.Visible == true, "Navigator Create Own Room did not open standalone Room-o-Matic kiosk!")
+romPop:FindFirstChild("RomIntroCancelBtn", true).MouseButton1Click:_fire()
+assert(romPop.Visible == false, "Room-o-Matic Cancel button did not close kiosk!")
 navWin:FindFirstChild("SubTabFav", true).MouseButton1Click:_fire()
 assert(navWin:FindFirstChild("GuestRoom_pub_theatredrome", true) ~= nil, "Navigator Favourites tab did not show starred room!")
 navWin:FindFirstChild("SubTabSearch", true).MouseButton1Click:_fire()
@@ -1543,7 +1544,101 @@ do
 	for _ = 1, 2 do renderSteppedSig:_fire(1 / 60) end
 	print(string.format("OK: Milestone 6 live checks (20 room switches pool stability=%d children, 4K/Mobile 844x390 clamping, Touch tap-vs-pan) verified!", after20Children))
 end
-print("OK: Chat balloon (with rounded left+right caps), floating InfoStand wave/sit/dance, zoom, Giant Hand, Spiral Catalogue, Wardrobe, Badges, Navigator & Hotel View all verified!")
+
+-- Room-O-Matic Live End-to-End Flow: Navigator -> Rooms -> Own Room(s) -> Create Own Room -> All 5 Pages -> Go to your room!
+(function()
+	local navW = vp:FindFirstChild("Win_navigator", true)
+	assert(navW ~= nil, "Navigator window missing for Room-O-Matic smoke test!")
+	local mainRoomsTab = navW:FindFirstChild("TabRooms", true)
+	assert(mainRoomsTab ~= nil, "Navigator TabRooms missing!")
+	mainRoomsTab.MouseButton1Click:_fire()
+	local ownSubTab = navW:FindFirstChild("SubTabOwn", true)
+	assert(ownSubTab ~= nil, "Navigator SubTabOwn missing!")
+	ownSubTab.MouseButton1Click:_fire()
+	local createOwnBtn = navW:FindFirstChild("CreateOwnRoomBtn", true)
+	assert(createOwnBtn ~= nil, "Navigator CreateOwnRoomBtn missing!")
+	createOwnBtn.MouseButton1Click:_fire()
+
+	local romW = vp:FindFirstChild("Win_roomomatic", true)
+	assert(romW ~= nil and romW.Visible == true, "Win_roomomatic did not open when clicking Create Own Room!")
+	local p0 = romW:FindFirstChild("Page_0", true)
+	assert(p0 ~= nil and p0.Visible == true, "Room-O-Matic did not start on Page 0 (Intro)!")
+
+	-- Page 0 -> Page 1 (1/3)
+	local introStart = romW:FindFirstChild("RomIntroStartBtn", true)
+	assert(introStart ~= nil, "RomIntroStartBtn missing!")
+	introStart.MouseButton1Click:_fire()
+	local p1 = romW:FindFirstChild("Page_1", true)
+	assert(p1 ~= nil and p1.Visible == true, "Room-O-Matic did not advance to Page 1 (1/3)!")
+
+	local nameIn = romW:FindFirstChild("RomNameInput", true)
+	local descIn = romW:FindFirstChild("RomDescInput", true)
+	local catBtn = romW:FindFirstChild("RomCategoryBtn", true)
+	local catOpt2 = romW:FindFirstChild("CatOpt_2", true)
+	local noOwnerBtn = romW:FindFirstChild("RomShowOwnerNoBtn", true)
+	assert(nameIn and descIn and catBtn and catOpt2 and noOwnerBtn, "Room-O-Matic Step 1 controls missing!")
+	nameIn.Text = "Pixel Lounge"
+	descIn.Text = "All 20 classic models!"
+	catBtn.MouseButton1Click:_fire()
+	catOpt2.MouseButton1Click:_fire()
+	noOwnerBtn.MouseButton1Click:_fire()
+
+	-- Page 1 -> Page 2 (2/3) & cycle through ALL 20 classic models!
+	local step1Next = romW:FindFirstChild("RomStep1NextBtn", true)
+	assert(step1Next ~= nil, "RomStep1NextBtn missing!")
+	step1Next.MouseButton1Click:_fire()
+	local p2 = romW:FindFirstChild("Page_2", true)
+	assert(p2 ~= nil and p2.Visible == true, "Room-O-Matic did not advance to Page 2 (2/3)!")
+	local tileLbl = romW:FindFirstChild("RomTileCountLabel", true)
+	assert(tileLbl ~= nil and tileLbl.Text == "Room size: 104 tiles", "Expected model_a Room size: 104 tiles, got " .. tostring(tileLbl and tileLbl.Text))
+
+	local nextLayout = romW:FindFirstChild("RomNextLayoutBtn", true)
+	local prevLayout = romW:FindFirstChild("RomPrevLayoutBtn", true)
+	assert(nextLayout ~= nil and prevLayout ~= nil, "Room-O-Matic layout cycle arrows missing!")
+	for _ = 1, 20 do
+		nextLayout.MouseButton1Click:_fire()
+	end
+	assert(tileLbl.Text == "Room size: 104 tiles", "Expected full 20-model cycle to wrap back to model_a (104 tiles), got " .. tostring(tileLbl.Text))
+	-- Select model_i (2-level classic model!)
+	for _ = 1, 8 do
+		nextLayout.MouseButton1Click:_fire()
+	end
+
+	-- Page 2 -> Page 3 (3/3 Security)
+	local step2Next = romW:FindFirstChild("RomStep2NextBtn", true)
+	assert(step2Next ~= nil, "RomStep2NextBtn missing!")
+	step2Next.MouseButton1Click:_fire()
+	local p3 = romW:FindFirstChild("Page_3", true)
+	assert(p3 ~= nil and p3.Visible == true, "Room-O-Matic did not advance to Page 3 (3/3)!")
+	local secPw = romW:FindFirstChild("RomSecPasswordBtn", true)
+	local secOpen = romW:FindFirstChild("RomSecOpenBtn", true)
+	local allowMove = romW:FindFirstChild("RomAllowMoveBtn", true)
+	assert(secPw and secOpen and allowMove, "Room-O-Matic Step 3 controls missing!")
+	secPw.MouseButton1Click:_fire()
+	secOpen.MouseButton1Click:_fire()
+	allowMove.MouseButton1Click:_fire()
+
+	-- Page 3 -> Page 4 (Congratulations!) -> Go to your room!
+	local step3Done = romW:FindFirstChild("RomStep3DoneBtn", true)
+	assert(step3Done ~= nil, "RomStep3DoneBtn missing!")
+	step3Done.MouseButton1Click:_fire()
+	local p4 = romW:FindFirstChild("Page_4", true)
+	assert(p4 ~= nil and p4.Visible == true, "Room-O-Matic did not advance to Page 4 (Congratulations!)")
+	local doneName = romW:FindFirstChild("RomDoneRoomName", true)
+	assert(doneName ~= nil and doneName.Text == "Room name: Pixel Lounge", "Expected Room name: Pixel Lounge, got " .. tostring(doneName and doneName.Text))
+
+	local goRoomBtn = romW:FindFirstChild("RomGoToRoomBtn", true)
+	assert(goRoomBtn ~= nil, "RomGoToRoomBtn missing!")
+	goRoomBtn.MouseButton1Click:_fire()
+	for _ = 1, 5 do
+		heartbeatSig:_fire(1 / 60)
+		renderSteppedSig:_fire(1 / 60)
+	end
+	assert(romW.Visible == false, "Win_roomomatic should close after clicking Go to your room!")
+	assert(stage.Visible == true, "RoomStage should be visible inside newly created Room-O-Matic room!")
+	print("OK: 1:1 Room-O-Matic (Navigator -> Own Room(s) -> Create Own Room -> Pages 0..4 -> 20-model cycle -> Go to your room) verified end-to-end!")
+end)()
+print("OK: Chat balloon (with rounded left+right caps), floating InfoStand wave/sit/dance, zoom, Giant Hand, Spiral Catalogue, Wardrobe, Badges, Navigator, Room-O-Matic & Hotel View all verified!")
 print("\n============================================================")
 print("ROBLOX STUDIO END-TO-END RUNTIME SMOKE TEST: 100% PASSED!")
 print("============================================================")

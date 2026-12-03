@@ -44,7 +44,7 @@ export type ClientNetInstance = {
 	sendLeaveRoom: (self: ClientNetInstance) -> (),
 	requestRoomSnapshot: (self: ClientNetInstance) -> (),
 	requestNavigatorList: (self: ClientNetInstance) -> (),
-	sendCreateRoom: (self: ClientNetInstance, name: string, description: string, modelId: string, maxUsers: number) -> (),
+	sendCreateRoom: (self: ClientNetInstance, name: string, description: string, modelId: string, maxUsers: number, options: any?) -> (),
 	sendUpdateLook: (self: ClientNetInstance, figure: string, gender: "M" | "F") -> (),
 	sendUpdateMotto: (self: ClientNetInstance, motto: string) -> (),
 	sendSetBadge: (self: ClientNetInstance, badgeCode: string, visible: boolean) -> (),
@@ -183,9 +183,10 @@ function ClientNet.sendCreateRoom(
 	name: string,
 	description: string,
 	modelId: string,
-	maxUsers: number
+	maxUsers: number,
+	options: any?
 )
-	self._remotes[PacketSchemas.RemoteNames.RequestCreateRoom]:FireServer(name, description, modelId, maxUsers)
+	self._remotes[PacketSchemas.RemoteNames.RequestCreateRoom]:FireServer(name, description, modelId, maxUsers, options)
 end
 
 function ClientNet.sendUpdateLook(self: ClientNetState, figure: string, gender: "M" | "F")

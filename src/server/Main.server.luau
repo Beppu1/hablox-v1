@@ -336,8 +336,8 @@ remoteEvents[names.RequestNavigatorList].OnServerEvent:Connect(function(player: 
 end)
 
 remoteEvents[names.RequestCreateRoom].OnServerEvent:Connect(
-	function(player: Player, name: any, description: any, modelId: any, maxUsers: any)
-		manager:handleCreateRoomRequest(player.UserId, name, description, modelId, maxUsers, os.clock())
+	function(player: Player, name: any, description: any, modelId: any, maxUsers: any, options: any?)
+		manager:handleCreateRoomRequest(player.UserId, name, description, modelId, maxUsers, os.clock(), options)
 	end
 )
 

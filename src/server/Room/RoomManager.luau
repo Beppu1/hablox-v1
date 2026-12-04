@@ -29,6 +29,7 @@ export type ManagerHooks = {
 	roomConfigBackend: RoomConfigStore.StorageBackend?,
 	profileBackend: PlayerProfileStore.ProfileKVBackend?,
 	jobId: string?,
+	wallClock: (() -> number)?,
 }
 
 export type ManagerDeps = {
@@ -64,6 +65,7 @@ type PlayerSession = {
 	inventory: { HandItem },
 	ownedRoomIds: { string },
 	roomId: string?,
+	profileLoaded: boolean,
 }
 
 type RoomManagerState = {
@@ -194,7 +196,15 @@ export type RoomManagerInstance = {
 local RoomManager = {}
 RoomManager.__index = RoomManager
 
-local MAX_INVENTORY_ITEMS = 500 -- Milestone 6 Area 13: supports large Hands (>200 items) safely within DataStore limits
+local MAX_INVENTORY_ITEMS = 500
+local MAX_OWNED_ROOMS = 25
+
+local function getWallTime(self: RoomManagerState): number
+	if self._hooks.wallClock ~= nil then
+		return self._hooks.wallClock()
+	end
+	return os.time()
+end -- Milestone 6 Area 13: supports large Hands (>200 items) safely within DataStore limits
 
 local function getRoomUserIds(self: RoomManagerState, roomId: string, excludeUserId: number?): { number }
 	local list: { number } = {}
@@ -242,7 +252,12 @@ local function sendPurse(self: RoomManagerState, userId: number, nowSec: number)
 	end
 end
 
-local function savePlayerProfile(self: RoomManagerState, session: PlayerSession, nowSec: number): boolean
+local function savePlayerProfile(self: RoomManagerState, session: PlayerSession, _nowSec: number): boolean
+	-- Never overwrite DataStore if initial loadAndLock failed (prevents profile wipe during lock conflict/outage!)
+	if not session.profileLoaded then
+		return false
+	end
+	local wallNow = getWallTime(self)
 	local credits, lastDaily, vouchers = self._economy:exportAccountData(session.userId)
 	local friendsList, incomingList = self._friends:exportUserSocial(session.userId)
 	local invCopy: { Migrations.SavedInventoryItem } = table.create(#session.inventory) :: any
@@ -267,7 +282,7 @@ local function savePlayerProfile(self: RoomManagerState, session: PlayerSession,
 		incomingFriendRequests = incomingList,
 		ownedRoomIds = session.ownedRoomIds,
 	}
-	return self._profileStore:saveProfile(profile, nowSec)
+	return self._profileStore:saveProfile(profile, wallNow)
 end
 
 local function notifyRoomPermissions(self: RoomManagerState, room: RoomState.RoomStateInstance)
@@ -1034,7 +1049,7 @@ function RoomManager.onPlayerAdded(
 	name: string,
 	startInHotelView: boolean?
 )
-	local nowSec = os.clock()
+	local wallNow = getWallTime(self)
 	local defFigure, defGender = self._deps.FigureCodec.defaultForUserId(userId)
 	local starterBadges = self._deps.BadgeCatalog.DefaultStarterBadges
 	local owned: { string } = {}
@@ -1042,13 +1057,13 @@ function RoomManager.onPlayerAdded(
 		owned[i] = starterBadges[i]
 	end
 
-	local loadedOk, profile, isNew = self._profileStore:loadAndLock(userId, {
+	local loadedOk, profile, isNew, loadErr = self._profileStore:loadAndLock(userId, {
 		name = name,
 		figure = defFigure,
 		gender = defGender,
 		ownedBadges = owned,
 		startingCredits = EconomyService.STARTING_CREDITS,
-	}, nowSec)
+	}, wallNow)
 
 	local figure = defFigure
 	local gender: "M" | "F" = defGender
@@ -1082,8 +1097,8 @@ function RoomManager.onPlayerAdded(
 		end
 	end
 
-	-- Seed starter Hand inventory only for brand-new accounts
-	if isNew or (not loadedOk and #playerHand == 0) then
+	-- Seed starter Hand inventory only for confirmed brand-new accounts (never when loadAndLock failed!)
+	if loadedOk and isNew then
 		for _, defId in self._deps.FurniCatalog.StarterHandItems do
 			table.insert(playerHand, {
 				itemId = nextItemId(self, "item"),
@@ -1104,10 +1119,18 @@ function RoomManager.onPlayerAdded(
 		inventory = playerHand,
 		ownedRoomIds = ownedRooms,
 		roomId = nil,
+		profileLoaded = loadedOk,
 	}
 	self._players[userId] = session
 	self._economy:registerAccount(userId, credits, lastDaily, redeemedVouchers)
 	self._friends:registerUser(userId, name, savedFriends, savedIncoming)
+
+	if not loadedOk then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "PROFILE_LOAD_DEGRADED",
+			message = "Could not lock your Habbo profile (" .. tostring(loadErr or "DATASTORE_ERROR") .. "). Progress will not overwrite saved data.",
+		})
+	end
 
 	if startInHotelView == true then
 		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.LeftRoom, {
@@ -1118,19 +1141,21 @@ function RoomManager.onPlayerAdded(
 		RoomManager.joinRoom(self, userId, self._defaultRoomId)
 	end
 	sendInventory(self, session)
-	sendPurse(self, userId, nowSec)
+	sendPurse(self, userId, wallNow)
 	self._friends:pushSnapshot(userId)
 end
 
 function RoomManager.onPlayerRemoving(self: RoomManagerState, userId: number)
-	local nowSec = os.clock()
+	local wallNow = getWallTime(self)
 	local session = self._players[userId]
 	if session ~= nil then
 		if self._trade:isInTrade(userId) then
 			self._trade:cancelTradeForUser(userId, "DISCONNECTED")
 		end
-		savePlayerProfile(self, session, nowSec)
-		self._profileStore:releaseLock(userId)
+		if session.profileLoaded then
+			savePlayerProfile(self, session, wallNow)
+			self._profileStore:releaseLock(userId)
+		end
 
 		local oldRoomId = detachFromCurrentRoom(self, session)
 		if self._hooks.onPlayerRoomChanged ~= nil then
@@ -1240,6 +1265,14 @@ function RoomManager.handleCreateRoomRequest(
 		return false, nil
 	end
 
+	if #session.ownedRoomIds >= MAX_OWNED_ROOMS then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "MAX_ROOMS_REACHED",
+			message = "You have reached the maximum number of Guest Rooms (" .. tostring(MAX_OWNED_ROOMS) .. ").",
+		})
+		return false, nil
+	end
+
 	local finalName = cleanName
 	local finalDesc = cleanDesc
 	if self._hooks.filterPersistentText ~= nil then
@@ -1269,7 +1302,10 @@ function RoomManager.handleCreateRoomRequest(
 	local autoEnter = true
 	if type(options) == "table" then
 		if type(options.category) == "string" and #options.category <= 32 then
-			created.category = options.category
+			local cleanCat = Validator.sanitizePlainText(options.category, 32)
+			if #cleanCat > 0 then
+				created.category = cleanCat
+			end
 		end
 		if type(options.showOwner) == "boolean" then
 			created.showOwner = options.showOwner
@@ -1294,6 +1330,8 @@ function RoomManager.handleCreateRoomRequest(
 		end
 	end
 
+	table.insert(session.ownedRoomIds, newRoomId)
+	savePlayerProfile(self, session, nowSec)
 	persistRoomConfig(self, created)
 	if autoEnter then
 		RoomManager.joinRoom(self, userId, newRoomId)
@@ -2449,20 +2487,26 @@ function RoomManager.handleDoorbellResponse(
 	end
 end
 
-function RoomManager.saveAllProfiles(self: RoomManagerState, nowSec: number)
+function RoomManager.saveAllProfiles(self: RoomManagerState, _nowSec: number)
+	local wallNow = getWallTime(self)
 	for _, session in self._players do
-		savePlayerProfile(self, session, nowSec)
-		self._profileStore:renewLock(session.userId, nowSec)
+		if session.profileLoaded then
+			savePlayerProfile(self, session, wallNow)
+			self._profileStore:renewLock(session.userId, wallNow)
+		end
 	end
 end
 
-function RoomManager.shutdownAll(self: RoomManagerState, nowSec: number)
+function RoomManager.shutdownAll(self: RoomManagerState, _nowSec: number)
+	local wallNow = getWallTime(self)
 	for userId, session in self._players do
 		if self._trade:isInTrade(userId) then
 			self._trade:cancelTradeForUser(userId, "SERVER_SHUTDOWN")
 		end
-		savePlayerProfile(self, session, nowSec)
-		self._profileStore:releaseLock(userId)
+		if session.profileLoaded then
+			savePlayerProfile(self, session, wallNow)
+			self._profileStore:releaseLock(userId)
+		end
 	end
 end
 
@@ -2551,11 +2595,17 @@ function RoomManager.tick(self: RoomManagerState, nowSec: number)
 	for _, roomId in self._roomOrder do
 		self._rooms[roomId]:stepSimulation(nowSec)
 	end
-	-- Periodic 60s SessionLock heartbeat renewal & profile autosave
-	if (nowSec - self._lastHeartbeatAt) >= 60 then
+	-- Periodic 60s SessionLock heartbeat renewal & profile autosave using wall-clock Unix time
+	if self._lastHeartbeatAt == 0 then
 		self._lastHeartbeatAt = nowSec
+	elseif (nowSec - self._lastHeartbeatAt) >= 60 then
+		self._lastHeartbeatAt = nowSec
+		local wallNow = getWallTime(self)
 		for _, session in self._players do
-			self._profileStore:renewLock(session.userId, nowSec)
+			if session.profileLoaded then
+				savePlayerProfile(self, session, wallNow)
+				self._profileStore:renewLock(session.userId, wallNow)
+			end
 		end
 	end
 end

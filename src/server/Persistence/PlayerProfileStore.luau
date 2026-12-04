@@ -12,6 +12,7 @@ export type ProfileKVBackend = {
 	getAsync: (key: string) -> (boolean, any),
 	setAsync: (key: string, payload: any) -> boolean,
 	updateAsync: (key: string, transform: (current: any) -> any) -> (boolean, any),
+	retryDelayFn: ((attempt: number) -> ())?,
 }
 
 export type LoadDefaults = {
@@ -129,6 +130,8 @@ function PlayerProfileStore.new(jobId: string, backend: ProfileKVBackend?, lockT
 	return (self :: any) :: PlayerProfileStoreInstance
 end
 
+local MAX_DATASTORE_RETRIES = 3
+
 function PlayerProfileStore.loadAndLock(
 	self: StoreState,
 	userId: number,
@@ -140,7 +143,18 @@ function PlayerProfileStore.loadAndLock(
 		return false, nil, false, "SESSION_LOCKED:" .. tostring(conflict)
 	end
 
-	local callOk, ok, raw = pcall(self._backend.getAsync, profileKey(userId))
+	local callOk = false
+	local ok = false
+	local raw: any = nil
+	for attempt = 1, MAX_DATASTORE_RETRIES do
+		callOk, ok, raw = pcall(self._backend.getAsync, profileKey(userId))
+		if callOk and ok then
+			break
+		end
+		if attempt < MAX_DATASTORE_RETRIES and self._backend.retryDelayFn ~= nil then
+			self._backend.retryDelayFn(attempt)
+		end
+	end
 	if not callOk or not ok then
 		self._locker:release(lockKey(userId), self._jobId)
 		return false, nil, false, "DATASTORE_READ_FAILED"
@@ -164,14 +178,23 @@ function PlayerProfileStore.saveProfile(
 	profile: Migrations.PlayerProfileData,
 	nowSec: number
 ): boolean
-	-- Verify we still hold the session lock before writing!
+	-- Strictly require that THIS server currently holds the active session lock before writing!
 	local owner = self._locker:getLockOwner(lockKey(profile.userId), nowSec)
-	if owner ~= nil and owner ~= self._jobId then
+	if owner ~= self._jobId then
 		return false
 	end
 	self._locker:renew(lockKey(profile.userId), self._jobId, nowSec)
-	local callOk, saved = pcall(self._backend.setAsync, profileKey(profile.userId), deepCloneProfile(profile))
-	return callOk and saved == true
+	local payload = deepCloneProfile(profile)
+	for attempt = 1, MAX_DATASTORE_RETRIES do
+		local callOk, saved = pcall(self._backend.setAsync, profileKey(profile.userId), payload)
+		if callOk and saved == true then
+			return true
+		end
+		if attempt < MAX_DATASTORE_RETRIES and self._backend.retryDelayFn ~= nil then
+			self._backend.retryDelayFn(attempt)
+		end
+	end
+	return false
 end
 
 function PlayerProfileStore.renewLock(self: StoreState, userId: number, nowSec: number): boolean

@@ -881,6 +881,9 @@ inputController = RoomInputController.new(renderer, camera, {
 			toolbar:showNotice("Rotated furniture (dir " .. tostring(nextDir) .. ")")
 		end
 	end,
+	onEscapePressed = function()
+		windowManager:closeTopWindow()
+	end,
 })
 
 net = ClientNet.new({
@@ -1093,6 +1096,7 @@ net = ClientNet.new({
 			end
 			if type(packet.message) == "string" then
 				toolbar:showNotice(packet.message)
+				sfx:play("error_buzz")
 			end
 		end
 	end,

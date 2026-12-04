@@ -20,12 +20,16 @@ export type SoundEvent =
 	| "trade_complete"
 	| "dice_roll"
 	| "drink_sip"
+	| "chat_pop"
+	| "error_buzz"
 
 export type SoundControllerInstance = {
 	play: (self: SoundControllerInstance, eventName: SoundEvent) -> boolean,
 	setMuted: (self: SoundControllerInstance, muted: boolean) -> (),
 	isMuted: (self: SoundControllerInstance) -> boolean,
 	toggleMute: (self: SoundControllerInstance) -> boolean,
+	setVolume: (self: SoundControllerInstance, scale: number) -> number,
+	getVolume: (self: SoundControllerInstance) -> number,
 	getLastPlayed: (self: SoundControllerInstance) -> SoundEvent?,
 	destroy: (self: SoundControllerInstance) -> (),
 }
@@ -39,6 +43,7 @@ type SoundSpec = {
 
 type SoundControllerState = {
 	_muted: boolean,
+	_volumeScale: number,
 	_lastPlayedAt: { [string]: number },
 	_lastEvent: SoundEvent?,
 	_soundFolder: Instance?,
@@ -110,6 +115,18 @@ local SOUND_SPECS: { [string]: SoundSpec } = {
 		playbackSpeed = 0.72,
 		cooldownSec = 0.25,
 	},
+	chat_pop = {
+		soundId = "rbxasset://sounds/button.wav",
+		volume = 0.16,
+		playbackSpeed = 1.48,
+		cooldownSec = 0.18,
+	},
+	error_buzz = {
+		soundId = "rbxasset://sounds/electronicpingshort.wav",
+		volume = 0.36,
+		playbackSpeed = 0.62,
+		cooldownSec = 0.35,
+	},
 }
 
 function SoundController.new(): SoundControllerInstance
@@ -139,6 +156,7 @@ function SoundController.new(): SoundControllerInstance
 
 	local self: SoundControllerState = {
 		_muted = false,
+		_volumeScale = 1.0,
 		_lastPlayedAt = {},
 		_lastEvent = nil,
 		_soundFolder = folder,
@@ -184,6 +202,24 @@ end
 function SoundController.toggleMute(self: SoundControllerState): boolean
 	self._muted = not self._muted
 	return self._muted
+end
+
+function SoundController.setVolume(self: SoundControllerState, scale: number): number
+	local clamped = math.clamp(scale, 0, 1)
+	self._volumeScale = clamped
+	for eventName, snd in self._sounds do
+		local spec = SOUND_SPECS[eventName]
+		if spec ~= nil then
+			pcall(function()
+				snd.Volume = spec.volume * clamped
+			end)
+		end
+	end
+	return clamped
+end
+
+function SoundController.getVolume(self: SoundControllerState): number
+	return self._volumeScale
 end
 
 function SoundController.getLastPlayed(self: SoundControllerState): SoundEvent?

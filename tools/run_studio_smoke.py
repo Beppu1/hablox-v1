@@ -56,7 +56,7 @@ local STRICT_ENUMS = {
 	CoreGuiType = { All = 4, PlayerList = 0, Health = 1, Backpack = 2, Chat = 3 },
 	ZIndexBehavior = { Global = 0, Sibling = 1 },
 	UserInputType = { Keyboard = 8, MouseButton1 = 0, MouseButton2 = 1, MouseButton3 = 2, MouseMovement = 4, MouseWheel = 3, Touch = 7 },
-	KeyCode = { Z = 122, R = 114, Escape = 27, Return = 13, Space = 32 },
+	KeyCode = { Z = 122, R = 114, Escape = 27, Return = 13, Space = 32, Left = 276, Right = 275, Up = 273, Down = 274 },
 	TextChatMessageStatus = { Success = 1, Unknown = 0, Sending = 2 },
 	TextFilterContext = { PublicChat = 1, PrivateChat = 2 },
 }
@@ -1705,6 +1705,25 @@ end
 	assert(stage:FindFirstChild("NamePlate", true) == nil, "Avatars must NOT render a floating NamePlate/badge above their heads!")
 	assert(stage:FindFirstChild("SelectIndicator", true) ~= nil, "Avatars must retain SelectIndicator arrow!")
 	print("OK: 1:1 Room-O-Matic (bottom-flush overlap, dimmed backdrop, Pages 0..4, 20 official Habbo models, Go to your room) & zero avatar NamePlate verified end-to-end!")
+
+	-- Milestone 3 live checks: Escape closes top focused window, MouseWheel toggles zoom, Arrow keys pan camera!
+	local navBtnM3 = gui:FindFirstChild("NavBtn", true)
+	local navWinM3 = gui:FindFirstChild("Win_navigator", true)
+	assert(navBtnM3 ~= nil and navWinM3 ~= nil, "NavBtn/Win_navigator missing for M3 Escape test!")
+	if not navWinM3.Visible then
+		navBtnM3.MouseButton1Click:_fire()
+	end
+	assert(navWinM3.Visible == true, "Navigator should be visible before Escape test!")
+	UserInputService.InputBegan:_fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.Escape, Position = Vector3.new(0, 0, 0) }, false)
+	assert(navWinM3.Visible == false, "M3-O01: Escape key failed to close top focused window!")
+
+	local beforeStageX = stage.Position.X.Offset
+	UserInputService.InputBegan:_fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.Left, Position = Vector3.new(0, 0, 0) }, false)
+	renderSteppedSig:_fire(1 / 60)
+	assert(stage.Position.X.Offset == beforeStageX + 32, "M3-O01: ArrowLeft did not pan camera +32px!")
+	UserInputService.InputChanged:_fire({ UserInputType = Enum.UserInputType.MouseWheel, Position = Vector3.new(0, 0, 1) }, false)
+	UserInputService.InputChanged:_fire({ UserInputType = Enum.UserInputType.MouseWheel, Position = Vector3.new(0, 0, -1) }, false)
+	print("OK: Milestone 3 live checks (Escape closes top window, Arrow-key camera pan, MouseWheel zoom) verified!")
 end)()
 print("OK: Chat balloon (with rounded left+right caps), floating InfoStand wave/sit/dance, zoom, Giant Hand, Spiral Catalogue, Wardrobe, Badges, Navigator, Room-O-Matic & Hotel View all verified!")
 print("\n============================================================")

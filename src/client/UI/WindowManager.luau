@@ -82,6 +82,7 @@ export type WindowManagerInstance = {
 		onClose: (() -> ())?
 	) -> WindowHandle,
 	focusWindow: (self: WindowManagerInstance, id: string) -> (),
+	closeTopWindow: (self: WindowManagerInstance) -> boolean,
 	clampAllToViewport: (self: WindowManagerInstance) -> (),
 	hideAll: (self: WindowManagerInstance) -> (),
 	destroy: (self: WindowManagerInstance) -> (),
@@ -597,9 +598,28 @@ function WindowManager.createCustomWindow(
 	return buildHandle(self, managed)
 end
 
+function WindowManager.closeTopWindow(self: ManagerState): boolean
+	local topId = self._layout:getTopVisibleWindowId()
+	if topId == nil then
+		return false
+	end
+	local win = self._windows[topId]
+	if win == nil or not win.root.Visible then
+		return false
+	end
+	win.root.Visible = false
+	self._layout:setVisible(topId, false)
+	if win.onClose ~= nil then
+		win.onClose()
+	end
+	refreshZOrder(self)
+	return true
+end
+
 function WindowManager.hideAll(self: ManagerState)
-	for _, win in self._windows do
+	for id, win in self._windows do
 		win.root.Visible = false
+		self._layout:setVisible(id, false)
 	end
 end
 

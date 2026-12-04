@@ -202,7 +202,7 @@ def run_static_audit():
         "CoreGuiType": {"All", "PlayerList", "Health", "Backpack", "Chat", "EmotesMenu", "SelfView", "Captures"},
         "ZIndexBehavior": {"Global", "Sibling"},
         "UserInputType": {"Keyboard", "MouseButton1", "MouseButton2", "MouseButton3", "MouseMovement", "MouseWheel", "Touch"},
-        "KeyCode": {"Z", "R", "Escape", "Return", "Space", "LeftShift", "RightShift"},
+        "KeyCode": {"Z", "R", "Escape", "Return", "Space", "LeftShift", "RightShift", "Left", "Right", "Up", "Down"},
         "TextChatMessageStatus": {"Success", "Unknown", "Sending", "TextFilterFailed", "Floodchecked", "InvalidPrivacySettings", "InvalidTextChannelPermissions", "MessageTooLong"},
         "TextFilterContext": {"PublicChat", "PrivateChat"},
     }

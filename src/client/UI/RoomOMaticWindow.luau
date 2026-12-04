@@ -14,7 +14,6 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 
 local RoomModels = require(Shared.Config.RoomModels)
@@ -80,7 +79,11 @@ local COL = {
 
 local KIOSK_W = 324
 local KIOSK_H = 478
-local BASE_Z = 620000
+-- Row y=476 is the bottom opaque edge of the teal pedestal (y=477 is 1px transparent),
+-- so anchoring at Y = (1, -(KIOSK_H - 1)) seats the pedestal pixel-flush on the bottom of the screen!
+local KIOSK_BOTTOM_OFFSET = KIOSK_H - 1
+local BACKDROP_Z = 920000
+local BASE_Z = 920010
 
 local RoomOMaticWindow = {}
 RoomOMaticWindow.__index = RoomOMaticWindow
@@ -92,6 +95,7 @@ type SpriteBinding = {
 
 type RoomOMaticState = {
 	root: Frame,
+	_backdrop: TextButton,
 	_callbacks: RoomOMaticCallbacks,
 	_hydrated: boolean,
 	_spriteBindings: { SpriteBinding },
@@ -324,10 +328,25 @@ local function showStep(self: RoomOMaticState, step: number)
 end
 
 function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks): RoomOMaticInstance
+	-- Full-screen slightly darkened modal overlay behind the Room-o-Matic (dims hotel, windows & bottom bar)
+	local backdrop = Instance.new("TextButton")
+	backdrop.Name = "RoomOMaticBackdrop"
+	backdrop.Text = ""
+	backdrop.AutoButtonColor = false
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.Position = UDim2.fromOffset(0, 0)
+	backdrop.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	backdrop.BackgroundTransparency = 0.56
+	backdrop.BorderSizePixel = 0
+	backdrop.Visible = false
+	backdrop.Active = true
+	backdrop.ZIndex = BACKDROP_Z
+	backdrop.Parent = parent
+
 	local root = Instance.new("Frame")
 	root.Name = "Win_roomomatic"
 	root.Size = UDim2.fromOffset(KIOSK_W, KIOSK_H)
-	root.Position = UDim2.new(0.5, -math.floor(KIOSK_W * 0.5), 0.5, -math.floor(KIOSK_H * 0.5) + 12)
+	root.Position = UDim2.new(0.5, -math.floor(KIOSK_W * 0.5), 1, -KIOSK_BOTTOM_OFFSET)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
 	root.Visible = false
@@ -345,18 +364,6 @@ function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks)
 	shellImg.ResampleMode = Enum.ResamplerMode.Pixelated
 	shellImg.ZIndex = BASE_Z
 	shellImg.Parent = root
-
-	-- Draggable top dome handle (y=0..63)
-	local dragBar = Instance.new("TextButton")
-	dragBar.Name = "DragDome"
-	dragBar.Text = ""
-	dragBar.AutoButtonColor = false
-	dragBar.Size = UDim2.fromOffset(284, 60)
-	dragBar.Position = UDim2.fromOffset(4, 2)
-	dragBar.BackgroundTransparency = 1
-	dragBar.BorderSizePixel = 0
-	dragBar.ZIndex = BASE_Z + 1
-	dragBar.Parent = root
 
 	-- Top-right `[X]` Close button hotspot directly over the kiosk's `[X]` icon (290, 40, 14x13)
 	local closeBtn = Instance.new("TextButton")
@@ -381,33 +388,6 @@ function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks)
 	screen.ZIndex = BASE_Z + 2
 	screen.Parent = root
 
-	-- Dragging logic (classic smooth pointer drag on arched gold dome)
-	local dragging = false
-	local dragStart = Vector2.new(0, 0)
-	local startPos = UDim2.fromOffset(0, 0)
-	dragBar.InputBegan:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = Vector2.new(input.Position.X, input.Position.Y)
-			startPos = root.Position
-		end
-	end)
-	UserInputService.InputChanged:Connect(function(input: InputObject)
-		if not dragging then
-			return
-		end
-		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-			local dx = input.Position.X - dragStart.X
-			local dy = input.Position.Y - dragStart.Y
-			root.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + dx, startPos.Y.Scale, startPos.Y.Offset + dy)
-		end
-	end)
-	UserInputService.InputEnded:Connect(function(input: InputObject)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = false
-		end
-	end)
-
 	-- Build page containers
 	local pages: { [number]: Frame } = {}
 	for i = 0, 4 do
@@ -424,6 +404,7 @@ function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks)
 
 	local self: RoomOMaticState = {
 		root = root,
+		_backdrop = backdrop,
 		_callbacks = callbacks,
 		_hydrated = false,
 		_spriteBindings = {},
@@ -459,6 +440,7 @@ function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks)
 
 	local function closeSelf()
 		self._catPopup.Visible = false
+		self._backdrop.Visible = false
 		self.root.Visible = false
 	end
 	closeBtn.MouseButton1Click:Connect(closeSelf)
@@ -1117,12 +1099,15 @@ function RoomOMaticWindow.open(self: RoomOMaticState)
 	self._descInput.Text = ""
 	self._passwordInput.Text = ""
 	self._step1Err.Text = ""
+	self.root.Position = UDim2.new(0.5, -math.floor(KIOSK_W * 0.5), 1, -KIOSK_BOTTOM_OFFSET)
+	self._backdrop.Visible = true
 	self.root.Visible = true
 	showStep(self, 0)
 end
 
 function RoomOMaticWindow.close(self: RoomOMaticState)
 	self._catPopup.Visible = false
+	self._backdrop.Visible = false
 	self.root.Visible = false
 end
 

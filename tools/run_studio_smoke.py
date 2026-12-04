@@ -1560,7 +1560,12 @@ end
 	createOwnBtn.MouseButton1Click:_fire()
 
 	local romW = vp:FindFirstChild("Win_roomomatic", true)
+	local romBackdrop = vp:FindFirstChild("RoomOMaticBackdrop", true)
+	local classicBar = vp:FindFirstChild("ClassicToolbar", true)
 	assert(romW ~= nil and romW.Visible == true, "Win_roomomatic did not open when clicking Create Own Room!")
+	assert(romBackdrop ~= nil and romBackdrop.Visible == true, "RoomOMaticBackdrop dimmed overlay should be visible when Room-O-Matic is open!")
+	assert(classicBar ~= nil and romBackdrop.ZIndex > classicBar.ZIndex and romW.ZIndex > romBackdrop.ZIndex, "Room-O-Matic + dimmed backdrop must layer strictly above ClassicToolbar!")
+	assert(romW.Position.Y.Scale == 1 and romW.Position.Y.Offset == -477, "Win_roomomatic must sit flush on the bottom edge overlapping bottom bar!")
 	local p0 = romW:FindFirstChild("Page_0", true)
 	assert(p0 ~= nil and p0.Visible == true, "Room-O-Matic did not start on Page 0 (Intro)!")
 
@@ -1599,10 +1604,11 @@ end
 		nextLayout.MouseButton1Click:_fire()
 	end
 	assert(tileLbl.Text == "Room size: 104 tiles", "Expected full 20-model cycle to wrap back to model_a (104 tiles), got " .. tostring(tileLbl.Text))
-	-- Select model_i (2-level classic model!)
+	-- Select model_i (official 416-tile Habbo Grand Hall!)
 	for _ = 1, 8 do
 		nextLayout.MouseButton1Click:_fire()
 	end
+	assert(tileLbl.Text == "Room size: 416 tiles", "Expected model_i Room size: 416 tiles, got " .. tostring(tileLbl.Text))
 
 	-- Page 2 -> Page 3 (3/3 Security)
 	local step2Next = romW:FindFirstChild("RomStep2NextBtn", true)
@@ -1635,8 +1641,12 @@ end
 		renderSteppedSig:_fire(1 / 60)
 	end
 	assert(romW.Visible == false, "Win_roomomatic should close after clicking Go to your room!")
+	assert(romBackdrop.Visible == false, "RoomOMaticBackdrop should hide when Room-O-Matic closes!")
 	assert(stage.Visible == true, "RoomStage should be visible inside newly created Room-O-Matic room!")
-	print("OK: 1:1 Room-O-Matic (Navigator -> Own Room(s) -> Create Own Room -> Pages 0..4 -> 20-model cycle -> Go to your room) verified end-to-end!")
+	-- Verify no floating NamePlate/badge hovers above avatars (only SelectIndicator + InfoStand!)
+	assert(stage:FindFirstChild("NamePlate", true) == nil, "Avatars must NOT render a floating NamePlate/badge above their heads!")
+	assert(stage:FindFirstChild("SelectIndicator", true) ~= nil, "Avatars must retain SelectIndicator arrow!")
+	print("OK: 1:1 Room-O-Matic (bottom-flush overlap, dimmed backdrop, Pages 0..4, 20 official Habbo models, Go to your room) & zero avatar NamePlate verified end-to-end!")
 end)()
 print("OK: Chat balloon (with rounded left+right caps), floating InfoStand wave/sit/dance, zoom, Giant Hand, Spiral Catalogue, Wardrobe, Badges, Navigator, Room-O-Matic & Hotel View all verified!")
 print("\n============================================================")

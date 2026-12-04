@@ -78,23 +78,23 @@ t:suite("IsoCoord", function()
 		end
 	end)
 
-	t:test("pickTile accurately resolves multi-elevation model_d stairs", function()
-		local modelD = RoomModels.get("model_d")
-		assert(modelD ~= nil, "model_d exists")
-		local parsed = HeightmapParser.parse(modelD.heightmap)
+	t:test("pickTile accurately resolves multi-elevation model_p stairs", function()
+		local modelP = RoomModels.get("model_p")
+		assert(modelP ~= nil, "model_p exists")
+		local parsed = HeightmapParser.parse(modelP.heightmap)
 		local query = function(x: number, y: number): number?
 			return parsed:getHeight(x, y)
 		end
 
-		local wxHigh, wyHigh = IsoCoord.gridToStage(2, 2, 2)
+		local wxHigh, wyHigh = IsoCoord.gridToStage(8, 2, 2)
 		local pxHigh, pyHigh = IsoCoord.pickTile(wxHigh, wyHigh, parsed.distinctHeightsDesc, query)
-		t:assertEqual(pxHigh, 2, "high tile X")
+		t:assertEqual(pxHigh, 8, "high tile X")
 		t:assertEqual(pyHigh, 2, "high tile Y")
 
-		local wxLow, wyLow = IsoCoord.gridToStage(7, 7, 0)
+		local wxLow, wyLow = IsoCoord.gridToStage(10, 20, 0)
 		local pxLow, pyLow = IsoCoord.pickTile(wxLow, wyLow, parsed.distinctHeightsDesc, query)
-		t:assertEqual(pxLow, 7, "low tile X")
-		t:assertEqual(pyLow, 7, "low tile Y")
+		t:assertEqual(pxLow, 10, "low tile X")
+		t:assertEqual(pyLow, 20, "low tile Y")
 	end)
 
 	t:test("getMirroredDirection matches V7 pFlipList = [0,1,2,3,2,1,0,7]", function()
@@ -713,9 +713,9 @@ end)
 -- =========================================================================
 t:suite("FurniPlacement (M3)", function()
 	t:test("multi-tile footprints rotate correctly and block doorways, void, stairs & avatars", function()
-		local modelD = RoomModels.get("model_d")
-		assert(modelD ~= nil)
-		local hm = HeightmapParser.parse(modelD.heightmap)
+		local modelG = RoomModels.get("model_g")
+		assert(modelG ~= nil)
+		local hm = HeightmapParser.parse(modelG.heightmap)
 		local sofa = FurniCatalog.get("mode_sofa")
 		local chair = FurniCatalog.get("plasto_chair_red")
 		local tableDef = FurniCatalog.get("area_table")
@@ -724,46 +724,46 @@ t:suite("FurniPlacement (M3)", function()
 		assert(sofa ~= nil and chair ~= nil and tableDef ~= nil and lamp ~= nil and rug ~= nil)
 
 		-- Footprint orientation check: dir 0/4 -> 2x1 along X; dir 2/6 -> 1x2 along Y
-		local fp0 = FurniPlacement.getFootprintTiles(3, 3, 2, 1, 0)
+		local fp0 = FurniPlacement.getFootprintTiles(3, 6, 2, 1, 0)
 		t:assertEqual(#fp0, 2, "dir 0 has 2 tiles")
 		t:assertEqual(fp0[2].x, 4, "dir 0 extends +X")
-		t:assertEqual(fp0[2].y, 3, "dir 0 same Y")
+		t:assertEqual(fp0[2].y, 6, "dir 0 same Y")
 
-		local fp2 = FurniPlacement.getFootprintTiles(3, 3, 2, 1, 2)
+		local fp2 = FurniPlacement.getFootprintTiles(3, 6, 2, 1, 2)
 		t:assertEqual(fp2[2].x, 3, "dir 2 same X")
-		t:assertEqual(fp2[2].y, 4, "dir 2 extends +Y")
+		t:assertEqual(fp2[2].y, 7, "dir 2 extends +Y")
 
 		-- Reject doorway placement
-		local okDoor, _, rDoor = FurniPlacement.validatePlacement(hm, {}, nil, chair, modelD.doorX, modelD.doorY, 0, modelD.doorX, modelD.doorY)
+		local okDoor, _, rDoor = FurniPlacement.validatePlacement(hm, {}, nil, chair, modelG.doorX, modelG.doorY, 0, modelG.doorX, modelG.doorY)
 		t:assertTrue(not okDoor and rDoor == "DOORWAY_BLOCKED", "doorway blocked")
 
-		-- Reject uneven stair tiles (model_d transitions from z=2 at x=5 to z=1 at x=6)
-		local okStair, _, rStair = FurniPlacement.validatePlacement(hm, {}, nil, sofa, 5, 2, 0, modelD.doorX, modelD.doorY)
+		-- Reject uneven stair tiles (authentic Habbo model_g transitions from z=1 at x=5 to z=0 at x=6 on y=5..9)
+		local okStair, _, rStair = FurniPlacement.validatePlacement(hm, {}, nil, sofa, 5, 6, 0, modelG.doorX, modelG.doorY)
 		t:assertTrue(not okStair and rStair == "UNEVEN_SURFACE", "multi-tile rejected across stair elevation drop")
 
 		-- Reject avatar occupancy
-		local okAv, _, rAv = FurniPlacement.validatePlacement(hm, {}, { [1] = { x = 3, y = 8 } }, chair, 3, 8, 0, modelD.doorX, modelD.doorY)
+		local okAv, _, rAv = FurniPlacement.validatePlacement(hm, {}, { [1] = { x = 8, y = 7 } }, chair, 8, 7, 0, modelG.doorX, modelG.doorY)
 		t:assertTrue(not okAv and rAv == "AVATAR_BLOCKING", "avatar blocks solid furni placement")
 
 		-- Valid stacking: rug (z=0) -> table on rug (z=0.05) -> lamp on table (z=1.05)
 		local placed: { [string]: any } = {}
-		local okRug, zRug = FurniPlacement.validatePlacement(hm, placed, nil, rug, 2, 8, 0, modelD.doorX, modelD.doorY)
+		local okRug, zRug = FurniPlacement.validatePlacement(hm, placed, nil, rug, 8, 7, 0, modelG.doorX, modelG.doorY)
 		t:assertTrue(okRug, "2x2 rug fits on lower flat floor")
 		t:assertNear(zRug, 0, 1e-4, "rug base z=0")
-		placed["r1"] = { itemId = "r1", defId = "classic_rug_red", x = 2, y = 8, z = zRug, dir = 0, state = 0 }
+		placed["r1"] = { itemId = "r1", defId = "classic_rug_red", x = 8, y = 7, z = zRug, dir = 0, state = 0 }
 
-		local okTbl, zTbl = FurniPlacement.validatePlacement(hm, placed, nil, tableDef, 2, 8, 0, modelD.doorX, modelD.doorY)
+		local okTbl, zTbl = FurniPlacement.validatePlacement(hm, placed, nil, tableDef, 8, 7, 0, modelG.doorX, modelG.doorY)
 		t:assertTrue(okTbl, "table stacks on rug")
 		t:assertNear(zTbl, 0.05, 1e-4, "table z = rug stackHeight 0.05")
-		placed["t1"] = { itemId = "t1", defId = "area_table", x = 2, y = 8, z = zTbl, dir = 0, state = 0 }
+		placed["t1"] = { itemId = "t1", defId = "area_table", x = 8, y = 7, z = zTbl, dir = 0, state = 0 }
 
-		local okLamp, zLamp = FurniPlacement.validatePlacement(hm, placed, nil, lamp, 2, 8, 0, modelD.doorX, modelD.doorY)
+		local okLamp, zLamp = FurniPlacement.validatePlacement(hm, placed, nil, lamp, 8, 7, 0, modelG.doorX, modelG.doorY)
 		t:assertTrue(okLamp, "lamp stacks on table")
 		t:assertNear(zLamp, 0.70, 1e-4, "lamp z = 0.05 + area_table stackHeight 0.65")
-		placed["l1"] = { itemId = "l1", defId = "classic_lamp", x = 2, y = 8, z = zLamp, dir = 0, state = 0 }
+		placed["l1"] = { itemId = "l1", defId = "classic_lamp", x = 8, y = 7, z = zLamp, dir = 0, state = 0 }
 
 		-- Cannot stack on top of non-stackable lamp
-		local okTop, _, rTop = FurniPlacement.validatePlacement(hm, placed, nil, chair, 2, 8, 0, modelD.doorX, modelD.doorY)
+		local okTop, _, rTop = FurniPlacement.validatePlacement(hm, placed, nil, chair, 8, 7, 0, modelG.doorX, modelG.doorY)
 		t:assertTrue(not okTop and rTop == "CANNOT_STACK_HERE", "cannot stack on non-stackable item")
 	end)
 end)
@@ -2050,11 +2050,17 @@ t:suite("29. Authentic Shockwave Assets, Exact Anchors & Multi-Level Walls", fun
 	end)
 
 	t:test("RoomGeometry computes maxZ for multi-level rooms & RoomStyles maps real patterns", function()
-		local modelD = RoomModels.get("model_d")
-		assert(modelD ~= nil, "model_d exists")
-		local parsed = HeightmapParser.parse(modelD.heightmap)
-		local geom = RoomGeometry.build(parsed, modelD.doorX, modelD.doorY)
-		t:assertEqual(geom.maxZ, 2, "model_d maxZ == 2 for uniform top wall alignment")
+		local modelP = RoomModels.get("model_p")
+		assert(modelP ~= nil, "model_p exists")
+		local parsed = HeightmapParser.parse(modelP.heightmap)
+		local geom = RoomGeometry.build(parsed, modelP.doorX, modelP.doorY)
+		t:assertEqual(geom.maxZ, 2, "model_p maxZ == 2 for uniform top wall alignment")
+
+		local modelR = RoomModels.get("model_r")
+		assert(modelR ~= nil, "model_r exists")
+		local parsedR = HeightmapParser.parse(modelR.heightmap)
+		local geomR = RoomGeometry.build(parsedR, modelR.doorX, modelR.doorY)
+		t:assertEqual(geomR.maxZ, 4, "model_r maxZ == 4 for 5-tier Habbo Club loft")
 
 		local wp202 = RoomStyles.getWallPalette("202")
 		local wp204 = RoomStyles.getWallPalette("204")
@@ -2307,7 +2313,7 @@ t:suite("32. Hotel View Directions, Room Models, Stairs & Pathfinding", function
 		end
 	end)
 
-	t:test("All 9 room models have 100% reachable tiles, clean stairs & zero steep cliffs", function()
+	t:test("All 25 room models have authentic reachability, clean stairs & zero steep cliffs", function()
 		for _, modelId in RoomModels.OrderedIds do
 			local m = RoomModels.get(modelId)
 			t:assertNotNil(m, "model exists: " .. modelId)
@@ -2320,7 +2326,9 @@ t:suite("32. Hotel View Directions, Room Models, Stairs & Pathfinding", function
 					if tile.stairDir ~= "none" then
 						stairCount += 1
 					end
-					if not tile.isDoor then
+					-- Authentic Habbo model_n intentionally features a central 6x6 teleporter island (x=8..13, y=8..13) separated by a 1-tile void moat
+					local isModelNIsland = (modelId == "model_n" and tile.x >= 8 and tile.x <= 13 and tile.y >= 8 and tile.y <= 13)
+					if not tile.isDoor and not isModelNIsland then
 						local p = Pathfinder.findPath(grid, m.doorX, m.doorY, tile.x, tile.y)
 						t:assertTrue(p ~= nil and #p > 0, string.format("%s tile (%d,%d) unreachable from door!", modelId, tile.x, tile.y))
 					end
@@ -2628,7 +2636,15 @@ t:suite("Room-O-Matic & All 20 Classic Habbo Room Models", function()
 		local RomPack = require("../src/shared/Assets/RealV7Pack_RoomOMatic")
 
 		t:assertEqual(#RoomModels.GuestModelIds, 20, "20 classic guest room models")
-		t:assertEqual(RoomModels.countTiles("model_a"), 104, "model_a exact classic tile count is 104")
+		local OFFICIAL_HABBO_TILES: { [string]: number } = {
+			model_a = 104, model_b = 94, model_c = 36, model_d = 84, model_e = 80,
+			model_f = 80, model_g = 80, model_h = 74, model_i = 416, model_j = 320,
+			model_k = 448, model_l = 352, model_m = 384, model_n = 372, model_o = 416,
+			model_p = 352, model_q = 304, model_r = 336, model_s = 35, model_t = 540,
+		}
+		for mId, officialCount in OFFICIAL_HABBO_TILES do
+			t:assertEqual(RoomModels.countTiles(mId), officialCount, mId .. " matches exact official Habbo Hotel tile count")
+		end
 
 		-- Decode Room-O-Matic sprite atlas & verify all 33 sprites exist within bounds
 		local dec = SpriteCodec.decodeAtlas(RomPack.dataB64)
@@ -2683,7 +2699,9 @@ t:suite("Room-O-Matic & All 20 Classic Habbo Room Models", function()
 					end
 				end
 			end
-			t:assertEqual(#queue, #geom.tiles, modelId .. " 100% tiles reachable from doorway (" .. #queue .. "/" .. #geom.tiles .. ")")
+			-- Authentic Habbo model_n intentionally includes an isolated 6x6 (36-tile) central courtyard island
+			local expectedReachable = if modelId == "model_n" then (#geom.tiles - 36) else #geom.tiles
+			t:assertEqual(#queue, expectedReachable, modelId .. " expected reachable tiles from doorway (" .. #queue .. "/" .. expectedReachable .. ")")
 		end
 	end)
 

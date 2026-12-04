@@ -349,7 +349,8 @@ local function rebuildVisuals(self: FloorWallViewState)
 					hi.ScaleType = Enum.ScaleType.Stretch
 					hi.ResampleMode = Enum.ResamplerMode.Pixelated
 					hi.ZIndex = zIdx + 1
-					local hRect = RealV7SpriteCache.applySprite(hi, "room_arch", leftNormalKey, wallLeftColor)
+					local hiKey = if dropLevels >= 3 then leftTallKey else leftNormalKey
+					local hRect = RealV7SpriteCache.applySprite(hi, "room_arch", hiKey, wallLeftColor)
 					if hRect ~= nil then
 						hi.Position = UDim2.fromOffset(0, 0)
 						hi.Size = UDim2.fromOffset(math.round(hRect.w * zoom), math.round(hRect.h * zoom))
@@ -419,7 +420,8 @@ local function rebuildVisuals(self: FloorWallViewState)
 				hi.ScaleType = Enum.ScaleType.Stretch
 				hi.ResampleMode = Enum.ResamplerMode.Pixelated
 				hi.ZIndex = zIdx + 1
-				local hRect = RealV7SpriteCache.applySprite(hi, "room_arch", rightNormalKey, wallRightColor)
+				local hiKey = if dropLevels >= 3 then rightTallKey else rightNormalKey
+				local hRect = RealV7SpriteCache.applySprite(hi, "room_arch", hiKey, wallRightColor)
 				if hRect ~= nil then
 					hi.Position = UDim2.fromOffset(0, 0)
 					hi.Size = UDim2.fromOffset(math.round(hRect.w * zoom), math.round(hRect.h * zoom))

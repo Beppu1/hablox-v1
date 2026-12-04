@@ -28,7 +28,6 @@ export type ToolbarCallbacks = {
 	onToggleRoomSettings: () -> (),
 	onToggleHelp: (() -> ())?,
 	onToggleZoom: () -> (),
-	onToggleSound: (() -> boolean)?,
 	onSendChat: (text: string, mode: "CHAT" | "SHOUT" | "WHISPER", whisperTargetUserId: number?) -> (),
 	onQuickAction: (actionType: string, param: number?) -> (),
 }
@@ -38,7 +37,6 @@ export type ToolbarInstance = {
 	setZoomLabel: (self: ToolbarInstance, zoom: number) -> (),
 	setCredits: (self: ToolbarInstance, credits: number) -> (),
 	setConsoleUnread: (self: ToolbarInstance, unreadCount: number) -> (),
-	setSoundMuted: (self: ToolbarInstance, muted: boolean) -> (),
 	setWhisperTarget: (self: ToolbarInstance, userId: number?, name: string?) -> (),
 	showNotice: (self: ToolbarInstance, msg: string) -> (),
 	destroy: (self: ToolbarInstance) -> (),
@@ -65,10 +63,8 @@ type ToolbarState = {
 	_handBtn: TextButton,
 	_consoleIcon: ImageLabel,
 	_consoleBadge: TextLabel,
-	_soundIcon: ImageLabel,
 	_credits: number,
 	_unread: number,
-	_soundMuted: boolean,
 	_inRoom: boolean,
 }
 
@@ -76,7 +72,7 @@ local Toolbar = {}
 Toolbar.__index = Toolbar
 
 local BAR_H = 54 -- hh_interface.cst alapalkki_bg (1x54) & hh_room.cst room_bar.window (#height: 54)
-local RIGHT_DOCK_W = 258
+local RIGHT_DOCK_W = 236 -- 720 - 484 exact 6-icon dock width from hh_room.cst room_bar.window
 
 local function addFieldSprites(parent: Frame, z: number)
 	local fL = Instance.new("ImageLabel")
@@ -444,8 +440,8 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	tooltipLabel.ZIndex = 880103
 
 	-- =========================================================================
-	-- 5. RIGHT: EXACT 7 AUTHENTIC 2005 HABBO BOTTOM BAR ICONS (Exact image-13.png x-offsets!)
-	--    [Console PDA] [Navigator] [Purse] [Catalogue] [Giant Hand] [Sound] [Help ?]
+	-- 5. RIGHT: EXACT 6 AUTHENTIC 2005 HABBO `room_bar.window` ICONS (rightDock x = locH - 484)
+	--    [Console PDA] [Navigator] [Purse] [Catalogue] [Giant Hand] [Help ?]
 	-- =========================================================================
 	local rightDock = Instance.new("Frame")
 	rightDock.Name = "RightIconDock"
@@ -460,6 +456,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		spriteKey: string,
 		shadowKey: string?,
 		xOff: number,
+		yOff: number,
 		tooltipFn: () -> string,
 		onClick: () -> ()
 	): (TextButton, ImageLabel)
@@ -470,12 +467,15 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 
 		local btn = Instance.new("TextButton")
 		btn.Name = name
-		btn.Size = UDim2.fromOffset(btnW, 44)
-		btn.Position = UDim2.fromOffset(xOff - 2, 3)
+		btn.Size = UDim2.fromOffset(btnW, BAR_H - 4)
+		btn.Position = UDim2.fromOffset(xOff - 2, 2)
 		btn.BackgroundTransparency = 1
 		btn.Text = ""
 		btn.ZIndex = 880104
 		btn.Parent = rightDock
+
+		local iconX = math.floor((btnW - iw) * 0.5)
+		local iconY = yOff - 2
 
 		if shadowKey ~= nil then
 			local sdRect = RealV7SpriteCache.getRect("ui_chrome", shadowKey)
@@ -483,10 +483,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 				local sd = Instance.new("ImageLabel")
 				sd.Name = "Shadow"
 				sd.Size = UDim2.fromOffset(sdRect.w, sdRect.h)
-				sd.Position = UDim2.fromOffset(
-					math.floor((btnW - sdRect.w) * 0.5) + 2,
-					math.floor((44 - sdRect.h) * 0.5) + 2
-				)
+				sd.Position = UDim2.fromOffset(iconX, iconY + 2)
 				sd.BackgroundTransparency = 1
 				sd.ImageTransparency = 0.72
 				sd.ZIndex = 880104
@@ -498,7 +495,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		local ico = Instance.new("ImageLabel")
 		ico.Name = "Icon"
 		ico.Size = UDim2.fromOffset(iw, ih)
-		ico.Position = UDim2.fromOffset(math.floor((btnW - iw) * 0.5), math.floor((44 - ih) * 0.5))
+		ico.Position = UDim2.fromOffset(iconX, iconY)
 		ico.BackgroundTransparency = 1
 		ico.ZIndex = 880105
 		RealV7SpriteCache.applySprite(ico, "ui_chrome", spriteKey)
@@ -506,11 +503,11 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 
 		btn.MouseEnter:Connect(function()
 			tooltipLabel.Text = tooltipFn()
-			ico.Position = UDim2.fromOffset(math.floor((btnW - iw) * 0.5), math.floor((44 - ih) * 0.5) - 2)
+			ico.Position = UDim2.fromOffset(iconX, iconY - 2)
 		end)
 		btn.MouseLeave:Connect(function()
 			tooltipLabel.Text = ""
-			ico.Position = UDim2.fromOffset(math.floor((btnW - iw) * 0.5), math.floor((44 - ih) * 0.5))
+			ico.Position = UDim2.fromOffset(iconX, iconY)
 		end)
 		btn.MouseButton1Click:Connect(onClick)
 		return btn, ico
@@ -518,46 +515,35 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 
 	local selfRef: ToolbarState? = nil
 
-	-- Exact pixel x-offsets measured from native 720x540 image-13.png (right edge = 258):
+	-- Exact pixel (locH - 484, locV - 35) from hh_room.cst room_bar.window (720px bar):
 	-- Tooltips verbatim from 2005 Habbo Hotel UK external_texts.txt (`interface_icon_*`)!
-	local consoleBtn, consoleIcon = makeDockIcon("ConsoleBtn", "icon_console_dark", "icon_console_sd", 9, function()
+	local consoleBtn, consoleIcon = makeDockIcon("ConsoleBtn", "icon_console_dark", "icon_console_sd", 10, 9, function()
 		return "Messenger, friends & messages on here"
 	end, function()
 		callbacks.onToggleConsole()
 	end)
-	local _navBtn = makeDockIcon("NavBtn", "icon_hotel", "icon_hotel_sd", 37, function()
+	local _navBtn = makeDockIcon("NavBtn", "icon_hotel", "icon_hotel_sd", 41, 9, function()
 		return "Navigator, navigate around"
 	end, function()
 		callbacks.onToggleNavigator()
 	end)
-	local _purseBtn = makeDockIcon("PurseBtn", "icon_purse", "icon_purse_sd", 79, function()
+	local _purseBtn = makeDockIcon("PurseBtn", "icon_purse", "icon_purse_sd", 82, 13, function()
 		local c = if selfRef ~= nil then selfRef._credits else 200
 		return "Purse, manage your coins (" .. tostring(c) .. " Credits)"
 	end, function()
 		callbacks.onTogglePurse()
 	end)
-	local _catalogBtn = makeDockIcon("CatalogBtn", "icon_catalog", "icon_catalog_sd", 115, function()
+	local _catalogBtn = makeDockIcon("CatalogBtn", "icon_catalog", "icon_catalog_sd", 122, 9, function()
 		return "Catalogue, furnishing your room"
 	end, function()
 		callbacks.onToggleCatalog()
 	end)
-	local handBtn = makeDockIcon("HandBtn", "icon_hand", "icon_hand_sd", 146, function()
+	local handBtn = makeDockIcon("HandBtn", "icon_hand", "icon_hand_sd", 152, 16, function()
 		return "Hand, your inventory"
 	end, function()
 		callbacks.onToggleHand()
 	end)
-	local _soundBtn, soundIcon = makeDockIcon("SoundBtn", "icon_sound", nil, 196, function()
-		return "Sound Off/On"
-	end, function()
-		if callbacks.onToggleSound ~= nil then
-			local muted = callbacks.onToggleSound()
-			if selfRef ~= nil then
-				selfRef._soundMuted = muted
-				selfRef._soundIcon.ImageTransparency = if muted then 0.55 else 0
-			end
-		end
-	end)
-	local _helpBtn = makeDockIcon("HelpBtn", "icon_help", "icon_help_sd", 225, function()
+	local _helpBtn = makeDockIcon("HelpBtn", "icon_help", "icon_help_sd", 203, 12, function()
 		return "Help, need help?"
 	end, function()
 		if callbacks.onToggleHelp ~= nil then
@@ -567,7 +553,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		end
 	end)
 
-	-- Unread message pip on Console PDA (hidden when 0 so idle icon matches image-13 1:1!)
+	-- Unread message pip on Console PDA (permanently hidden: 2005 room_bar uses lit/dark icon)
 	local consoleBadge = Instance.new("TextLabel")
 	consoleBadge.Name = "UnreadPip"
 	consoleBadge.Size = UDim2.fromOffset(15, 12)
@@ -604,10 +590,8 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		_handBtn = handBtn,
 		_consoleIcon = consoleIcon,
 		_consoleBadge = consoleBadge,
-		_soundIcon = soundIcon,
 		_credits = 200,
 		_unread = 0,
-		_soundMuted = false,
 		_inRoom = false,
 	}
 	selfRef = self
@@ -705,11 +689,6 @@ function Toolbar.setConsoleUnread(self: ToolbarState, unreadCount: number)
 	else
 		RealV7SpriteCache.applySprite(self._consoleIcon, "ui_chrome", "icon_console_dark")
 	end
-end
-
-function Toolbar.setSoundMuted(self: ToolbarState, muted: boolean)
-	self._soundMuted = muted
-	self._soundIcon.ImageTransparency = if muted then 0.55 else 0
 end
 
 function Toolbar.setWhisperTarget(self: ToolbarState, userId: number?, name: string?)

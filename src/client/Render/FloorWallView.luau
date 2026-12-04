@@ -274,6 +274,8 @@ local function rebuildVisuals(self: FloorWallViewState)
 					nil,
 					0.80
 				)
+				-- WallDoorCut sits at zIdx + 40 (above avatars standing inside recessed doorway at zIdx + 5..25,
+				-- strictly below ENTITY_MIN = 50000 for avatars inside the room), matching Wall Door Class.ls!
 				placeArchSprite(
 					self._wallLayer,
 					string.format("WallDoorCut_%d_%d", wall.x, wall.y),
@@ -281,7 +283,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 					wall.stageX,
 					wall.stageY,
 					zoom,
-					zIdx + 3,
+					zIdx + 40,
 					wallLeftColor
 				)
 				-- If doorway sits below room maxZ (multi-level rooms), extend header flush up to maxZ
@@ -296,7 +298,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 					clip.ClipsDescendants = true
 					clip.Position = UDim2.fromOffset(math.round((wall.stageX - 32) * zoom), math.round(topY * zoom))
 					clip.Size = UDim2.fromOffset(math.round(33 * zoom), math.round(clipH * zoom))
-					clip.ZIndex = zIdx + 4
+					clip.ZIndex = zIdx + 41
 					clip.Parent = self._wallLayer
 
 					local hdr = Instance.new("ImageLabel")
@@ -305,7 +307,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 					hdr.BorderSizePixel = 0
 					hdr.ScaleType = Enum.ScaleType.Stretch
 					hdr.ResampleMode = Enum.ResamplerMode.Pixelated
-					hdr.ZIndex = zIdx + 4
+					hdr.ZIndex = zIdx + 41
 					local hdrKey = if dropLevels >= 2 then leftTallKey else leftNormalKey
 					local hRect = RealV7SpriteCache.applySprite(hdr, "room_arch", hdrKey, wallLeftColor)
 					if hRect ~= nil then

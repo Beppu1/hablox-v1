@@ -15,6 +15,7 @@ local Constants = require(Shared.Config.Constants)
 local FigureCodec = require(Shared.Avatar.FigureCodec)
 local AvatarAnimator = require(Shared.Avatar.AvatarAnimator)
 local IsoCoord = require(Shared.Isometric.IsoCoord)
+local DepthSortEngine = require(Shared.Isometric.DepthSortEngine)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type AvatarStateData = {
@@ -204,26 +205,27 @@ function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 		img.BackgroundTransparency = 1
 		img.BorderSizePixel = 0
 		img.ResampleMode = Enum.ResamplerMode.Pixelated
+		-- Baked std_sd alpha is 51/255 (~20%); 0.20 ImageTransparency yields exact 16% (Human Class EX.ls pShadowSpr.blend = 16)
+		if key == "sd" then
+			img.ImageTransparency = 0.20
+		end
 		img.Visible = false
 		img.Parent = root
 		layers[key] = img
 	end
 
-	-- Floating idle Zzz label
+	-- Legacy IdleZzz placeholder (permanently hidden: 2005 Human Class EX.ls sleeps via closed `eyb` eyes, not GothamBold text)
 	local zzzLabel = Instance.new("TextLabel")
 	zzzLabel.Name = "IdleZzz"
 	zzzLabel.BackgroundTransparency = 1
 	zzzLabel.Size = UDim2.fromOffset(28, 16)
-	zzzLabel.Font = Enum.Font.GothamBold
-	zzzLabel.Text = "Zzz"
-	zzzLabel.TextSize = 10
-	zzzLabel.TextColor3 = Color3.fromRGB(218, 232, 255)
-	zzzLabel.TextStrokeTransparency = 0.2
-	zzzLabel.TextStrokeColor3 = Color3.fromRGB(16, 22, 34)
+	zzzLabel.Font = Enum.Font.Code
+	zzzLabel.Text = ""
+	zzzLabel.TextSize = 9
 	zzzLabel.Visible = false
 	zzzLabel.Parent = root
 
-	-- Real 2005 Habbo spinning orange selection arrow (`hh_interface.cst` :: `puppet_hilite_h_0..3`)!
+	-- Real 2005 Habbo directional orange selection arrow (`hh_room.cst` Select Arrow Class :: `puppet_hilite_h_0..3`)
 	local selectArrow = Instance.new("ImageLabel")
 	selectArrow.Name = "SelectIndicator"
 	selectArrow.BackgroundTransparency = 1
@@ -489,6 +491,10 @@ local function resolveAvatarSpriteKey(
 	local headDir = frame.headDir % 8
 
 	if part == "sd" then
+		-- Human Class EX.ls:449: no ground shadow sprite while laying on a bed
+		if frame.posture == "lay" then
+			return nil
+		end
 		local sdAct = if frame.posture == "sit" then "sit" else "std"
 		local sdDir = if sdAct == "sit" and (bodyDir == 2 or bodyDir == 6) then 2 else 0
 		return string.format("%s_sd_001_%d_0", sdAct, sdDir)
@@ -517,8 +523,9 @@ local function resolveAvatarSpriteKey(
 	local frm = 0
 
 	if frame.posture == "lay" then
+		-- hh_people_1.cst only stores lay_*_2_0; dir 0/4/5/6 mirror dir 2 horizontally in render() (Human Class EX.ls:689)
 		act = "lay"
-		dir = if bodyDir == 2 or bodyDir == 4 then 2 else 0
+		dir = 2
 	elseif isHead then
 		if part == "ey" and (frame.isBlinking or frame.isIdleSleep) then
 			act = "eyb"
@@ -638,10 +645,13 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 	local order = AvatarAnimator.getV7LayerOrder(frame.bodyDir, frame.posture, upperAction)
 	local zRank: { [string]: number } = { sd = 0 }
 	for idx, key in order do
-		zRank[key] = idx * 2
+		zRank[key] = idx -- Strictly 1..15 (< ENTITY_STRIDE = 32, zero cross-entity Z-bleed!)
 	end
 	-- Keep held hand item directly paired with the right hand/sleeve depth (so facing away hides behind body!)
-	zRank.ri = math.max(zRank.rh or 24, zRank.rs or 24) + 1
+	zRank.ri = math.max(zRank.rh or 14, zRank.rs or 14) + 1
+
+	local bodyDir = frame.bodyDir % 8
+	local flipLay = (frame.posture == "lay") and (bodyDir == 0 or bodyDir == 4 or bodyDir == 5 or bodyDir == 6)
 
 	for _, part in PART_KEYS do
 		local img = self._layers[part]
@@ -650,13 +660,23 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 			img.Visible = false
 		else
 			local tint = partTint(self, part)
-			local rect = RealV7SpriteCache.applySprite(img, "avatars", spriteKey, tint)
+			local rect = RealV7SpriteCache.getRect("avatars", spriteKey)
 			if rect ~= nil then
 				local extraY = if part == "ey" then frame.eyeYFix else 0
-				img.Position = UDim2.fromOffset(
-					math.round(-rect.ax * zoom),
-					math.round((-rect.ay + extraY) * zoom)
-				)
+				if flipLay then
+					RealV7SpriteCache.applyAtlasRect(img, "avatars", rect.x + rect.w, rect.y, -rect.w, rect.h, tint)
+					local mirroredAx = rect.w - rect.ax
+					img.Position = UDim2.fromOffset(
+						math.round(-mirroredAx * zoom),
+						math.round((-rect.ay + extraY) * zoom)
+					)
+				else
+					RealV7SpriteCache.applySprite(img, "avatars", spriteKey, tint)
+					img.Position = UDim2.fromOffset(
+						math.round(-rect.ax * zoom),
+						math.round((-rect.ay + extraY) * zoom)
+					)
+				end
 				img.Size = UDim2.fromOffset(math.round(rect.w * zoom), math.round(rect.h * zoom))
 				img.ZIndex = baseZIndex + (zRank[part] or 5)
 				img.Visible = true
@@ -668,28 +688,39 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 
 	local headTopY = if frame.posture == "sit" then -74 else if frame.posture == "lay" then -44 else -92
 
-	-- Idle Zzz floating label
-	self._zzzLabel.Visible = frame.isIdleSleep
-	if frame.isIdleSleep then
-		local zBob = math.floor(math.sin(self._animTick * 0.4) * 3) * zoom
-		self._zzzLabel.Position = UDim2.fromOffset(10 * zoom, (headTopY - 6) * zoom + zBob)
-		self._zzzLabel.ZIndex = baseZIndex + 16
-	end
+	-- 2005 Human Class EX.ls sleeps via closed `eyb` eyes (no modern floating GothamBold Zzz text)
+	self._zzzLabel.Visible = false
 
-	-- Real 2005 Habbo 4-frame spinning orange selection arrow (`puppet_hilite_0..3`) above head!
+	-- Real 2005 Habbo directional orange selection arrow (`hh_room.cst` Select Arrow Class.ls:85-109):
+	-- tdir = [0, 1, 2, 3, 2, 1, 0, 3][bodyDir + 1], flipH when bodyDir >= 4, sinusoidal bob, overlay locZ!
 	if self.selected then
-		local spinFrame = math.floor(self._animTick * 1.4) % 4
-		local arrowKey = "puppet_hilite_" .. tostring(spinFrame)
-		local arrowRect = RealV7SpriteCache.applySprite(self._selectArrow, "ui_chrome", arrowKey)
+		local arrowDirMap = { 0, 1, 2, 3, 2, 1, 0, 3 }
+		local arrowDir = arrowDirMap[bodyDir + 1] or 0
+		local flipArrow = (bodyDir >= 4)
+		local arrowKey = "puppet_hilite_" .. tostring(arrowDir)
+		local arrowRect = RealV7SpriteCache.getRect("ui_chrome", arrowKey)
 		local aw = if arrowRect ~= nil then arrowRect.w else 30
 		local ah = if arrowRect ~= nil then arrowRect.h else 42
-		local arrowBob = math.floor(math.sin(self._animTick * 0.7) * 2) * zoom
+		if arrowRect ~= nil and flipArrow then
+			RealV7SpriteCache.applyAtlasRect(
+				self._selectArrow,
+				"ui_chrome",
+				arrowRect.x + arrowRect.w,
+				arrowRect.y,
+				-arrowRect.w,
+				arrowRect.h
+			)
+		else
+			RealV7SpriteCache.applySprite(self._selectArrow, "ui_chrome", arrowKey)
+		end
+		local animCntr = (math.floor(self._animTick * 2) * 4) % 32
+		local arrowBob = math.round(-8 * math.sin(animCntr / 10)) * zoom
 		self._selectArrow.Size = UDim2.fromOffset(math.round(aw * zoom), math.round(ah * zoom))
 		self._selectArrow.Position = UDim2.fromOffset(
 			math.round(-aw * 0.5 * zoom),
 			math.round((headTopY - ah + 6) * zoom) + arrowBob
 		)
-		self._selectArrow.ZIndex = baseZIndex + 17
+		self._selectArrow.ZIndex = DepthSortEngine.overlayZIndex(10)
 	end
 end
 

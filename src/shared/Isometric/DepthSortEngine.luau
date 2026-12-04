@@ -52,7 +52,7 @@ function DepthSortEngine.floorZIndex(x: number, y: number, subLayer: number?): n
 end
 
 function DepthSortEngine.wallZIndex(x: number, y: number, subLayer: number?): number
-	return Constants.Z_BANDS.WALL_MIN + (x + y) * 16 + (subLayer or 0)
+	return Constants.Z_BANDS.WALL_MIN + (x + y) * 64 + (subLayer or 0)
 end
 
 function DepthSortEngine.wallItemZIndex(x: number, y: number, subLayer: number?): number

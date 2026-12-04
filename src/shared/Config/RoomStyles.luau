@@ -132,9 +132,9 @@ local WallStyles: { [string]: WallStyleDef } = {
 	["201"] = table.freeze({
 		id = "201",
 		name = "Classic Plaster",
-		description = "Default 2005 Habbo neutral grey-blue plaster.",
+		description = "Default 2005 Habbo neutral grey-blue plaster (hh_room_private.cst wallpattern_plain 201).",
 		wallPattern = "solid" :: WallPattern,
-		rightRGB = table.freeze({ 185, 188, 203 }),
+		rightRGB = table.freeze({ 188, 191, 206 }),
 		topRGB = table.freeze({ 108, 110, 120 }),
 		trimRGB = table.freeze({ 90, 92, 104 }),
 	}),
@@ -342,7 +342,7 @@ local RAW_WALL_GROUPS: { RawWallGroupSpec } = {
 		wallPattern = "solid",
 		previewKind = "plain",
 		colors = {
-			{ id = "201", name = "Classic Plaster", rgb = { 185, 188, 203 } },
+			{ id = "201", name = "Classic Plaster", rgb = { 188, 191, 206 } },
 			{ id = "w_plain_202", name = "Slate Blue", rgb = { 120, 126, 156 } },
 			{ id = "w_plain_203", name = "Lavender", rgb = { 222, 199, 255 } },
 			{ id = "w_plain_204", name = "Blush Pink", rgb = { 255, 200, 200 } },

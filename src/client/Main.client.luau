@@ -783,11 +783,6 @@ toolbar = Toolbar.new(viewport, {
 		local nextZoom = renderer:toggleZoom()
 		toolbar:setZoomLabel(nextZoom)
 	end,
-	onToggleSound = function(): boolean
-		local muted = sfx:toggleMute()
-		toolbar:showNotice(if muted then "Sound effects muted" else "Sound effects enabled")
-		return muted
-	end,
 	onSendChat = function(text: string, mode: "CHAT" | "SHOUT" | "WHISPER", whisperTargetUserId: number?)
 		if currentRoomId ~= nil then
 			local cmd = ChatLogic.parseCommand(text)

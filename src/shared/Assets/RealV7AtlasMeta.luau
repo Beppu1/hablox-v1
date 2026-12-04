@@ -35,6 +35,13 @@ local Atlases: { [string]: { [string]: SpriteRect } } = {
 		["hv_taxi_nw"] = r(293, 438, 21, 16, 0, 0),
 		["hv_taxi_e"] = r(318, 438, 22, 11, 0, 0),
 		["hv_taxi_w"] = r(344, 438, 22, 11, 0, 0),
+		["hotel_flags1"] = r(374, 438, 20, 14, 10, 14),
+		["hotel_flags2"] = r(396, 438, 20, 14, 10, 14),
+		["hotel_flags3"] = r(418, 438, 20, 14, 10, 14),
+		["hotel_flags4"] = r(440, 438, 20, 14, 10, 14),
+		["hotel_flags5"] = r(462, 438, 18, 14, 10, 14),
+		["hotel_flags6"] = r(482, 438, 19, 14, 10, 14),
+		["corner_element_shadow"] = r(2, 476, 177, 122, 0, -57),
 	}),
 	room_arch = freezeAtlas({
 		["floor_top_plain"] = r(2, 2, 64, 32, 32, 16),

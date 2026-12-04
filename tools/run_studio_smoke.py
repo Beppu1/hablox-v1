@@ -833,16 +833,42 @@ do
 	assert(hBoot ~= nil and hBoot.Visible and hBoot.ZIndex > hvBoot.ZIndex, "HotelView Help (?) button did not open Habbo Help window above HotelView!")
 	hvBoot:FindFirstChild("HotelHelpBtn", true).MouseButton1Click:_fire()
 
-	-- Enter Welcome Lounge from Hotel View (clicking Hotel front doorway hotspot!)
-	local enterDoor = hvBoot:FindFirstChild("EnterWelcomeBtn", true)
-	assert(enterDoor ~= nil, "HotelView EnterWelcomeBtn front-door hotspot missing!")
-	enterDoor.MouseButton1Click:_fire()
+	-- Stage 1 authenticity checks: no EnterWelcomeBtn doorway hotspot & no floating TopHeaderBar!
+	assert(hvBoot:FindFirstChild("EnterWelcomeBtn", true) == nil, "Anachronistic EnterWelcomeBtn hotspot must not exist!")
+	assert(vp:FindFirstChild("TopHeaderBar") == nil, "Anachronistic TopHeaderBar must not exist!")
+	assert(hvBoot:FindFirstChild("HabboCornerRibbonShadow") ~= nil, "HotelView HabboCornerRibbonShadow (corner_element_shadow) missing!")
+	local flagsSpr = hvBoot:FindFirstChild("HotelFlags", true)
+	assert(flagsSpr ~= nil, "HotelView HotelFlags animated roof flags missing!")
+	local flagOffBefore = flagsSpr.ImageRectOffset
+	for _ = 1, 10 do
+		renderSteppedSig:_fire(1 / 60)
+	end
+	assert(flagsSpr.ImageRectOffset.X ~= flagOffBefore.X or flagsSpr.ImageRectOffset.Y ~= flagOffBefore.Y, "HotelFlags did not animate across frames!")
+	for _ = 1, 80 do
+		renderSteppedSig:_fire(1 / 60)
+	end
+	assert(hvBoot:FindFirstChild("EntryShutterTop").Visible == false and hvBoot:FindFirstChild("EntryShutterBottom").Visible == false,
+		"Entry shutters did not complete and hide after Hotel View reveal!")
+	assert(hvBoot:FindFirstChild("HabboCornerRibbon").Position.Y.Offset == 0, "animSign did not settle corner_element at y=0!")
+	assert(hvBoot:FindFirstChild("HabboCornerRibbonShadow").Position.Y.Offset == 57, "animSign did not settle corner_element_shadow at y=57!")
+
+	-- Enter Welcome Lounge authentically via Hotel Navigator (Lounges & Clubs -> Welcome Lounge -> Go!)
+	if not navBoot.Visible then
+		hvBoot:FindFirstChild("HotelNavBtn", true).MouseButton1Click:_fire()
+	end
+	local wlRowEnter = navBoot:FindFirstChild("PubRoom_pub_welcome_lounge", true)
+	if wlRowEnter == nil then
+		navBoot:FindFirstChild("Cat_lounges", true).MouseButton1Click:_fire()
+		wlRowEnter = navBoot:FindFirstChild("PubRoom_pub_welcome_lounge", true)
+	end
+	assert(wlRowEnter ~= nil and wlRowEnter:FindFirstChild("GoBtn") ~= nil, "Welcome Lounge GoBtn missing in Navigator!")
+	wlRowEnter:FindFirstChild("GoBtn").MouseButton1Click:_fire()
 	for _ = 1, 8 do
 		heartbeatSig:_fire(1 / 60)
 		renderSteppedSig:_fire(1 / 60)
 	end
 	assert(stage.Visible == true and hvBoot.Visible == false and toolbar.Visible == true,
-		"Failed to transition cleanly from Hotel View boot into Welcome Lounge!")
+		"Failed to transition cleanly from Hotel View boot into Welcome Lounge via Navigator!")
 
 	-- Verify exact hover yellow outline + click-to-tile accuracy in Welcome Lounge (with REAL Studio -58px GuiInset!)
 	do
@@ -1000,13 +1026,7 @@ modeBtn.MouseButton1Click:_fire()
 optSay.MouseButton1Click:_fire()
 assert(modeTxt.Text == "Say", "Mode dropdown did not switch back to Say!")
 assert(modeTxt:FindFirstChild("_VolterGlyphs") ~= nil, "Volter (Goldfish) glyph renderer did not attach to bottom bar ModeText!")
-local topHdrCtrl = vp:FindFirstChild("TopHeaderBar")
-assert(topHdrCtrl ~= nil, "TopHeaderBar corner utility cluster missing!")
-local zoomBtn = topHdrCtrl:FindFirstChild("HeaderZoomBtn", true)
-assert(zoomBtn ~= nil, "HeaderZoomBtn missing!")
-zoomBtn.MouseButton1Click:_fire()
-for _ = 1, 5 do renderSteppedSig:_fire(1 / 60) end
-zoomBtn.MouseButton1Click:_fire()
+assert(vp:FindFirstChild("TopHeaderBar") == nil, "Anachronistic TopHeaderBar must remain absent in rooms!")
 
 -- Milestone 4 Live Verification: Purse starting 200c -> Daily +50c -> Voucher HABLOX2005 (+100c) -> 350c!
 do
@@ -1039,15 +1059,28 @@ do
 	assert(bd ~= nil and bd.ImageContent ~= nil, "HabboUKBackdrop missing EditableImage content!")
 	print("OK: Hotel View verified visible with 720x434 Habbo UK EditableImage backdrop!")
 
-	-- Re-enter Welcome Lounge from Hotel View button!
-	local enterBtn = hv:FindFirstChild("EnterWelcomeBtn", true)
-	assert(enterBtn ~= nil, "HotelView EnterWelcomeBtn missing!")
-	enterBtn.MouseButton1Click:_fire()
+	-- Re-enter Welcome Lounge authentically from Hotel Navigator!
+	local navRe = vp:FindFirstChild("Win_navigator", true)
+	assert(navRe ~= nil, "Win_navigator missing on Hotel View return!")
+	if not navRe.Visible then
+		hv:FindFirstChild("HotelNavBtn", true).MouseButton1Click:_fire()
+	end
+	local tabPubRe = navRe:FindFirstChild("TabPublicSpaces", true)
+	if tabPubRe ~= nil then
+		tabPubRe.MouseButton1Click:_fire()
+	end
+	local wlRowRe = navRe:FindFirstChild("PubRoom_pub_welcome_lounge", true)
+	if wlRowRe == nil then
+		navRe:FindFirstChild("Cat_lounges", true).MouseButton1Click:_fire()
+		wlRowRe = navRe:FindFirstChild("PubRoom_pub_welcome_lounge", true)
+	end
+	assert(wlRowRe ~= nil and wlRowRe:FindFirstChild("GoBtn") ~= nil, "Navigator Welcome Lounge GoBtn missing on re-entry!")
+	wlRowRe:FindFirstChild("GoBtn").MouseButton1Click:_fire()
 	for _ = 1, 5 do
 		heartbeatSig:_fire(1 / 60)
 		renderSteppedSig:_fire(1 / 60)
 	end
-	assert(stage.Visible == true and hv.Visible == false, "Failed to re-enter Welcome Lounge from Hotel View!")
+	assert(stage.Visible == true and hv.Visible == false, "Failed to re-enter Welcome Lounge from Hotel View via Navigator!")
 	assert(hv:FindFirstChild("SkyCloud_1", true) ~= nil, "M5 HotelView drifting cloud missing!")
 end
 
@@ -1091,14 +1124,7 @@ do
 	print("OK: Milestone 5 live checks (Lodge/Candy/Rares tabs, RoomTransition, HotelView clouds, Frank NPC bot reply) verified!")
 
 	-- 1:1 Authentic Habbo Shockwave Overhaul live checks!
-	local topHdr = vp:FindFirstChild("TopHeaderBar")
-	assert(topHdr ~= nil, "Corner TopHeaderBar utility cluster missing!")
-	local hdrSoundBtn = topHdr:FindFirstChild("HeaderSoundBtn", true)
-	assert(hdrSoundBtn ~= nil, "HeaderSoundBtn missing!")
-	hdrSoundBtn.MouseButton1Click:_fire()
-	assert(hdrSoundBtn.Text == "SFX: OFF", "TopHeaderBar SFX mute toggle did not update to SFX: OFF!")
-	hdrSoundBtn.MouseButton1Click:_fire()
-	assert(hdrSoundBtn.Text == "SFX: ON", "TopHeaderBar SFX unmute toggle did not update to SFX: ON!")
+	assert(vp:FindFirstChild("TopHeaderBar") == nil, "Anachronistic TopHeaderBar must not exist!")
 	local infoBadgeBtn = infoStand:FindFirstChild("Badges", true)
 	assert(infoBadgeBtn ~= nil, "InfoStand Badges button missing!")
 	infoBadgeBtn.MouseButton1Click:_fire()
@@ -1153,7 +1179,6 @@ do
 	local wardWin = vp:FindFirstChild("Win_wardrobe", true)
 	assert(wardWin ~= nil and wardWin:FindFirstChild("InfoPlate", true) ~= nil, "1:1 Wardrobe real V7 avatar + info_plate missing!")
 	local handWin = vp:FindFirstChild("Win_hand", true)
-	local topHdr = vp:FindFirstChild("TopHeaderBar")
 	assert(handWin ~= nil and handWin:FindFirstChild("GiantHandSprite", true) ~= nil, "1:1 Giant Hand sprite missing!")
 	assert(handWin.ClipsDescendants == true and handWin.AnchorPoint.X == 1 and handWin.AnchorPoint.Y == 0, "1:1 Giant Hand must be clipped and anchored flush top-right!")
 	local slideFrame = handWin:FindFirstChild("HandSlideFrame", true)
@@ -1168,7 +1193,6 @@ do
 	assert(handWin.Visible == false, "1:1 Giant Hand did not retract to closed state!")
 	clickBtn("HandBtn")
 	assert(handWin.Visible == true, "1:1 Giant Hand did not start pop-out on HandBtn click!")
-	assert(topHdr.Position.X.Offset == -408, "TopHeaderBar did not yield left of Giant Hand!")
 	for _ = 1, 6 do renderSteppedSig:_fire(1 / 60) end
 	local midX, midY = slideFrame.Position.X.Offset, slideFrame.Position.Y.Offset
 	assert(midX > 0 and midX < 230 and midY < 0 and midY > -115, string.format("1:1 Giant Hand not mid-diagonal slide: (%d,%d)", midX, midY))
@@ -1177,7 +1201,6 @@ do
 	assert(handItems.Visible == true and handBtns.Visible == true, "1:1 Giant Hand items & [<<<][>>>][Close] buttons not revealed after pop-out!")
 	closeHandBtn.MouseButton1Click:_fire()
 	assert(handBtns.Visible == false, "1:1 Giant Hand buttons must hide immediately on Close!")
-	assert(topHdr.Position.X.Offset == -108, "TopHeaderBar did not restore to top-right on Hand Close!")
 	for _ = 1, 25 do renderSteppedSig:_fire(1 / 60) end
 	assert(handWin.Visible == false, "1:1 Giant Hand did not hide after full retraction!")
 end

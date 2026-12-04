@@ -29,7 +29,6 @@ local ClassicTheme = require("./ClassicTheme")
 local RealV7SpriteCache = require("../Render/RealV7SpriteCache")
 
 export type HotelViewCallbacks = {
-	onEnterWelcomeLounge: () -> (),
 	onOpenNavigator: () -> (),
 	onOpenConsole: (() -> ())?,
 	onOpenPurse: (() -> ())?,
@@ -40,6 +39,7 @@ export type HotelViewCallbacks = {
 
 export type HotelViewInstance = {
 	setVisible: (self: HotelViewInstance, visible: boolean) -> (),
+	playEntryAnimation: (self: HotelViewInstance) -> (),
 	setHotelStats: (self: HotelViewInstance, totalUsers: number, roomCount: number) -> (),
 	setPlayerInfo: (
 		self: HotelViewInstance,
@@ -92,13 +92,33 @@ type HotelViewState = {
 	_rightCloudClip: Frame,
 	_bgArt: ImageLabel,
 	_rightTiles: { ImageLabel },
-	_doorHotspot: TextButton,
+	_flagsSprite: ImageLabel,
+	_flagFrame: number,
+	_flagAccum: number,
+	_cornerRibbon: ImageLabel,
+	_cornerShadow: ImageLabel,
+	_blackBar: Frame,
+	_shutterTop: Frame,
+	_shutterBottom: Frame,
+	_entryPhase: "idle" | "delay" | "shutter" | "sign",
+	_entryElapsed: number,
+	_entryTickAccum: number,
+	_signY: number,
+	_barSlideOffset: number,
 	_headPortrait: Frame,
 	_nameLabel: TextLabel,
+	_missionLabel: TextLabel,
+	_conIco: ImageLabel,
 	_creditsLine: TextLabel,
 	_msgLine1: TextLabel,
+	_msgLine1Underline: Frame,
 	_msgLine2: TextLabel,
+	_msgLine2Underline: Frame,
 	_hcLine2: TextLabel,
+	_unreadPMs: number,
+	_friendRequests: number,
+	_msgFlashAccum: number,
+	_msgFlashLit: boolean,
 	_clouds: { CloudItem },
 	_vehicles: { VehicleItem },
 	_scale: number,
@@ -113,15 +133,36 @@ local HotelView = {}
 HotelView.__index = HotelView
 
 local HV_Z = 550000 -- Strictly below InfoStand (580000) & WindowManager floating windows (601000+)!
-local TOP_BAR_H = 52
-local BOT_BAR_H = 56
+local TOP_BAR_H = 54 -- hh_entry_uk.cst entry.visual `box_top` height = 54
+local BOT_BAR_H = 54 -- hh_entry.cst entry_bar.window rect [0, 486, 720, 540] => height = 54
 local BACKDROP_W = 720
 local BACKDROP_H = 434
 local RIGHT_EXT_W = 300
 local SKY_SPLIT_X = 331 -- Exact x column where #84CCE8 left sky meets #6FAECA right sky
 
 local WHITE = Color3.fromRGB(255, 255, 255)
-local HOVER_GOLD = Color3.fromRGB(255, 204, 51)
+local MSG_FLASH_SEC = 0.50 -- Entry Interface Class.ls: createTimeout(#flash_messenger_icon, 500, ...)
+local TEMPO_HZ = 24 -- fuse_client.cst System Props: system.tempo = 24
+local FLAG_STEP_SEC = 1 / 12 -- Entry Interface Class.ls `prepare`: pAnimUpdate toggles every frame (24Hz / 2 = 12Hz)
+local FLAG_X = 53 -- entry.visual locH=63 - hotel_flags regPointX=10
+local FLAG_Y = 173 -- entry.visual locV=390 - V_OFF(203) - hotel_flags regPointY=14
+local FLAG_H = 14
+local FLAG_KEYS: { string } = {
+	"hotel_flags1",
+	"hotel_flags2",
+	"hotel_flags3",
+	"hotel_flags4",
+	"hotel_flags5",
+	"hotel_flags6",
+}
+local FLAG_WIDTHS: { number } = { 20, 20, 20, 20, 18, 19 }
+local SHADOW_REG_Y = 57 -- hh_entry_uk.cst corner_element_shadow regPointY = -57 => top-left y = signY + 57
+local SHUTTER_DELAY_SEC = 0.50 -- Entry Interface Class.ls: me.delay(500, #addAnimTask, #openView)
+local SHUTTER_OPEN_SEC = 0.50 -- Entry Interface Class.ls: pViewMaxTime = 500
+local SIGN_START_Y = -150 -- entry.visual rect top = -150; animSign moves +30px/frame to 0
+local SIGN_STEP_PX = 30
+local BAR_START_OFFSET = 50 -- Entry Interface Class.ls: entry_bar.window created at y=535, moves -5px/frame to y=485
+local BAR_STEP_PX = 5
 
 local function rgbColor(t: { number }): Color3
 	return Color3.fromRGB(t[1], t[2], t[3])
@@ -262,9 +303,10 @@ local function updateSceneLayout(self: HotelViewState)
 		syncVehicleTransform(self, v)
 	end
 
-	-- Keep clickable front-door hotspot aligned over the Hotel's red front entrance awning!
-	self._doorHotspot.Position = UDim2.fromOffset(bgX + 214 * scale, bgY + 372 * scale)
-	self._doorHotspot.Size = UDim2.fromOffset(48 * scale, 46 * scale)
+	-- Keep animated UK roof flags locked to exact entry.visual flagpole anchor (63-10, 390-203-14)
+	local fw = FLAG_WIDTHS[self._flagFrame] or 20
+	self._flagsSprite.Position = UDim2.fromOffset(bgX + FLAG_X * scale, bgY + FLAG_Y * scale)
+	self._flagsSprite.Size = UDim2.fromOffset(fw * scale, FLAG_H * scale)
 end
 
 function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelViewInstance
@@ -460,25 +502,34 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		})
 	end
 
-	-- Interactive Hotel Front Door hotspot (clicking the Hotel's red entrance awning enters Welcome Lounge!)
-	local doorHotspot = Instance.new("TextButton")
-	doorHotspot.Name = "EnterWelcomeBtn"
-	doorHotspot.Text = ""
-	doorHotspot.AutoButtonColor = false
-	doorHotspot.BackgroundTransparency = 1
-	doorHotspot.BorderSizePixel = 0
-	doorHotspot.Size = UDim2.fromOffset(48, 46)
-	doorHotspot.Position = UDim2.fromOffset(214, 372)
-	doorHotspot.ZIndex = HV_Z + 5
-	doorHotspot.Parent = sceneBand
-
-	doorHotspot.MouseButton1Click:Connect(function()
-		callbacks.onEnterWelcomeLounge()
-	end)
+	-- Animated UK Hotel roof flags (`hotel_flags1..6`, 12Hz memberSwap per Entry Interface Class.ls)
+	local flagsSprite = Instance.new("ImageLabel")
+	flagsSprite.Name = "HotelFlags"
+	flagsSprite.BackgroundTransparency = 1
+	flagsSprite.BorderSizePixel = 0
+	flagsSprite.ScaleType = Enum.ScaleType.Stretch
+	flagsSprite.ResampleMode = Enum.ResamplerMode.Pixelated
+	flagsSprite.Position = UDim2.fromOffset(FLAG_X, FLAG_Y)
+	flagsSprite.Size = UDim2.fromOffset(FLAG_WIDTHS[1], FLAG_H)
+	flagsSprite.ZIndex = HV_Z + 4
+	RealV7SpriteCache.applySprite(flagsSprite, "hotel_view", "hotel_flags1")
+	flagsSprite.Parent = sceneBand
 
 	-- =========================================================================
-	-- 3. ICONIC TOP-LEFT YELLOW DIAGONAL `HABBO HOTEL` CORNER RIBBON (182x168 at 0,0)
+	-- 3. TOP-LEFT YELLOW `HABBO HOTEL` CORNER RIBBON + 20% SHADOW (`entry_sign` / `entry_sign_sd`)
 	-- =========================================================================
+	local cornerShadow = Instance.new("ImageLabel")
+	cornerShadow.Name = "HabboCornerRibbonShadow"
+	cornerShadow.Size = UDim2.fromOffset(177, 122)
+	cornerShadow.Position = UDim2.fromOffset(0, SHADOW_REG_Y)
+	cornerShadow.BackgroundTransparency = 1
+	cornerShadow.BorderSizePixel = 0
+	cornerShadow.ImageTransparency = 0.80 -- entry.visual: #ink: 41, #blend: 20
+	cornerShadow.ResampleMode = Enum.ResamplerMode.Pixelated
+	cornerShadow.ZIndex = HV_Z + 5
+	RealV7SpriteCache.applySprite(cornerShadow, "hotel_view", "corner_element_shadow")
+	cornerShadow.Parent = root
+
 	local cornerRibbon = Instance.new("ImageLabel")
 	cornerRibbon.Name = "HabboCornerRibbon"
 	cornerRibbon.Size = UDim2.fromOffset(182, 168)
@@ -489,6 +540,27 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	cornerRibbon.ZIndex = HV_Z + 6
 	RealV7SpriteCache.applySprite(cornerRibbon, "ui_chrome", "corner_element")
 	cornerRibbon.Parent = root
+
+	-- Vertical reveal shutter panels (`box_top` / `box_bottom` per entry.visual + Entry Interface Class.ls)
+	local shutterTop = Instance.new("Frame")
+	shutterTop.Name = "EntryShutterTop"
+	shutterTop.Size = UDim2.new(1, 0, 0.5, 0)
+	shutterTop.Position = UDim2.fromOffset(0, 0)
+	shutterTop.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	shutterTop.BorderSizePixel = 0
+	shutterTop.Visible = false
+	shutterTop.ZIndex = HV_Z + 12
+	shutterTop.Parent = root
+
+	local shutterBottom = Instance.new("Frame")
+	shutterBottom.Name = "EntryShutterBottom"
+	shutterBottom.Size = UDim2.new(1, 0, 0.5, 0)
+	shutterBottom.Position = UDim2.new(0, 0, 0.5, 0)
+	shutterBottom.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+	shutterBottom.BorderSizePixel = 0
+	shutterBottom.Visible = false
+	shutterBottom.ZIndex = HV_Z + 12
+	shutterBottom.Parent = root
 
 	-- =========================================================================
 	-- 4. EXACT 1:1 `image-11.png` 56PX PURE-BLACK BOTTOM DOCK (`HotelBlackBar`)
@@ -523,26 +595,40 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	headPortrait.ZIndex = HV_Z + 8
 	headPortrait.Parent = profileZone
 
+	-- `entry_bar.window`: 3 stacked lines at locH=49 (locV=9 name, locV=21 mission, locV=33 underlined update link)
 	local nameLabel = ClassicTheme.createLabel(
 		profileZone,
 		"PlayerName",
 		"Habbo",
-		UDim2.fromOffset(142, 14),
-		UDim2.fromOffset(42, 6),
-		11,
+		UDim2.fromOffset(147, 11),
+		UDim2.fromOffset(42, 5),
+		10,
 		false,
 		WHITE,
 		Enum.TextXAlignment.Left
 	)
 	nameLabel.ZIndex = HV_Z + 8
 
+	local missionLabel = ClassicTheme.createLabel(
+		profileZone,
+		"PlayerMission",
+		"",
+		UDim2.fromOffset(147, 11),
+		UDim2.fromOffset(42, 17),
+		10,
+		false,
+		WHITE,
+		Enum.TextXAlignment.Left
+	)
+	missionLabel.ZIndex = HV_Z + 8
+
 	local updateIdLabel = ClassicTheme.createLabel(
 		profileZone,
 		"UpdateIdLink",
 		"Update My Habbo ID >>",
-		UDim2.fromOffset(144, 14),
-		UDim2.fromOffset(42, 26),
-		11,
+		UDim2.fromOffset(147, 11),
+		UDim2.fromOffset(42, 29),
+		10,
 		false,
 		WHITE,
 		Enum.TextXAlignment.Left
@@ -552,31 +638,23 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	local updateIdUnderline = Instance.new("Frame")
 	updateIdUnderline.Name = "UpdateIdUnderline"
 	updateIdUnderline.Size = UDim2.fromOffset(115, 1)
-	updateIdUnderline.Position = UDim2.fromOffset(42, 39)
+	updateIdUnderline.Position = UDim2.fromOffset(42, 41)
 	updateIdUnderline.BackgroundColor3 = WHITE
 	updateIdUnderline.BorderSizePixel = 0
 	updateIdUnderline.ZIndex = HV_Z + 8
 	updateIdUnderline.Parent = profileZone
 
-	profileZone.MouseEnter:Connect(function()
-		updateIdLabel.TextColor3 = HOVER_GOLD
-		updateIdUnderline.BackgroundColor3 = HOVER_GOLD
-	end)
-	profileZone.MouseLeave:Connect(function()
-		updateIdLabel.TextColor3 = WHITE
-		updateIdUnderline.BackgroundColor3 = WHITE
-	end)
 	profileZone.MouseButton1Click:Connect(function()
 		if callbacks.onOpenWardrobe ~= nil then
 			callbacks.onOpenWardrobe()
 		end
 	end)
 
-	-- Element 2 (~28.5%): Yellow Console PDA (`icon_console`) + "0 New Message(s)" / "0 Friend Request(s)"
+	-- Element 2 (~28.5%): Console PDA (`mes_dark_icon` default, `mes_lite_icon` flashing 500ms on unread PMs)
 	local consoleZone = Instance.new("TextButton")
 	consoleZone.Name = "HotelConsoleZone"
 	consoleZone.Size = UDim2.fromOffset(146, 48)
-	consoleZone.Position = UDim2.new(0.285, 0, 0, 4)
+	consoleZone.Position = UDim2.new(0.285, 0, 0, 3)
 	consoleZone.BackgroundTransparency = 1
 	consoleZone.BorderSizePixel = 0
 	consoleZone.AutoButtonColor = false
@@ -587,58 +665,70 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	local conIco = Instance.new("ImageLabel")
 	conIco.Name = "ConsoleIcon"
 	conIco.Size = UDim2.fromOffset(20, 35)
-	conIco.Position = UDim2.fromOffset(0, 7)
+	conIco.Position = UDim2.fromOffset(0, 6)
 	conIco.BackgroundTransparency = 1
 	conIco.ResampleMode = Enum.ResamplerMode.Pixelated
 	conIco.ZIndex = HV_Z + 8
-	RealV7SpriteCache.applySprite(conIco, "ui_chrome", "icon_console")
+	RealV7SpriteCache.applySprite(conIco, "ui_chrome", "icon_console_dark")
 	conIco.Parent = consoleZone
 
 	local msgLine1 = ClassicTheme.createLabel(
 		consoleZone,
 		"HotelMsgLine1",
 		"0 New Message(s)",
-		UDim2.fromOffset(120, 14),
-		UDim2.fromOffset(26, 10),
-		11,
+		UDim2.fromOffset(120, 11),
+		UDim2.fromOffset(26, 14),
+		10,
 		false,
 		WHITE,
 		Enum.TextXAlignment.Left
 	)
 	msgLine1.ZIndex = HV_Z + 8
 
+	local msgLine1Underline = Instance.new("Frame")
+	msgLine1Underline.Name = "HotelMsgLine1Underline"
+	msgLine1Underline.Size = UDim2.fromOffset(92, 1)
+	msgLine1Underline.Position = UDim2.fromOffset(26, 25)
+	msgLine1Underline.BackgroundColor3 = WHITE
+	msgLine1Underline.BorderSizePixel = 0
+	msgLine1Underline.Visible = false
+	msgLine1Underline.ZIndex = HV_Z + 8
+	msgLine1Underline.Parent = consoleZone
+
 	local msgLine2 = ClassicTheme.createLabel(
 		consoleZone,
 		"HotelMsgLine2",
 		"0 Friend Request(s)",
-		UDim2.fromOffset(120, 14),
-		UDim2.fromOffset(26, 25),
-		11,
+		UDim2.fromOffset(120, 11),
+		UDim2.fromOffset(26, 26),
+		10,
 		false,
 		WHITE,
 		Enum.TextXAlignment.Left
 	)
 	msgLine2.ZIndex = HV_Z + 8
 
-	consoleZone.MouseEnter:Connect(function()
-		msgLine1.TextColor3 = HOVER_GOLD
-		msgLine2.TextColor3 = HOVER_GOLD
-	end)
-	consoleZone.MouseLeave:Connect(function()
-		msgLine1.TextColor3 = WHITE
-		msgLine2.TextColor3 = WHITE
-	end)
+	local msgLine2Underline = Instance.new("Frame")
+	msgLine2Underline.Name = "HotelMsgLine2Underline"
+	msgLine2Underline.Size = UDim2.fromOffset(98, 1)
+	msgLine2Underline.Position = UDim2.fromOffset(26, 37)
+	msgLine2Underline.BackgroundColor3 = WHITE
+	msgLine2Underline.BorderSizePixel = 0
+	msgLine2Underline.Visible = false
+	msgLine2Underline.ZIndex = HV_Z + 8
+	msgLine2Underline.Parent = consoleZone
+
 	consoleZone.MouseButton1Click:Connect(function()
 		if callbacks.onOpenConsole ~= nil then
 			callbacks.onOpenConsole()
 		end
 	end)
 
-	-- Element 3 (~49.5%): Leather Purse (`icon_purse`) + "200 Credits" / underlined "How to get?"
+	-- Element 3 (~49.5%): Leather Purse (`icon_purse`) + "200 Credits" / underlined "How To get?"
 	local purseZone = Instance.new("TextButton")
 	purseZone.Name = "HotelPurseZone"
 	purseZone.Size = UDim2.fromOffset(122, 48)
-	purseZone.Position = UDim2.new(0.495, 0, 0, 4)
+	purseZone.Position = UDim2.new(0.495, 0, 0, 3)
 	purseZone.BackgroundTransparency = 1
 	purseZone.BorderSizePixel = 0
 	purseZone.AutoButtonColor = false
@@ -649,7 +739,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	local purseIco = Instance.new("ImageLabel")
 	purseIco.Name = "PurseIcon"
 	purseIco.Size = UDim2.fromOffset(27, 31)
-	purseIco.Position = UDim2.fromOffset(0, 9)
+	purseIco.Position = UDim2.fromOffset(0, 8)
 	purseIco.BackgroundTransparency = 1
 	purseIco.ResampleMode = Enum.ResamplerMode.Pixelated
 	purseIco.ZIndex = HV_Z + 8
@@ -660,9 +750,9 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		purseZone,
 		"HotelCreditsText",
 		"200 Credits",
-		UDim2.fromOffset(88, 14),
-		UDim2.fromOffset(33, 10),
-		11,
+		UDim2.fromOffset(88, 11),
+		UDim2.fromOffset(33, 14),
+		10,
 		false,
 		WHITE,
 		Enum.TextXAlignment.Left
@@ -673,9 +763,9 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		purseZone,
 		"HowToGetLink",
 		"How To get?",
-		UDim2.fromOffset(88, 14),
-		UDim2.fromOffset(33, 25),
-		11,
+		UDim2.fromOffset(88, 11),
+		UDim2.fromOffset(33, 26),
+		10,
 		false,
 		WHITE,
 		Enum.TextXAlignment.Left
@@ -685,20 +775,12 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	local howToGetUnderline = Instance.new("Frame")
 	howToGetUnderline.Name = "HowToGetUnderline"
 	howToGetUnderline.Size = UDim2.fromOffset(62, 1)
-	howToGetUnderline.Position = UDim2.fromOffset(33, 38)
+	howToGetUnderline.Position = UDim2.fromOffset(33, 37)
 	howToGetUnderline.BackgroundColor3 = WHITE
 	howToGetUnderline.BorderSizePixel = 0
 	howToGetUnderline.ZIndex = HV_Z + 8
 	howToGetUnderline.Parent = purseZone
 
-	purseZone.MouseEnter:Connect(function()
-		howToGetLabel.TextColor3 = HOVER_GOLD
-		howToGetUnderline.BackgroundColor3 = HOVER_GOLD
-	end)
-	purseZone.MouseLeave:Connect(function()
-		howToGetLabel.TextColor3 = WHITE
-		howToGetUnderline.BackgroundColor3 = WHITE
-	end)
 	purseZone.MouseButton1Click:Connect(function()
 		if callbacks.onOpenPurse ~= nil then
 			callbacks.onOpenPurse()
@@ -779,14 +861,6 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	)
 	hcLine2.ZIndex = HV_Z + 8
 
-	hcZone.MouseEnter:Connect(function()
-		hcLine1.TextColor3 = HOVER_GOLD
-		hcLine2.TextColor3 = HOVER_GOLD
-	end)
-	hcZone.MouseLeave:Connect(function()
-		hcLine1.TextColor3 = WHITE
-		hcLine2.TextColor3 = WHITE
-	end)
 	hcZone.MouseButton1Click:Connect(function()
 		if callbacks.onOpenBadges ~= nil then
 			callbacks.onOpenBadges()
@@ -828,13 +902,33 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 		_rightCloudClip = rightCloudClip,
 		_bgArt = bgArt,
 		_rightTiles = rightTiles,
-		_doorHotspot = doorHotspot,
+		_flagsSprite = flagsSprite,
+		_flagFrame = 1,
+		_flagAccum = 0,
+		_cornerRibbon = cornerRibbon,
+		_cornerShadow = cornerShadow,
+		_blackBar = blackBar,
+		_shutterTop = shutterTop,
+		_shutterBottom = shutterBottom,
+		_entryPhase = "idle",
+		_entryElapsed = 0,
+		_entryTickAccum = 0,
+		_signY = 0,
+		_barSlideOffset = 0,
 		_headPortrait = headPortrait,
 		_nameLabel = nameLabel,
+		_missionLabel = missionLabel,
+		_conIco = conIco,
 		_creditsLine = creditsLine,
 		_msgLine1 = msgLine1,
+		_msgLine1Underline = msgLine1Underline,
 		_msgLine2 = msgLine2,
+		_msgLine2Underline = msgLine2Underline,
 		_hcLine2 = hcLine2,
+		_unreadPMs = 0,
+		_friendRequests = 0,
+		_msgFlashAccum = 0,
+		_msgFlashLit = false,
 		_clouds = clouds,
 		_vehicles = vehicles,
 		_scale = 1,
@@ -865,11 +959,89 @@ function HotelView.setVisible(self: HotelViewState, visible: boolean)
 	end
 end
 
+local function syncSignPosition(self: HotelViewState)
+	self._cornerRibbon.Position = UDim2.fromOffset(0, self._signY)
+	self._cornerShadow.Position = UDim2.fromOffset(0, self._signY + SHADOW_REG_Y)
+end
+
+local function syncBarSlidePosition(self: HotelViewState)
+	self._blackBar.Position = UDim2.new(0, 0, 1, -BOT_BAR_H + self._barSlideOffset)
+end
+
+function HotelView.playEntryAnimation(self: HotelViewState)
+	self._entryPhase = "delay"
+	self._entryElapsed = 0
+	self._entryTickAccum = 0
+	self._signY = SIGN_START_Y
+	self._barSlideOffset = BAR_START_OFFSET
+	syncSignPosition(self)
+	syncBarSlidePosition(self)
+
+	local absH = self._root.AbsoluteSize.Y
+	local fullH = if absH > 0 then absH else 540
+	local halfH = math.ceil(fullH * 0.5)
+	self._shutterTop.Size = UDim2.new(1, 0, 0, halfH)
+	self._shutterTop.Position = UDim2.fromOffset(0, 0)
+	self._shutterTop.Visible = true
+	self._shutterBottom.Size = UDim2.new(1, 0, 0, fullH - halfH)
+	self._shutterBottom.Position = UDim2.fromOffset(0, halfH)
+	self._shutterBottom.Visible = true
+end
+
 function HotelView.update(self: HotelViewState, dt: number)
 	if not self._root.Visible then
 		return
 	end
 	local safeDt = math.min(dt, 0.1)
+
+	-- Authentic Entry Interface Class.ls choreography: 500ms delay -> 500ms shutter -> animSign (+30px/frame) + bar slide (-5px/frame)
+	if self._entryPhase ~= "idle" or self._barSlideOffset > 0 then
+		self._entryElapsed += safeDt
+		self._entryTickAccum += safeDt
+		local tickSec = 1 / TEMPO_HZ
+		while self._entryTickAccum >= tickSec do
+			self._entryTickAccum -= tickSec
+			if self._barSlideOffset > 0 then
+				self._barSlideOffset = math.max(0, self._barSlideOffset - BAR_STEP_PX)
+				syncBarSlidePosition(self)
+			end
+			if self._entryPhase == "delay" then
+				if self._entryElapsed >= SHUTTER_DELAY_SEC then
+					self._entryPhase = "shutter"
+					self._entryElapsed = 0
+				end
+			elseif self._entryPhase == "shutter" then
+				local absH = self._root.AbsoluteSize.Y
+				local fullH = if absH > 0 then absH else 540
+				local halfH = math.ceil(fullH * 0.5)
+				local frac = math.clamp(self._entryElapsed / SHUTTER_OPEN_SEC, 0, 1)
+				local travel = math.floor(halfH * frac + 0.5)
+				self._shutterTop.Position = UDim2.fromOffset(0, -travel)
+				self._shutterBottom.Position = UDim2.fromOffset(0, halfH + travel)
+				if frac >= 1 then
+					self._shutterTop.Visible = false
+					self._shutterBottom.Visible = false
+					self._entryPhase = "sign"
+				end
+			elseif self._entryPhase == "sign" then
+				self._signY = math.min(0, self._signY + SIGN_STEP_PX)
+				syncSignPosition(self)
+				if self._signY >= 0 then
+					self._entryPhase = "idle"
+				end
+			end
+		end
+	end
+
+	-- 12 Hz animated roof flags (`hotel_flags1..6` per Entry Interface Class.ls `prepare`)
+	self._flagAccum += safeDt
+	if self._flagAccum >= FLAG_STEP_SEC then
+		self._flagAccum -= FLAG_STEP_SEC
+		self._flagFrame = (self._flagFrame % 6) + 1
+		RealV7SpriteCache.applySprite(self._flagsSprite, "hotel_view", FLAG_KEYS[self._flagFrame])
+		local fw = FLAG_WIDTHS[self._flagFrame] or 20
+		self._flagsSprite.Size = UDim2.fromOffset(fw * self._scale, FLAG_H * self._scale)
+	end
 	local rightSpan = math.max(540, self._rightExitX - SKY_SPLIT_X)
 	for _, c in self._clouds do
 		c.localX += c.speedPx * safeDt
@@ -902,16 +1074,45 @@ function HotelView.update(self: HotelViewState, dt: number)
 			syncVehicleTransform(self, v)
 		end
 	end
+	-- Authentic 500ms Console PDA icon flash on unread messages (Entry Interface Class.ls `flashMessengerIcon`)
+	if self._unreadPMs > 0 then
+		self._msgFlashAccum += safeDt
+		if self._msgFlashAccum >= MSG_FLASH_SEC then
+			self._msgFlashAccum -= MSG_FLASH_SEC
+			self._msgFlashLit = not self._msgFlashLit
+			RealV7SpriteCache.applySprite(
+				self._conIco,
+				"ui_chrome",
+				if self._msgFlashLit then "icon_console" else "icon_console_dark"
+			)
+		end
+	end
 end
 
 function HotelView.setHotelStats(_self: HotelViewState, _totalUsers: number, _roomCount: number)
-	-- Authentic 1:1 `image-11.png` keeps "Habbo Club / Join!" clean on the bottom dock
+	-- Authentic 2005 `entry_bar.window` keeps "Habbo Club / Join!" clean on the bottom dock
+end
+
+local function refreshConsoleIconState(self: HotelViewState)
+	self._msgLine1Underline.Visible = (self._unreadPMs > 0)
+	self._msgLine2Underline.Visible = (self._friendRequests > 0)
+	if self._unreadPMs > 0 then
+		self._msgFlashLit = true
+		self._msgFlashAccum = 0
+		RealV7SpriteCache.applySprite(self._conIco, "ui_chrome", "icon_console")
+	elseif self._friendRequests > 0 then
+		self._msgFlashLit = true
+		RealV7SpriteCache.applySprite(self._conIco, "ui_chrome", "icon_console")
+	else
+		self._msgFlashLit = false
+		RealV7SpriteCache.applySprite(self._conIco, "ui_chrome", "icon_console_dark")
+	end
 end
 
 function HotelView.setPlayerInfo(
 	self: HotelViewState,
 	name: string,
-	_motto: string?,
+	motto: string?,
 	credits: number?,
 	unreadPMs: number?,
 	friendRequests: number?
@@ -919,14 +1120,22 @@ function HotelView.setPlayerInfo(
 	if name ~= "" then
 		self._nameLabel.Text = name
 	end
+	if motto ~= nil then
+		self._missionLabel.Text = motto
+	end
 	if credits ~= nil then
 		self._creditsLine.Text = string.format("%d Credits", math.max(0, math.floor(credits)))
 	end
 	if unreadPMs ~= nil then
-		self._msgLine1.Text = string.format("%d New Message(s)", math.max(0, math.floor(unreadPMs)))
+		self._unreadPMs = math.max(0, math.floor(unreadPMs))
+		self._msgLine1.Text = string.format("%d New Message(s)", self._unreadPMs)
 	end
 	if friendRequests ~= nil then
-		self._msgLine2.Text = string.format("%d Friend Request(s)", math.max(0, math.floor(friendRequests)))
+		self._friendRequests = math.max(0, math.floor(friendRequests))
+		self._msgLine2.Text = string.format("%d Friend Request(s)", self._friendRequests)
+	end
+	if unreadPMs ~= nil or friendRequests ~= nil then
+		refreshConsoleIconState(self)
 	end
 end
 

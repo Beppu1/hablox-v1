@@ -44,6 +44,7 @@ export type RoomOMaticInstance = {
 	setCreatedRoom: (self: RoomOMaticInstance, roomId: string, roomName: string?) -> (),
 	getStep: (self: RoomOMaticInstance) -> number,
 	getSelectedModelId: (self: RoomOMaticInstance) -> string,
+	destroy: (self: RoomOMaticInstance) -> (),
 }
 
 type CategoryChoice = {
@@ -126,6 +127,7 @@ type RoomOMaticState = {
 	_secPasswordImg: ImageLabel,
 	_passwordRow: Frame,
 	_passwordInput: TextBox,
+	_step3Err: TextLabel,
 	_allowMoveImg: ImageLabel,
 	-- Step 4 controls
 	_doneRoomNameLbl: TextLabel,
@@ -431,6 +433,7 @@ function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks)
 		_secPasswordImg = nil :: any,
 		_passwordRow = nil :: any,
 		_passwordInput = nil :: any,
+		_step3Err = nil :: any,
 		_allowMoveImg = nil :: any,
 		_doneRoomNameLbl = nil :: any,
 		_goRoomBtn = nil :: any,
@@ -925,6 +928,7 @@ function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks)
 
 		btn.MouseButton1Click:Connect(function()
 			self._accessMode = mode
+			self._step3Err.Text = ""
 			refreshStep3Widgets(self)
 		end)
 		return img
@@ -967,6 +971,10 @@ function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks)
 	pwpad.Parent = pwInput
 	pwInput.Parent = pwRow
 	self._passwordInput = pwInput
+
+	local step3Err = createCrtLabel(p3, "Step3Err", "", 220, 14, 24, 126, true, Enum.TextXAlignment.Left, BASE_Z + 5)
+	step3Err.TextColor3 = COL.ErrorCol
+	self._step3Err = step3Err
 
 	-- Checkbox: "Let other people move your furniture and place their own. (Furniture cannot be stolen.)"
 	local allowBtn = Instance.new("TextButton")
@@ -1021,6 +1029,16 @@ function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks)
 			self._step1Err.Text = "Enter room name (2+ chars)!"
 			return
 		end
+		local cleanPassword: string? = nil
+		if self._accessMode == "password" then
+			local trimmedPw = string.gsub(self._passwordInput.Text or "", "^%s*(.-)%s*$", "%1")
+			if #trimmedPw < 1 then
+				self._step3Err.Text = "Enter a room password!"
+				return
+			end
+			cleanPassword = trimmedPw
+		end
+		self._step3Err.Text = ""
 		local roomDesc = string.gsub(self._descInput.Text or "", "^%s*(.-)%s*$", "%1")
 		local modelId = RoomModels.GuestModelIds[self._modelIndex] or "model_a"
 		local cat = CATEGORY_CHOICES[self._categoryIdx] or CATEGORY_CHOICES[1]
@@ -1031,7 +1049,7 @@ function RoomOMaticWindow.new(parent: GuiObject, callbacks: RoomOMaticCallbacks)
 			category = cat.id,
 			showOwner = self._showOwner,
 			accessMode = self._accessMode,
-			password = if self._accessMode == "password" then self._passwordInput.Text else nil,
+			password = cleanPassword,
 			allowOthersMove = self._allowOthersMove,
 			autoEnter = false,
 		})
@@ -1099,6 +1117,7 @@ function RoomOMaticWindow.open(self: RoomOMaticState)
 	self._descInput.Text = ""
 	self._passwordInput.Text = ""
 	self._step1Err.Text = ""
+	self._step3Err.Text = ""
 	self.root.Position = UDim2.new(0.5, -math.floor(KIOSK_W * 0.5), 1, -KIOSK_BOTTOM_OFFSET)
 	self._backdrop.Visible = true
 	self.root.Visible = true
@@ -1131,6 +1150,11 @@ end
 
 function RoomOMaticWindow.getSelectedModelId(self: RoomOMaticState): string
 	return RoomModels.GuestModelIds[self._modelIndex] or "model_a"
+end
+
+function RoomOMaticWindow.destroy(self: RoomOMaticState)
+	self._backdrop:Destroy()
+	self.root:Destroy()
 end
 
 return RoomOMaticWindow

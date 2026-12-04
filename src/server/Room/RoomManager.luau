@@ -216,6 +216,16 @@ local function getRoomUserIds(self: RoomManagerState, roomId: string, excludeUse
 	return list
 end
 
+local function bumpItemSeqFromId(self: RoomManagerState, itemId: string)
+	local seqStr = string.match(itemId, "_(%d+)$")
+	if seqStr ~= nil then
+		local seqNum = tonumber(seqStr)
+		if seqNum ~= nil and seqNum >= self._nextItemSeq then
+			self._nextItemSeq = seqNum + 1
+		end
+	end
+end
+
 local function nextItemId(self: RoomManagerState, prefix: string): string
 	local id = string.format("%s_%d", prefix, self._nextItemSeq)
 	self._nextItemSeq += 1
@@ -226,12 +236,30 @@ local function persistRoomConfig(self: RoomManagerState, room: RoomState.RoomSta
 	if room.roomType == "public" then
 		return
 	end
+	local permSnap = room.permissions:exportState()
 	self._configStore:saveRoom({
-		schemaVersion = 1,
+		schemaVersion = 2,
 		roomId = room.roomId,
 		wallId = room.wallId,
 		floorId = room.floorId,
 		furni = self._configStore:serializeFurniMap(room:getAllFurniMap()),
+		meta = {
+			name = room.name,
+			description = room.description,
+			ownerUserId = room.ownerUserId,
+			ownerName = room.ownerName,
+			modelId = room.modelId,
+			maxUsers = room.maxUsers,
+			category = room.category,
+			showOwner = room.showOwner,
+			allowOthersMove = room.allowOthersMove,
+		},
+		permissions = {
+			accessMode = permSnap.accessMode,
+			password = permSnap.password,
+			rightsUserIds = permSnap.rightsUserIds,
+			bannedUserIds = permSnap.bannedUserIds,
+		},
 	})
 end
 
@@ -835,11 +863,30 @@ function RoomManager.createRoomFromModel(
 		}
 	)
 
-	-- Restore persisted room layout/styles if available for guest rooms
+	-- Restore persisted room layout/styles, metadata & permissions if available for guest rooms
 	if model.roomType == "private" then
 		local saved = self._configStore:loadRoom(roomId)
 		if saved ~= nil then
+			for _, rec in saved.furni do
+				if type(rec.itemId) == "string" then
+					bumpItemSeqFromId(self, rec.itemId)
+				end
+			end
 			room:loadSavedLayout(saved.wallId, saved.floorId, saved.furni)
+			if type(saved.meta) == "table" then
+				if type(saved.meta.category) == "string" and saved.meta.category ~= "" then
+					room.category = saved.meta.category
+				end
+				if type(saved.meta.showOwner) == "boolean" then
+					room.showOwner = saved.meta.showOwner
+				end
+				if type(saved.meta.allowOthersMove) == "boolean" then
+					room.allowOthersMove = saved.meta.allowOthersMove
+				end
+			end
+			if type(saved.permissions) == "table" then
+				room.permissions:loadState(saved.permissions)
+			end
 		end
 	end
 
@@ -1093,6 +1140,7 @@ function RoomManager.onPlayerAdded(
 		savedFriends = profile.friends
 		savedIncoming = profile.incomingFriendRequests
 		for _, it in profile.inventory do
+			bumpItemSeqFromId(self, it.itemId)
 			table.insert(playerHand, { itemId = it.itemId, defId = it.defId })
 		end
 	end
@@ -1124,6 +1172,33 @@ function RoomManager.onPlayerAdded(
 	self._players[userId] = session
 	self._economy:registerAccount(userId, credits, lastDaily, redeemedVouchers)
 	self._friends:registerUser(userId, name, savedFriends, savedIncoming)
+
+	-- Rehydrate player's persisted Guest Rooms from RoomConfigStore on login / server restart,
+	-- and advance _nextPrivateRoomSeq past any existing sequence suffix to prevent ID collision!
+	for _, rid in session.ownedRoomIds do
+		local seqStr = string.match(rid, "^guest_%d+_(%d+)$")
+		if seqStr ~= nil then
+			local seqNum = tonumber(seqStr)
+			if seqNum ~= nil and seqNum >= self._nextPrivateRoomSeq then
+				self._nextPrivateRoomSeq = seqNum + 1
+			end
+		end
+		if self._rooms[rid] == nil then
+			local saved = self._configStore:loadRoom(rid)
+			if saved ~= nil and type(saved.meta) == "table" then
+				local meta = saved.meta
+				local modelId = if type(meta.modelId) == "string" and self._deps.RoomModels.isGuestModel(meta.modelId)
+					then meta.modelId
+					else "model_a"
+				local rName = if type(meta.name) == "string" and meta.name ~= "" then meta.name else (name .. "'s Room")
+				local rDesc = if type(meta.description) == "string" then meta.description else ""
+				local rOwnerId = if type(meta.ownerUserId) == "number" and meta.ownerUserId ~= 0 then meta.ownerUserId else userId
+				local rOwnerName = if type(meta.ownerName) == "string" and meta.ownerName ~= "" then meta.ownerName else name
+				local rCap = if type(meta.maxUsers) == "number" and meta.maxUsers >= 5 then meta.maxUsers else 25
+				RoomManager.createRoomFromModel(self, rid, rName, rDesc, rOwnerId, rOwnerName, modelId, rCap)
+			end
+		end
+	end
 
 	if not loadedOk then
 		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
@@ -1282,8 +1357,23 @@ function RoomManager.handleCreateRoomRequest(
 		end
 	end
 
+	local ownedSet: { [string]: boolean } = {}
+	for _, rid in session.ownedRoomIds do
+		ownedSet[rid] = true
+		local seqStr = string.match(rid, "^guest_%d+_(%d+)$")
+		if seqStr ~= nil then
+			local seqNum = tonumber(seqStr)
+			if seqNum ~= nil and seqNum >= self._nextPrivateRoomSeq then
+				self._nextPrivateRoomSeq = seqNum + 1
+			end
+		end
+	end
 	local newRoomId = string.format("guest_%d_%d", math.abs(userId), self._nextPrivateRoomSeq)
 	self._nextPrivateRoomSeq += 1
+	while self._rooms[newRoomId] ~= nil or ownedSet[newRoomId] do
+		newRoomId = string.format("guest_%d_%d", math.abs(userId), self._nextPrivateRoomSeq)
+		self._nextPrivateRoomSeq += 1
+	end
 
 	local created = RoomManager.createRoomFromModel(
 		self,
@@ -1788,7 +1878,7 @@ function RoomManager.handlePickupFurniRequest(
 	if not okPick or removed == nil then
 		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
 			code = reason or "PICKUP_FAILED",
-			message = "Only the room owner can pick up furniture here.",
+			message = "Only the room owner or furniture owner can pick up that item.",
 		})
 		return false
 	end
@@ -2371,6 +2461,7 @@ function RoomManager.handleRoomAccessUpdate(
 		return false
 	end
 	room.permissions:setAccessMode(mode, cleanPass)
+	persistRoomConfig(self, room)
 	notifyRoomPermissions(self, room)
 	return true
 end
@@ -2406,6 +2497,7 @@ function RoomManager.handleRoomRightsUpdate(
 	end
 	local changed = if grant then room.permissions:grantRights(targetId) else room.permissions:revokeRights(targetId)
 	if changed then
+		persistRoomConfig(self, room)
 		notifyRoomPermissions(self, room)
 	end
 	return changed
@@ -2439,6 +2531,7 @@ function RoomManager.handleRoomKick(
 			return false
 		end
 		room.permissions:banUser(targetId)
+		persistRoomConfig(self, room)
 	else
 		if not room.permissions:hasRights(userId) then
 			return false

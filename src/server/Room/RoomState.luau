@@ -380,6 +380,8 @@ function RoomState.buildRoomSnapshot(self: RoomStateInternal, availableRooms: { 
 		description = self.description,
 		ownerUserId = self.ownerUserId,
 		ownerName = self.ownerName,
+		showOwner = self.showOwner,
+		allowOthersMove = self.allowOthersMove,
 		roomType = self.roomType,
 		modelId = self.modelId,
 		doorX = self.doorX,
@@ -401,7 +403,11 @@ function RoomState.addAvatar(self: RoomStateInternal, profile: AvatarJoinProfile
 	if self.avatars[profile.userId] ~= nil then
 		return true, RoomState.buildAvatarSnapshot(self, self.avatars[profile.userId])
 	end
-	if self.occupantCount >= self.maxUsers then
+	-- Authentic 2005 Habbo: Guest Room owners ALWAYS bypass maxUsers so they can never be locked out of their own room!
+	local isGuestOwner = (self.roomType == "private")
+		and (self.ownerUserId ~= 0)
+		and (profile.userId == self.ownerUserId)
+	if not isGuestOwner and self.occupantCount >= self.maxUsers then
 		return false, nil
 	end
 
@@ -1023,12 +1029,21 @@ function RoomState.pickupFurni(
 	actorUserId: number,
 	itemId: string
 ): (boolean, PlacedFurni?, string?)
-	if not RoomState.canModifyRoom(self, actorUserId) then
+	if self.roomType == "public" then
 		return false, nil, "NO_ROOM_RIGHTS"
 	end
 	local existing = self.placedFurni[itemId]
 	if existing == nil then
 		return false, nil, "FURNI_NOT_FOUND"
+	end
+	-- Authentic 2005 Habbo anti-theft/anti-grief rule (Room-o-Matic: "Furniture cannot be stolen"):
+	-- Only the Guest Room Owner OR the furniture's own original owner may pick up an item.
+	-- Visitors with Flat Rights or `allowOthersMove` may move/rotate and place their own items,
+	-- never strip-pick up another Habbo's furniture!
+	local isRoomOwner = (self.ownerUserId == 0) or (self.ownerUserId == actorUserId)
+	local isItemOwner = (existing.ownerUserId ~= 0) and (existing.ownerUserId == actorUserId)
+	if not isRoomOwner and not isItemOwner then
+		return false, nil, "NO_ROOM_RIGHTS"
 	end
 
 	local oldDef = self._deps.FurniCatalog.get(existing.defId)
@@ -1472,7 +1487,9 @@ function RoomState.setRoomStyle(
 	wallId: string?,
 	floorId: string?
 ): (boolean, string?)
-	if not RoomState.canModifyRoom(self, actorUserId) then
+	-- Authentic 2005 Habbo: only the Guest Room Owner can change wallpaper or flooring (never visitors via allowOthersMove or rights)
+	local isRoomOwner = (self.roomType ~= "public") and ((self.ownerUserId == 0) or (self.ownerUserId == actorUserId))
+	if not isRoomOwner then
 		return false, "NO_ROOM_RIGHTS"
 	end
 	local nextWall = self.wallId

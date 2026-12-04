@@ -19,12 +19,33 @@ export type SavedFurniRecord = {
 	state: number,
 }
 
+export type SavedRoomMeta = {
+	name: string,
+	description: string,
+	ownerUserId: number,
+	ownerName: string,
+	modelId: string,
+	maxUsers: number,
+	category: string?,
+	showOwner: boolean?,
+	allowOthersMove: boolean?,
+}
+
+export type SavedRoomPermissions = {
+	accessMode: "open" | "doorbell" | "password",
+	password: string?,
+	rightsUserIds: { number },
+	bannedUserIds: { number },
+}
+
 export type SavedRoomConfig = {
 	schemaVersion: number,
 	roomId: string,
 	wallId: string,
 	floorId: string,
 	furni: { SavedFurniRecord },
+	meta: SavedRoomMeta?,
+	permissions: SavedRoomPermissions?,
 }
 
 export type StorageBackend = {
@@ -46,7 +67,19 @@ type StoreState = {
 local RoomConfigStore = {}
 RoomConfigStore.__index = RoomConfigStore
 
-local SCHEMA_VERSION = 1
+local SCHEMA_VERSION = 2
+
+local function cloneNumberList(list: { number }?): { number }
+	local out: { number } = {}
+	if type(list) == "table" then
+		for i, v in list do
+			if type(v) == "number" then
+				out[i] = v
+			end
+		end
+	end
+	return out
+end
 
 local function cloneConfig(cfg: SavedRoomConfig): SavedRoomConfig
 	local furniCopy: { SavedFurniRecord } = table.create(#cfg.furni) :: any
@@ -63,12 +96,42 @@ local function cloneConfig(cfg: SavedRoomConfig): SavedRoomConfig
 			state = rec.state,
 		}
 	end
+	local metaCopy: SavedRoomMeta? = nil
+	if type(cfg.meta) == "table" then
+		metaCopy = {
+			name = tostring(cfg.meta.name or ""),
+			description = tostring(cfg.meta.description or ""),
+			ownerUserId = tonumber(cfg.meta.ownerUserId) or 0,
+			ownerName = tostring(cfg.meta.ownerName or "Habbo"),
+			modelId = tostring(cfg.meta.modelId or "model_a"),
+			maxUsers = tonumber(cfg.meta.maxUsers) or 25,
+			category = if type(cfg.meta.category) == "string" then cfg.meta.category else nil,
+			showOwner = if type(cfg.meta.showOwner) == "boolean" then cfg.meta.showOwner else nil,
+			allowOthersMove = if type(cfg.meta.allowOthersMove) == "boolean" then cfg.meta.allowOthersMove else nil,
+		}
+	end
+	local permCopy: SavedRoomPermissions? = nil
+	if type(cfg.permissions) == "table" then
+		local rawMode = cfg.permissions.accessMode
+		local mode: "open" | "doorbell" | "password" = if rawMode == "doorbell"
+			then "doorbell"
+			elseif rawMode == "password" then "password"
+			else "open"
+		permCopy = {
+			accessMode = mode,
+			password = if type(cfg.permissions.password) == "string" then cfg.permissions.password else nil,
+			rightsUserIds = cloneNumberList(cfg.permissions.rightsUserIds),
+			bannedUserIds = cloneNumberList(cfg.permissions.bannedUserIds),
+		}
+	end
 	return {
 		schemaVersion = cfg.schemaVersion,
 		roomId = cfg.roomId,
 		wallId = cfg.wallId,
 		floorId = cfg.floorId,
 		furni = furniCopy,
+		meta = metaCopy,
+		permissions = permCopy,
 	}
 end
 

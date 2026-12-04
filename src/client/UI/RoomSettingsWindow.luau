@@ -51,6 +51,7 @@ type RoomSettingsState = {
 	_bellBtn: TextButton,
 	_passBtn: TextButton,
 	_passInput: TextBox,
+	_applyAccessBtn: TextButton,
 	_ownerNote: TextLabel,
 	_peopleScroll: ScrollingFrame,
 	_doorbellText: TextLabel,
@@ -58,16 +59,23 @@ type RoomSettingsState = {
 	_pendingPassRoomId: string?,
 	_passPromptInput: TextBox,
 	_isOwner: boolean,
+	_roomType: string,
 }
 
 local RoomSettingsWindow = {}
 RoomSettingsWindow.__index = RoomSettingsWindow
 
 local function refreshModeButtons(self: RoomSettingsState)
+	local canEditAccess = self._isOwner and (self._roomType ~= "public")
+	self._openBtn.Active = canEditAccess
+	self._bellBtn.Active = canEditAccess
+	self._passBtn.Active = canEditAccess
+	self._applyAccessBtn.Active = canEditAccess
+	self._applyAccessBtn.Visible = canEditAccess
 	self._openBtn.BackgroundColor3 = if self._selectedMode == "open" then ClassicTheme.Colors.GoldAccent else ClassicTheme.Colors.ButtonBg
 	self._bellBtn.BackgroundColor3 = if self._selectedMode == "doorbell" then ClassicTheme.Colors.GoldAccent else ClassicTheme.Colors.ButtonBg
 	self._passBtn.BackgroundColor3 = if self._selectedMode == "password" then ClassicTheme.Colors.GoldAccent else ClassicTheme.Colors.ButtonBg
-	self._passInput.Visible = (self._selectedMode == "password")
+	self._passInput.Visible = canEditAccess and (self._selectedMode == "password")
 end
 
 function RoomSettingsWindow.new(
@@ -269,6 +277,7 @@ function RoomSettingsWindow.new(
 		_bellBtn = bellBtn,
 		_passBtn = passBtn,
 		_passInput = passInput,
+		_applyAccessBtn = applyAccessBtn,
 		_ownerNote = ownerNote,
 		_peopleScroll = peopleScroll,
 		_doorbellText = doorbellText,
@@ -276,23 +285,36 @@ function RoomSettingsWindow.new(
 		_pendingPassRoomId = nil,
 		_passPromptInput = passPromptInput,
 		_isOwner = false,
+		_roomType = "private",
 	}
 	selfRef = self
 	setmetatable(self :: any, RoomSettingsWindow)
 
 	openBtn.MouseButton1Click:Connect(function()
+		if not self._isOwner or self._roomType == "public" then
+			return
+		end
 		self._selectedMode = "open"
 		refreshModeButtons(self)
 	end)
 	bellBtn.MouseButton1Click:Connect(function()
+		if not self._isOwner or self._roomType == "public" then
+			return
+		end
 		self._selectedMode = "doorbell"
 		refreshModeButtons(self)
 	end)
 	passBtn.MouseButton1Click:Connect(function()
+		if not self._isOwner or self._roomType == "public" then
+			return
+		end
 		self._selectedMode = "password"
 		refreshModeButtons(self)
 	end)
 	applyAccessBtn.MouseButton1Click:Connect(function()
+		if not self._isOwner or self._roomType == "public" then
+			return
+		end
 		local pw = if self._selectedMode == "password" then self._passInput.Text else nil
 		self._callbacks.onUpdateAccess(self._selectedMode, pw)
 	end)
@@ -343,18 +365,21 @@ function RoomSettingsWindow.setRoomContext(
 	avatars: { any },
 	localUserId: number
 )
-	self._isOwner = isOwner
-	self._selectedMode = accessMode
-	self._ownerNote.Text = if roomType == "public"
-		then (roomName .. " (Public Space)")
-		elseif isOwner then (roomName .. " — You are Room Owner")
-		else (roomName .. " — Access: " .. accessMode)
-	refreshModeButtons(self)
-
 	local rightsMap: { [number]: boolean } = {}
 	for _, uid in rightsUserIds do
 		rightsMap[uid] = true
 	end
+	local hasLocalRights = (roomType ~= "public") and (isOwner or (rightsMap[localUserId] == true))
+
+	self._isOwner = isOwner
+	self._roomType = roomType
+	self._selectedMode = accessMode
+	self._ownerNote.Text = if roomType == "public"
+		then (roomName .. " (Public Space)")
+		elseif isOwner then (roomName .. " — You are Room Owner")
+		elseif hasLocalRights then (roomName .. " — You have Flat Rights")
+		else (roomName .. " — Access: " .. accessMode)
+	refreshModeButtons(self)
 
 	for _, child in self._peopleScroll:GetChildren() do
 		child:Destroy()
@@ -373,7 +398,9 @@ function RoomSettingsWindow.setRoomContext(
 				ClassicTheme.Colors.PanelBg
 			)
 			row:SetAttribute("ZOffset", 6)
-			local nameWidth = if isOwner and roomType ~= "public" then 96 else 256
+			local showOwnerBtns = isOwner and roomType ~= "public"
+			local showKickOnly = (not showOwnerBtns) and hasLocalRights and roomType ~= "public"
+			local nameWidth = if showOwnerBtns then 96 elseif showKickOnly then 210 else 256
 			local nameLbl = ClassicTheme.createLabel(
 				row,
 				"Name",
@@ -386,7 +413,7 @@ function RoomSettingsWindow.setRoomContext(
 			)
 			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 			nameLbl:SetAttribute("ZOffset", 7)
-			if isOwner and roomType ~= "public" then
+			if showOwnerBtns then
 				local rBtn = ClassicTheme.createButton(
 					row,
 					"Rights",
@@ -429,6 +456,21 @@ function RoomSettingsWindow.setRoomContext(
 				banBtn:SetAttribute("ZOffset", 7)
 				banBtn.MouseButton1Click:Connect(function()
 					self._callbacks.onKickUser(uid, true)
+				end)
+			elseif showKickOnly then
+				local kickBtn = ClassicTheme.createButton(
+					row,
+					"Kick",
+					"Kick",
+					UDim2.fromOffset(44, 20),
+					UDim2.new(1, -50, 0, 5),
+					ClassicTheme.Colors.OrangeWarn,
+					ClassicTheme.Colors.TextLight
+				)
+				kickBtn.TextSize = 9
+				kickBtn:SetAttribute("ZOffset", 7)
+				kickBtn.MouseButton1Click:Connect(function()
+					self._callbacks.onKickUser(uid, false)
 				end)
 			end
 			y += 34

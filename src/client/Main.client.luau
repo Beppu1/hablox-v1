@@ -256,7 +256,8 @@ local function refreshRoomSettings()
 	if currentRoomMeta == nil then
 		return
 	end
-	local isOwner = (currentRoomMeta.ownerUserId == localPlayer.UserId) or (currentRoomMeta.ownerUserId == 0)
+	local isOwner = (currentRoomMeta.roomType ~= "public")
+		and ((currentRoomMeta.ownerUserId == localPlayer.UserId) or (currentRoomMeta.ownerUserId == 0))
 	roomSettingsWindow:setRoomContext(
 		currentRoomMeta.name or "Room",
 		currentRoomMeta.roomType or "private",
@@ -323,9 +324,11 @@ local function refreshCurrentRoomInfo()
 	if currentRoomMeta == nil then
 		return
 	end
+	local hideOwner = (currentRoomMeta.showOwner == false) and (currentRoomMeta.ownerUserId ~= localPlayer.UserId)
+	local displayOwner = if hideOwner then "-" else (currentRoomMeta.ownerName or "Habbo")
 	roomInfo:setRoom(
 		currentRoomMeta.name or "Room",
-		currentRoomMeta.ownerName or "Habbo",
+		displayOwner,
 		currentRoomMeta.description or "",
 		currentRoomMeta.roomType or "private",
 		renderer:getAvatarCount()
@@ -1078,6 +1081,19 @@ net = ClientNet.new({
 			currentRoomMeta.accessMode = packet.accessMode
 			currentRoomMeta.rightsUserIds = packet.rightsUserIds
 			refreshRoomSettings()
+		end
+		if type(packet) == "table" and type(packet.roomId) == "string" and type(packet.accessMode) == "string" then
+			local updated = false
+			for _, r in cachedRooms do
+				if r.roomId == packet.roomId then
+					r.accessMode = packet.accessMode
+					updated = true
+					break
+				end
+			end
+			if updated then
+				navigator:setRooms(cachedRooms, currentRoomId)
+			end
 		end
 	end,
 	onSystemError = function(packet: any)

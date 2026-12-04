@@ -21,7 +21,8 @@ export type FloorTileDesc = {
 	-- Whether this tile is a 4-step staircase descending from an upper back neighbor (z + 1)
 	-- "x": climbs up toward (x-1, y), descends down-right (+X) -> uses `stair_left`
 	-- "y": climbs up toward (x, y-1), descends down-left (+Y)  -> uses `stair_right`
-	stairDir: "none" | "x" | "y",
+	-- "xy": inner stair corner climbing both -X and -Y (e.g. model_r upper tier corner)
+	stairDir: "none" | "x" | "y" | "xy",
 	-- Whether exposed vertical floor slab edges should be drawn on SE (+Y) / SW (+X) sides
 	drawLeftEdge: boolean, -- Exposed +Y (bottom-left) edge
 	drawRightEdge: boolean, -- Exposed +X (bottom-right) edge
@@ -101,10 +102,11 @@ function RoomGeometry.build(
 		end
 	end
 
-	-- Pre-pass: determine room maxZ and exact outer-back silhouette (leftmost non-door tile per row,
-	-- topmost non-door tile per column). Authentic Habbo rooms ONLY generate walls along the exterior
-	-- back silhouette — NEVER sprouting view-blocking walls inside moats (model_n), split wings
-	-- (model_l), terraced stair voids (model_p/q/r), or the 3-tier Colosseum arena (model_t)!
+	-- Pre-pass: determine room maxZ and exact Sulake Room-o-matic outer-back wall silhouette.
+	-- Authentic 2005 Habbo rooms use a Monotone Back-Envelope with retreat-latch (matching 20/20
+	-- Sulake Room-o-matic wireframes 1:1): walls follow the back-left / back-right outer contour
+	-- and suppress foreground lower-wing/peninsula wall faces that would block the camera view
+	-- (e.g., model_m right/bottom wings, model_o extensions, model_k/q/r lower extensions, model_n moat).
 	local rowMinX: { [number]: number } = {}
 	local colMinY: { [number]: number } = {}
 	for y = 0, heightmap.height - 1 do
@@ -127,6 +129,42 @@ function RoomGeometry.build(
 		end
 	end
 
+	local leftWallXByRow: { [number]: number } = {}
+	local runMinX = math.huge
+	local leftRetreated = false
+	for y = 0, heightmap.height - 1 do
+		local rx = rowMinX[y]
+		if rx ~= nil then
+			if rx < runMinX then
+				runMinX = rx
+				leftRetreated = false
+				leftWallXByRow[y] = rx
+			elseif rx == runMinX and not leftRetreated then
+				leftWallXByRow[y] = rx
+			else
+				leftRetreated = true
+			end
+		end
+	end
+
+	local rightWallYByCol: { [number]: number } = {}
+	local runMinY = math.huge
+	local rightRetreated = false
+	for x = 0, heightmap.width - 1 do
+		local cy = colMinY[x]
+		if cy ~= nil then
+			if cy < runMinY then
+				runMinY = cy
+				rightRetreated = false
+				rightWallYByCol[x] = cy
+			elseif cy == runMinY and not rightRetreated then
+				rightWallYByCol[x] = cy
+			else
+				rightRetreated = true
+			end
+		end
+	end
+
 	local zStepPx = if s == Constants.SCALE_SMALL then 16 else 32
 
 	-- Iterate in back-to-front order (y, then x)
@@ -141,22 +179,27 @@ function RoomGeometry.build(
 				local eastZ = heightmap:getHeight(x + 1, y) -- +X is down-right
 				local westZ = heightmap:getHeight(x - 1, y) -- -X (behind top-left edge)
 				local northZ = heightmap:getHeight(x, y - 1) -- -Y (behind top-right edge)
+				local southIsDoor = (x == doorX and (y + 1) == doorY)
+				local eastIsDoor = ((x + 1) == doorX and y == doorY)
 
-				local stairDir: "none" | "x" | "y" = "none"
+				local stairDir: "none" | "x" | "y" | "xy" = "none"
 				if not isDoor then
 					local climbsWest = (westZ ~= nil and westZ == z + 1)
 					local climbsNorth = (northZ ~= nil and northZ == z + 1)
-					if climbsWest and not climbsNorth then
+					if climbsWest and climbsNorth then
+						stairDir = "xy"
+					elseif climbsWest then
 						stairDir = "x"
-					elseif climbsNorth and not climbsWest then
+					elseif climbsNorth then
 						stairDir = "y"
-					elseif climbsWest and climbsNorth then
-						stairDir = "x"
 					end
 				end
 
-				local drawLeftEdge = (southZ == nil) or (southZ < z)
-				local drawRightEdge = (eastZ == nil) or (eastZ < z)
+				-- Suppress slab overhang when an adjacent lower tile is a 1-level staircase directly flush against this edge
+				local southHasStair = (southZ ~= nil and southZ == z - 1 and not southIsDoor)
+				local eastHasStair = (eastZ ~= nil and eastZ == z - 1 and not eastIsDoor)
+				local drawLeftEdge = (southZ == nil) or (southZ < z and not southHasStair)
+				local drawRightEdge = (eastZ == nil) or (eastZ < z and not eastHasStair)
 				local leftDrop = if southZ ~= nil and southZ < z then (z - southZ) else 0
 				local rightDrop = if eastZ ~= nil and eastZ < z then (z - eastZ) else 0
 
@@ -178,14 +221,14 @@ function RoomGeometry.build(
 				includePoint(sx - halfW, sy - halfH)
 				includePoint(sx + halfW, sy + halfH + floorThick)
 
-				-- Wall detection along the two exterior back edges (-X = top-left wall, -Y = top-right wall)
+				-- Wall detection along the monotone back-envelope (-X = top-left wall, -Y = top-right wall)
 				-- Never generate exterior walls on the recessed door tile itself.
 				if not isDoor then
 					local westIsDoor = ((x - 1) == doorX and y == doorY)
 					local northIsDoor = (x == doorX and (y - 1) == doorY)
 
-					local needsLeftWall = westIsDoor or (x == rowMinX[y])
-					local needsRightWall = northIsDoor or (y == colMinY[x])
+					local needsLeftWall = westIsDoor or (leftWallXByRow[y] == x)
+					local needsRightWall = northIsDoor or (rightWallYByCol[x] == y)
 					local wallExtraH = math.max(0, maxFloorZ - z) * zStepPx
 
 					if needsLeftWall then

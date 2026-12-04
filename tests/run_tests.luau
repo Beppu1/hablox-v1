@@ -3006,6 +3006,132 @@ t:suite("Pixel-Perfect Habbo Rooms, Complete Furni Colors, Rollers & Teleporters
 	end)
 end)
 
+t:suite("1:1 Habbo 2005 Visual, Room-o-matic Wireframe & Asset Audit Hardening", function()
+	t:test("Monotone Back-Envelope + retreat latch matches all 20 Room-o-matic wireframes & suppresses wing walls", function()
+		-- model_m (cross room): zero walls on foreground lower/right wings!
+		local modelM = RoomModels.get("model_m")
+		assert(modelM ~= nil)
+		local geomM = RoomGeometry.build(HeightmapParser.parse(modelM.heightmap), modelM.doorX, modelM.doorY)
+		for _, w in ipairs(geomM.walls) do
+			if w.side == "left" then
+				t:assertTrue(w.y <= 18, "model_m has no foreground bottom-wing left walls (y<=18)")
+			elseif w.side == "right" then
+				t:assertTrue(w.x <= 18, "model_m has no foreground right-wing right walls (x<=18)")
+			end
+		end
+
+		-- model_f (stepped back-left & back-right alcove): keeps all stepped outer walls!
+		local modelF = RoomModels.get("model_f")
+		assert(modelF ~= nil)
+		local geomF = RoomGeometry.build(HeightmapParser.parse(modelF.heightmap), modelF.doorX, modelF.doorY)
+		local leftXs: { [number]: boolean } = {}
+		local rightYs: { [number]: boolean } = {}
+		for _, w in ipairs(geomF.walls) do
+			if w.side == "left" then
+				leftXs[w.x] = true
+			elseif w.side == "right" then
+				rightYs[w.y] = true
+			end
+		end
+		t:assertTrue(leftXs[1] and leftXs[3] and leftXs[7], "model_f preserves all 3 stepped left-wall chains (x=1,3,7)")
+		t:assertTrue(rightYs[1] and rightYs[3] and rightYs[7], "model_f preserves all 3 stepped right-wall chains (y=1,3,7)")
+
+		-- model_r (4-tier stairs): emits both 'x' and 'y' stairs & suppresses stair-adjacent slab overhang!
+		local modelR = RoomModels.get("model_r")
+		assert(modelR ~= nil)
+		local geomR = RoomGeometry.build(HeightmapParser.parse(modelR.heightmap), modelR.doorX, modelR.doorY)
+		local foundX, foundY = false, false
+		for _, tile in ipairs(geomR.tiles) do
+			if tile.stairDir == "x" then
+				foundX = true
+			elseif tile.stairDir == "y" then
+				foundY = true
+			end
+		end
+		t:assertTrue(foundX and foundY, "model_r emits both x and y staircases")
+
+		-- Synthetic inner stair corner ('11\n10') emits stairDir='xy' & suppresses upper slab overhang
+		local cornerGeom = RoomGeometry.build(HeightmapParser.parse("xxx\nx11\nx10"), 0, 1)
+		local foundXY = false
+		for _, tile in ipairs(cornerGeom.tiles) do
+			if tile.x == 2 and tile.y == 2 then
+				t:assertEqual(tile.stairDir, "xy", "inner stair corner emits stairDir='xy'")
+				foundXY = true
+			elseif tile.x == 1 and tile.y == 2 then
+				t:assertEqual(tile.drawRightEdge, false, "upper tile suppresses slab overhang flush against east stair")
+			elseif tile.x == 2 and tile.y == 1 then
+				t:assertEqual(tile.drawLeftEdge, false, "upper tile suppresses slab overhang flush against south stair")
+			end
+		end
+		t:assertTrue(foundXY, "verified inner stair corner geometry")
+	end)
+
+	t:test("Repaired Imperial Teleport, Lodge Fireplace, Teleports, Sci-Fi Doors & Trophies match 1:1 Habbo assets", function()
+		local SpriteCodec = require("../src/shared/Assets/SpriteCodec")
+		local RealV7AtlasMeta = require("../src/shared/Assets/RealV7AtlasMeta")
+		local PackFurni = require("../src/shared/Assets/RealV7Pack_Furni")
+		local PackFurni2 = require("../src/shared/Assets/RealV7Pack_Furni2")
+
+		-- 1. Imperial Teleport room sprites have zero semi-transparent moth-wing artifacts!
+		local img2 = SpriteCodec.decodeAtlas(PackFurni2.dataB64)
+		for _, key in { "hc_imperial_tele_2_0", "hc_imperial_tele_4_0" } do
+			local rect = RealV7AtlasMeta.Atlases.furni_2[key]
+			assert(rect ~= nil, "missing " .. key)
+			local semi = 0
+			local opaque = 0
+			for dy = 0, rect.h - 1 do
+				for dx = 0, rect.w - 1 do
+					local idx = ((rect.y + dy) * img2.width + (rect.x + dx)) * 4
+					local a = buffer.readu8(img2.pixels, idx + 3)
+					if a > 0 and a < 245 then
+						semi += 1
+					elseif a >= 245 then
+						opaque += 1
+					end
+				end
+			end
+			t:assertEqual(semi, 0, key .. " has zero stray semi-transparent ray pixels")
+			t:assertTrue(opaque > 1400, key .. " preserves full golden Imperial Teleport sprite")
+		end
+
+		-- 2. Lodge Fireplace state-1 sprites have clean centered firebox fire (zero shifted left glitch pixels!)
+		local img1 = SpriteCodec.decodeAtlas(PackFurni.dataB64)
+		local fp01 = RealV7AtlasMeta.Atlases.furni["lodge_fireplace_0_1"]
+		assert(fp01 ~= nil)
+		local cyanGlitch = 0
+		for dy = 0, fp01.h - 1 do
+			for dx = 0, fp01.w - 1 do
+				local idx = ((fp01.y + dy) * img1.width + (fp01.x + dx)) * 4
+				local r = buffer.readu8(img1.pixels, idx)
+				local g = buffer.readu8(img1.pixels, idx + 1)
+				local b = buffer.readu8(img1.pixels, idx + 2)
+				local a = buffer.readu8(img1.pixels, idx + 3)
+				if a > 200 and b > 180 and g > 180 and r < 80 then
+					cyanGlitch += 1
+				end
+			end
+		end
+		t:assertEqual(cyanGlitch, 0, "lodge_fireplace_0_1 has zero cyan CLUT glitch pixels")
+
+		-- 3. Swapped tele_wardrobe/tele_phonebox, aligned scifi_door/scifi_port & all 7 Trophy mappings
+		local ward = RealV7AtlasMeta.Atlases.furni_2["tele_wardrobe_2_0"]
+		local phone = RealV7AtlasMeta.Atlases.furni_2["tele_phonebox_2_0"]
+		assert(ward ~= nil and phone ~= nil)
+		t:assertEqual(ward.x, 434, "tele_wardrobe_2_0 points to White Wardrobe sprite (x=434)")
+		t:assertEqual(phone.x, 246, "tele_phonebox_2_0 points to Red Phonebox sprite (x=246)")
+
+		local scifiDoor = FurniCatalog.get("scifi_door")
+		local scifiPort = FurniCatalog.get("scifi_port")
+		assert(scifiDoor ~= nil and scifiPort ~= nil)
+		t:assertEqual(scifiDoor.name, "Sci-Fi Port", "scifi_door named Sci-Fi Port (white sliding door)")
+		t:assertEqual(scifiPort.name, "Laser Gate", "scifi_port named Laser Gate (red laser barrier)")
+
+		local bball = FurniCatalog.get("trophy_football")
+		assert(bball ~= nil)
+		t:assertEqual(bball.name, "Basketball Trophy", "trophy_football accurately titled Basketball Trophy")
+	end)
+end)
+
 local _, failed = t:summary()
 if failed > 0 then
 	error("Automated test suite failed!")

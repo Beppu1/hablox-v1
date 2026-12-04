@@ -332,7 +332,7 @@ local TROPHY_MODELS: { TrophyModelSpec } = {
 		bronzeDefId = "bronze_trophy",
 	},
 	{
-		label = "Classic Cup",
+		label = "Habbo Tower",
 		hasMetals = true,
 		goldDefId = "trophy_cup",
 		silverDefId = "trophy_cup_silver",
@@ -374,7 +374,7 @@ local TROPHY_MODELS: { TrophyModelSpec } = {
 		bronzeDefId = "trophy_duo_bronze",
 	},
 	{
-		label = "Football Trophy",
+		label = "Basketball Trophy",
 		hasMetals = true,
 		goldDefId = "trophy_football",
 		silverDefId = "trophy_football_silver",
@@ -615,6 +615,14 @@ local function makeThinBorderFrame(
 	return f
 end
 
+local PREVIEW_STATE_ONE: { [string]: boolean } = {
+	holo_boy = true,
+	holo_girl = true,
+	parasol_green = true,
+	parasol_yellow = true,
+	parasol_orange = true,
+}
+
 local function applyScaledFurniPreview(img: ImageLabel, defId: string, maxW: number, maxH: number)
 	local def = FurniCatalog.get(defId)
 	local spriteBase = if def ~= nil then FurniCatalog.getSpriteId(def) else defId
@@ -623,7 +631,17 @@ local function applyScaledFurniPreview(img: ImageLabel, defId: string, maxW: num
 		then Color3.fromRGB(tintRGB[1], tintRGB[2], tintRGB[3])
 		else nil
 
-	local candidates = { spriteBase .. "_2_0", spriteBase .. "_4_0", spriteBase .. "_0_0", spriteBase .. "_6_0" }
+	local st = if PREVIEW_STATE_ONE[spriteBase] then "1" else "0"
+	local candidates = {
+		spriteBase .. "_2_" .. st,
+		spriteBase .. "_4_" .. st,
+		spriteBase .. "_0_" .. st,
+		spriteBase .. "_6_" .. st,
+		spriteBase .. "_2_0",
+		spriteBase .. "_4_0",
+		spriteBase .. "_0_0",
+		spriteBase .. "_6_0",
+	}
 	local chosenKey: string? = nil
 	for _, k in candidates do
 		if RealV7SpriteCache.getRect("furni", k) ~= nil then

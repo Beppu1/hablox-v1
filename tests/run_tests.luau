@@ -332,13 +332,17 @@ t:suite("AvatarAnimator", function()
 		t:assertEqual(fDance.danceStyle, 2, "dance style 2")
 		t:assertEqual(fDance.headDir, 2, "dancing locks headDir to bodyDir")
 
-		-- Idle Zzz triggers after standing still past 90s threshold
+		-- Classic 2005 Habbo idle Zzz triggers after standing still past 300s (5-minute) threshold
 		anim:setPosture("std", 0)
 		for _ = 1, 400 do
 			anim:step(0.25)
 		end
+		t:assertTrue(not anim:getSnapshot().isIdleSleep, "not asleep yet at 100s (5-min threshold)")
+		for _ = 1, 820 do
+			anim:step(0.25)
+		end
 		local fSleep = anim:getSnapshot()
-		t:assertTrue(fSleep.isIdleSleep, "idle Zzz after prolonged standing")
+		t:assertTrue(fSleep.isIdleSleep, "idle Zzz after 300s standing")
 		anim:triggerWave(1.0)
 		t:assertTrue(not anim:getSnapshot().isIdleSleep, "waving wakes avatar from Zzz")
 	end)
@@ -594,7 +598,9 @@ t:suite("Server RoomManager (M1 + M2)", function()
 		t:assertTrue(mgr:handleAvatarActionRequest(202, "wave", nil, 1.5), "wave ok")
 		t:assertTrue(mgr:handleAvatarActionRequest(202, "sit", nil, 1.6), "sit ok")
 		t:assertEqual(bob.action, "sit", "sitting posture")
-		t:assertTrue(mgr:handleAvatarActionRequest(202, "dance", 3, 1.7), "dance 3 ok")
+		t:assertTrue(not mgr:handleAvatarActionRequest(202, "dance", 3, 1.65), "Kepler DANCE.java: cannot dance while sitting")
+		t:assertTrue(mgr:handleAvatarActionRequest(202, "stand", nil, 1.68), "stand up before dancing")
+		t:assertTrue(mgr:handleAvatarActionRequest(202, "dance", 3, 1.7), "dance 3 ok when standing")
 		t:assertEqual(bob.danceStyle, 3, "dance style 3")
 		t:assertTrue(mgr:handleAvatarActionRequest(202, "stand", nil, 1.8), "stand ok")
 
@@ -3129,6 +3135,352 @@ t:suite("1:1 Habbo 2005 Visual, Room-o-matic Wireframe & Asset Audit Hardening",
 		local bball = FurniCatalog.get("trophy_football")
 		assert(bball ~= nil)
 		t:assertEqual(bball.name, "Basketball Trophy", "trophy_football accurately titled Basketball Trophy")
+	end)
+end)
+
+-- =========================================================================
+-- SUITE 39: Milestone 1 QA Audit Regression (2005 Habbo Ground Truth & Foundations)
+-- =========================================================================
+t:suite("39. Milestone 1 Audit — 2005 Habbo Ground Truth & Foundations", function()
+	t:test("FigureCodec.resolvePartModels maps all M & F styles bijectively to real avatar atlas sprites", function()
+		local avAtlas = RealV7AtlasMeta.Atlases.avatars
+		for _, gender in { "M", "F" } do
+			local g = gender :: FigureCodec.Gender
+			local cat = FigureCodec.getGenderCatalog(g)
+			local seenHair: { [string]: boolean } = {}
+			for _, setId in cat.hr.sets do
+				local fig = FigureCodec.encode({
+					hr = { setId = setId, colorId = 1 },
+					hd = { setId = cat.hd.sets[1], colorId = 1 },
+					lg = { setId = cat.lg.sets[1], colorId = 1 },
+					sh = { setId = cat.sh.sets[1], colorId = 1 },
+					ch = { setId = cat.ch.sets[1], colorId = 1 },
+				})
+				local models = FigureCodec.resolvePartModels(fig, g)
+				seenHair[models.hr] = true
+				t:assertTrue(avAtlas["std_hr_" .. models.hr .. "_2_0"] ~= nil, "hair sprite exists: " .. models.hr)
+				t:assertTrue(avAtlas["std_hd_" .. models.hd .. "_2_0"] ~= nil, "head sprite exists: " .. models.hd)
+				t:assertTrue(avAtlas["std_ey_" .. models.ey .. "_2_0"] ~= nil, "eye sprite exists: " .. models.ey)
+			end
+			local uniqueCount = 0
+			for _ in seenHair do
+				uniqueCount += 1
+			end
+			t:assertEqual(uniqueCount, #cat.hr.sets, gender .. " hair sets produce distinct atlas models")
+
+			for _, chSet in cat.ch.sets do
+				local fig = FigureCodec.encode({
+					hr = { setId = cat.hr.sets[1], colorId = 1 },
+					hd = { setId = cat.hd.sets[1], colorId = 1 },
+					lg = { setId = cat.lg.sets[1], colorId = 1 },
+					sh = { setId = cat.sh.sets[1], colorId = 1 },
+					ch = { setId = chSet, colorId = 1 },
+				})
+				local models = FigureCodec.resolvePartModels(fig, g)
+				t:assertTrue(avAtlas["std_ch_" .. models.ch .. "_2_0"] ~= nil, "shirt sprite exists: " .. models.ch)
+			end
+		end
+	end)
+
+	t:test("Kepler 2005 avatar rules: dance drops drink & rejects sit, wave stops dance, chat turns nearby heads & 6s reset", function()
+		local updatedPackets: { any } = {}
+		local modelA = RoomModels.get("model_a")
+		assert(modelA ~= nil, "model_a exists")
+		local room = RoomState.new({
+			Constants = Constants,
+			IsoCoord = IsoCoord,
+			HeightmapParser = HeightmapParser,
+			OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder,
+			AvatarAnimator = AvatarAnimator,
+			FurniCatalog = FurniCatalog,
+			FurniPlacement = FurniPlacement,
+		}, {
+			roomId = "m1_test_room",
+			name = "M1 Test",
+			description = "",
+			ownerUserId = 1,
+			ownerName = "Alice",
+			roomType = "private",
+			modelId = "model_a",
+			heightmapRaw = modelA.heightmap,
+			doorX = modelA.doorX,
+			doorY = modelA.doorY,
+			doorZ = modelA.doorZ,
+			doorDir = modelA.doorDir,
+			maxUsers = 25,
+			wallId = "201",
+			floorId = "203",
+		}, {
+			onAvatarUpdated = function(_roomId: string, pkt: any)
+				table.insert(updatedPackets, pkt)
+			end,
+		})
+
+		room:addAvatar({
+			userId = 1,
+			name = "Alice",
+			figure = FigureCodec.DEFAULT_FIGURE_M,
+			gender = "M",
+			motto = "",
+			badgeCode = "NEW",
+			badgeVisible = true,
+			ownedBadges = { "NEW" },
+		})
+		room:addAvatar({
+			userId = 2,
+			name = "Bob",
+			figure = FigureCodec.DEFAULT_FIGURE_F,
+			gender = "F",
+			motto = "",
+			badgeCode = "NEW",
+			badgeVisible = true,
+			ownedBadges = { "NEW" },
+		})
+
+		local alice = room:getAvatar(1)
+		local bob = room:getAvatar(2)
+		assert(alice ~= nil and bob ~= nil)
+		-- Place Alice & Bob within 3 tiles facing away slightly so head turn is measurable
+		alice.x, alice.y, alice.bodyDir, alice.headDir = 4, 4, 2, 2
+		bob.x, bob.y, bob.bodyDir, bob.headDir = 6, 4, 5, 5
+
+		-- Dance drops carried drink & wave cancels dance
+		room:setAvatarCarryItem(1, "coffee", 10.0)
+		t:assertEqual(alice.carryItem, "coffee", "Alice holds coffee")
+		t:assertTrue(room:triggerAvatarAction(1, "dance", 1), "Alice starts dancing")
+		t:assertEqual(alice.carryItem, "", "Kepler DANCE.java: dancing clears carried drink")
+		t:assertTrue(room:triggerAvatarAction(1, "wave"), "Alice waves")
+		t:assertEqual(alice.action, "std", "Kepler RoomEntity.java: waving stops dancing")
+		t:assertEqual(alice.danceStyle, 0, "danceStyle reset on wave")
+
+		-- Speaking emits speakDurationMs and turns nearby Bob's head toward Alice (not for WHISPER)
+		updatedPackets = {}
+		room:emitAvatarSpeak(1, "sml", false, 3000, "WHISPER", 20.0)
+		t:assertEqual(bob.headDir, 5, "WHISPER does not turn nearby avatar head")
+		local speakPkt = updatedPackets[1]
+		assert(speakPkt ~= nil)
+		t:assertEqual(speakPkt.speakDurationMs, 3000, "emitAvatarSpeak includes speakDurationMs")
+
+		room:emitAvatarSpeak(1, "none", false, 2000, "CHAT", 20.0)
+		t:assertEqual(bob.headDir, 6, "CHAT within dist^2<=14 turns Bob's head (+1 clamped toward Alice at dir 6)")
+
+		-- After 6 seconds, StatusTask head look timer resets Bob's headDir back to bodyDir
+		room:stepSimulation(25.0)
+		t:assertEqual(bob.headDir, 6, "head still turned at +5s")
+		room:stepSimulation(26.5)
+		t:assertEqual(bob.headDir, 5, "Kepler RoomTimerManager: head resets to bodyDir after 6s")
+	end)
+
+	t:test("Kepler 2005 ChatLogic emotes, speak duration & 30s flood warning", function()
+		local gP = ChatLogic.detectEmotes("hey :p")
+		local gD = ChatLogic.detectEmotes("nice :d")
+		local gW = ChatLogic.detectEmotes("wink ;-)")
+		local gS = ChatLogic.detectEmotes("oops :s")
+		t:assertEqual(gP, "sml", ":p -> sml")
+		t:assertEqual(gD, "sml", ":d -> sml")
+		t:assertEqual(gW, "sml", ";-) -> sml")
+		t:assertEqual(gS, "sad", ":s -> sad")
+		t:assertEqual(ChatLogic.computeSpeakDurationMs("hi"), 1000, "short 1-word -> 1s")
+		t:assertEqual(ChatLogic.computeSpeakDurationMs("one two three four five six"), 5000, ">5 words -> 5s")
+		t:assertEqual(ChatLogic.FLOOD_WARNING_TEXT, "You are typing too fast - don't flood the room.", "verbatim 2005 flood warning")
+
+		local blockedUser: number? = nil
+		local blockedSec: number? = nil
+		local cs = ChatService.new({ ChatLogic = ChatLogic }, {
+			getPlayerRoomId = function(_uid: number): string?
+				return "r1"
+			end,
+			triggerAvatarSpeak = function() end,
+			triggerAvatarAction = function() end,
+			onFloodBlocked = function(uid: number, rem: number)
+				blockedUser = uid
+				blockedSec = rem
+			end,
+		})
+		for i = 1, 5 do
+			t:assertTrue(cs:evaluateDelivery(7, 8, "r1", "f" .. i, "msg " .. i, "CHAT", 100.0 + i * 0.1), "msg " .. i .. " allowed")
+		end
+		t:assertTrue(not cs:evaluateDelivery(7, 8, "r1", "f6", "spam!", "CHAT", 100.6), "6th msg flood blocked")
+		t:assertEqual(blockedUser, 7, "flood callback fired for sender")
+		t:assertEqual(blockedSec, 30, "default 2005 30-second flood mute")
+	end)
+end)
+
+-- =========================================================================
+-- SUITE 40: Milestone 2 QA Audit — Economy/Persistence Duplication/Loss/Rollback,
+--           Public-Room Distance Garbling, :chooser/:furni & 2005 Catalogue Prices
+-- =========================================================================
+t:suite("40. Milestone 2 Audit — Systems, Content & Economy Integrity", function()
+	t:test("Place & pickup persist profile atomically; full Hand / offline owner pickup prevents item loss", function()
+		local memStore: { [string]: any } = {}
+		local profileBackend = {
+			getAsync = function(key: string): (boolean, any)
+				return true, memStore[key]
+			end,
+			setAsync = function(key: string, payload: any): boolean
+				memStore[key] = payload
+				return true
+			end,
+			updateAsync = function(key: string, fn: (any) -> any): (boolean, any)
+				local nextVal = fn(memStore[key])
+				memStore[key] = nextVal
+				return true, nextVal
+			end,
+		}
+		local mgr = RoomManager.new({
+			Constants = Constants,
+			RoomModels = RoomModels,
+			RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord,
+			HeightmapParser = HeightmapParser,
+			OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder,
+			FigureCodec = FigureCodec,
+			AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog,
+			FurniCatalog = FurniCatalog,
+			FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function() end,
+			broadcastToUsers = function() end,
+		}, {
+			profileBackend = profileBackend,
+		})
+
+		mgr:onPlayerAdded(901, "EconAlice", 1.0)
+		local okRoom, roomId = mgr:handleCreateRoomRequest(901, "Vault", "Safe test", "model_a", 25, 2.0)
+		t:assertTrue(okRoom and roomId ~= nil, "created guest room")
+		assert(roomId ~= nil)
+
+		-- Buy a small cactus (1c per kepler.sql) and place it
+		local okBuy, itemId = mgr:handleCatalogAcquireRequest(901, "small_cactus", 3.0)
+		t:assertTrue(okBuy and itemId ~= nil, "bought small_cactus")
+		assert(itemId ~= nil)
+
+		local okPlace = mgr:handlePlaceFurniRequest(901, itemId, 4, 4, 0, 4.0)
+		t:assertTrue(okPlace, "placed small_cactus")
+
+		-- Verify player profile DataStore was immediately persisted WITHOUT the placed item (zero crash duplication!)
+		local savedAfterPlace = memStore["Player_901"]
+		t:assertTrue(savedAfterPlace ~= nil, "profile saved after place")
+		local foundInSavedAfterPlace = false
+		for _, it in savedAfterPlace.inventory do
+			if it.itemId == itemId then
+				foundInSavedAfterPlace = true
+			end
+		end
+		t:assertTrue(not foundInSavedAfterPlace, "M2-I02: placed item immediately removed from persisted profile (zero crash dupe)")
+
+		-- Pick up item and verify it returns to persisted profile (zero crash loss!)
+		local okPick = mgr:handlePickupFurniRequest(901, itemId, 5.0)
+		t:assertTrue(okPick, "picked up small_cactus")
+		local savedAfterPick = memStore["Player_901"]
+		local foundInSavedAfterPick = false
+		for _, it in savedAfterPick.inventory do
+			if it.itemId == itemId then
+				foundInSavedAfterPick = true
+			end
+		end
+		t:assertTrue(foundInSavedAfterPick, "M2-I01: picked up item immediately persisted to profile (zero crash loss)")
+
+		-- Re-place, grant Bob rights, Alice disconnects -> Bob tries to pick up Alice's furni -> rejected & NOT lost!
+		t:assertTrue(mgr:handlePlaceFurniRequest(901, itemId, 4, 4, 0, 6.0), "re-placed small_cactus")
+		mgr:onPlayerAdded(902, "EconBob", 6.5)
+		mgr:handleSwitchRoomRequest(902, roomId, 7.0)
+		mgr:handleRoomRightsUpdate(901, 902, true, 7.5)
+		mgr:onPlayerRemoving(901)
+		local pickOfflineOk = mgr:handlePickupFurniRequest(902, itemId, 9.0)
+		t:assertTrue(not pickOfflineOk, "M2-I01: picking up offline owner furni rejected")
+		local roomObj = mgr:getRoom(roomId)
+		assert(roomObj ~= nil)
+		t:assertTrue(roomObj:getFurni(itemId) ~= nil, "M2-I01: furni preserved intact in room when owner offline")
+	end)
+
+	t:test("Public-room distance garbling, :chooser/:furni commands & 2005 kepler.sql catalogue prices", function()
+		t:assertEqual(ChatLogic.applyPublicRoomDistance("Hello Habbo!", 4, 7), "Hello Habbo!", "dist <= 6 clear")
+		local muffled = ChatLogic.applyPublicRoomDistance("Hello Habbo world", 8, 7)
+		t:assertTrue(muffled ~= "Hello Habbo world" and string.find(muffled, "%.") ~= nil, "dist 7..8 garbled with dots")
+		t:assertEqual(ChatLogic.applyPublicRoomDistance("Hello Habbo!", 10, 7), "...", "dist >= 9 out of earshot")
+
+		local c1 = ChatLogic.parseCommand(":chooser")
+		local c2 = ChatLogic.parseCommand(":furni")
+		t:assertTrue(c1.isCommand and c1.action == "chooser", ":chooser parsed")
+		t:assertTrue(c2.isCommand and c2.action == "furni", ":furni parsed")
+
+		-- Verify sampled 2005 Habbo UK kepler.sql prices
+		local checks = {
+			{ "iced_sofa", 4 },
+			{ "classic_lamp", 3 },
+			{ "cola_machine", 25 },
+			{ "samovar", 30 },
+			{ "loo_seat", 4 },
+			{ "bubble_bath", 6 },
+			{ "bathroom_sink", 3 },
+			{ "small_cactus", 1 },
+			{ "wood_tv", 4 },
+			{ "daffodil_rug", 25 },
+			{ "trophy_football", 6 },
+			{ "sport_court", 3 },
+			{ "hockey_scoreboard", 6 },
+			{ "roller_red", 7 },
+			{ "throne", 50 },
+		}
+		for _, pair in checks do
+			local def = FurniCatalog.get(pair[1])
+			assert(def ~= nil, "missing def " .. pair[1])
+			t:assertEqual(def.priceCredits, pair[2], pair[1] .. " matches 2005 kepler.sql price " .. tostring(pair[2]) .. "c")
+		end
+	end)
+end)
+
+-- =========================================================================
+-- SUITE 41: Milestone 3 Audit — Security, Rate-Limiting & Exploit Hardening
+-- =========================================================================
+t:suite("41. Milestone 3 Audit — Networking, Security & Rate-Limiting", function()
+	t:test("Snapshot, inventory & leave remotes enforce token-bucket rate limits against flood attacks", function()
+		local mgr = RoomManager.new({
+			Constants = Constants,
+			RoomModels = RoomModels,
+			RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord,
+			HeightmapParser = HeightmapParser,
+			OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder,
+			FigureCodec = FigureCodec,
+			AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog,
+			FurniCatalog = FurniCatalog,
+			FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function() end,
+			broadcastToUsers = function() end,
+		})
+		mgr:onPlayerAdded(951, "FloodTester", 1.0)
+		local snapOk = 0
+		for i = 1, 8 do
+			if mgr:handleSnapshotRequest(951, 2.0) then
+				snapOk += 1
+			end
+		end
+		t:assertEqual(snapOk, 4, "snapshot bucket caps burst at 4 requests")
+
+		local invOk = 0
+		for i = 1, 10 do
+			if mgr:handleInventoryRequest(951, 2.0) then
+				invOk += 1
+			end
+		end
+		t:assertEqual(invOk, 6, "inventory bucket caps burst at 6 requests")
+
+		-- Validator rejects NaN, Inf, non-integers & control chars
+		t:assertTrue(not Validator.isFiniteNumber(0 / 0), "rejects NaN")
+		t:assertTrue(not Validator.isFiniteNumber(math.huge), "rejects +Inf")
+		t:assertTrue(not Validator.validateWalkRequest(0 / 0, 1, 12, 12), "walk rejects NaN")
+		t:assertTrue(not Validator.validateLookUpdate("100011800127001290012100", "M"), "look rejects 24-digit string")
+		t:assertTrue(not Validator.validateLookUpdate("1000118001270012900121001", "X"), "look rejects invalid gender")
 	end)
 end)
 

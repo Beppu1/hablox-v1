@@ -1,18 +1,27 @@
 --!strict
 --[[
 	WardrobeWindow.luau
-	Authentic 1:1 2005-2006 Habbo Hotel "Change Your Look" Avatar Editor
-	(modeled directly on `hh_registrat.cst` character creator + Habborator reference):
-	- REAL 12-layer Shockwave V7 Habbo avatar standing on `info_plate` stone tile!
-	- Full 8-direction rotation (`dir = 0..7`) via real `char_btn_left` / `char_btn_right`
-	- Real `radio_on` / `radio_off` Boy & Girl selectors
-	- Edits authentic V7 25-digit figure strings (hr, hd, lg, sh, ch) + color swatch picker
-	- Real 3-slice `button.a` [Randomize] & [Save Changes] buttons
+	Authentic 2005 Habbo Hotel "Habbo Details" ("Update My Habbo ID >>") 2-Page Panel
+	(Sources: Quackster/Kepler UPDATE.java + UPDATE_ACCOUNT.java, external_texts.txt `win_figurecreator`,
+	`reg_mission`, `reg_boy`, `reg_girl`, `reg_update_text`, `reg_spam`, habborator.org/history/sub/clothes.html):
+	- Page 1 ("Habbo Details"):
+	    * Habbo Name (Roblox username, read-only) + editable "Your Mission:" motto box
+	    * Live 13-layer rotating avatar preview on `info_plate` resolved via canonical
+	      `FigureCodec.resolvePartModels()` (exact 1:1 parity with AvatarView, InfoStand, HotelView!)
+	    * Gender-specific Boy / Girl clothing & hair catalogs with real `radio_on` / `radio_off`
+	    * 5 V7 figure part tabs (Hair, Skin, Shirt, Pants, Shoes), style steppers, and 2005 palette swatches
+	    * Randomize, Cancel (reverts changes), Next >> (Account Settings), and Save Changes
+	- Page 2 ("Account Settings"):
+	    * Verbatim 2005 Hotel security warning (`reg_update_text` + `reg_update_text2`)
+	    * Hotel news email preference checkbox (`reg_spam`)
+	    * Roblox Account notice (Email / Password / Birthday managed by Roblox — PLATFORM LIMITATION)
+	    * << Back, Cancel, and Save Changes
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 
+local AvatarAnimator = require(Shared.Avatar.AvatarAnimator)
 local FigureCodec = require(Shared.Avatar.FigureCodec)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local WindowManager = require(script.Parent.WindowManager)
@@ -20,12 +29,25 @@ local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
 export type WardrobeCallbacks = {
 	onSaveLook: (figure: string, gender: "M" | "F") -> (),
+	onSaveMotto: ((motto: string) -> ())?,
 }
 
 export type WardrobeInstance = {
 	window: WindowManager.WindowHandle,
-	openWithLook: (self: WardrobeInstance, figure: string, gender: "M" | "F") -> (),
-	toggleWithLook: (self: WardrobeInstance, figure: string, gender: "M" | "F") -> (),
+	openWithLook: (
+		self: WardrobeInstance,
+		figure: string,
+		gender: "M" | "F",
+		playerName: string?,
+		motto: string?
+	) -> (),
+	toggleWithLook: (
+		self: WardrobeInstance,
+		figure: string,
+		gender: "M" | "F",
+		playerName: string?,
+		motto: string?
+	) -> (),
 }
 
 type PartKey = "hr" | "hd" | "ch" | "lg" | "sh"
@@ -40,11 +62,20 @@ type WardrobeState = {
 	_callbacks: WardrobeCallbacks,
 	_parts: { [PartKey]: { setId: number, colorId: number } },
 	_gender: "M" | "F",
+	_playerName: string,
+	_motto: string,
+	_directMail: boolean,
 	_activePart: PartKey,
 	_previewDir: number,
+	_page: number,
+	_page1: Frame,
+	_page2: Frame,
+	_nameValueLabel: TextLabel,
+	_mottoInput: TextBox,
 	_partButtons: { [PartKey]: TextButton },
 	_boyRadioImg: ImageLabel,
 	_girlRadioImg: ImageLabel,
+	_mailCheckImg: ImageLabel,
 	_styleLabel: TextLabel,
 	_swatchContainer: Frame,
 	_avatarLayers: { AvatarLayerWidget },
@@ -53,119 +84,12 @@ type WardrobeState = {
 local WardrobeWindow = {}
 WardrobeWindow.__index = WardrobeWindow
 
-local PART_CATALOG: { [PartKey]: { label: string, sets: { number }, colors: { number } } } = {
-	hr = {
-		label = "Hair",
-		sets = { 100, 105, 110, 115, 120, 500, 505, 510 },
-		colors = { 1, 2, 3, 4, 5, 6, 7, 8 },
-	},
-	hd = {
-		label = "Skin",
-		sets = { 180, 185, 190, 600, 605 },
-		colors = { 1, 2, 3, 4, 5, 6 },
-	},
-	ch = {
-		label = "Shirt",
-		sets = { 210, 215, 220, 225, 630, 635 },
-		colors = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 },
-	},
-	lg = {
-		label = "Pants",
-		sets = { 270, 275, 280, 700, 705 },
-		colors = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 },
-	},
-	sh = {
-		label = "Shoes",
-		sets = { 290, 295, 300, 730, 735 },
-		colors = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 },
-	},
-}
-
-local LAYER_ORDER = { "lh", "ls", "bd", "sh", "lg", "ch", "hd", "fc", "ey", "hr", "rh", "rs" }
+local PART_KEYS: { PartKey } = { "hr", "hd", "ch", "lg", "sh" }
+local LAYER_ORDER = { "sd", "lh", "ls", "bd", "sh", "lg", "ch", "hd", "fc", "ey", "hr", "rh", "rs" }
 
 local function rgbColor(partKey: string, colorId: number): Color3
-	local rgb = FigureCodec.resolvePartRGB(partKey, colorId)
-	return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
-end
-
-local function updatePreview(self: WardrobeState)
-	local skinC = rgbColor("hd", self._parts.hd.colorId)
-	local hairC = rgbColor("hr", self._parts.hr.colorId)
-	local shirtC = rgbColor("ch", self._parts.ch.colorId)
-	local pantsC = rgbColor("lg", self._parts.lg.colorId)
-	local shoeC = rgbColor("sh", self._parts.sh.colorId)
-	local dir = self._previewDir % 8
-
-	for _, layer in self._avatarLayers do
-		local tint = Color3.fromRGB(255, 255, 255)
-		if layer.part == "bd" or layer.part == "hd" or layer.part == "lh" or layer.part == "rh" then
-			tint = skinC
-		elseif layer.part == "hr" then
-			tint = hairC
-		elseif layer.part == "ch" or layer.part == "ls" or layer.part == "rs" then
-			tint = shirtC
-		elseif layer.part == "lg" then
-			tint = pantsC
-		elseif layer.part == "sh" then
-			tint = shoeC
-		end
-
-		local spriteKey = string.format("std_%s_001_%d_0", layer.part, dir)
-		local rect = RealV7SpriteCache.applySprite(layer.img, "avatars", spriteKey, tint)
-		if rect == nil then
-			-- Graceful fallback for back-facing face/eyes (not drawn from behind)
-			layer.img.Visible = false
-		else
-			layer.img.Size = UDim2.fromOffset(rect.w, rect.h)
-			layer.img.Position = UDim2.fromOffset(59 - rect.ax, 134 - rect.ay)
-			layer.img.Visible = true
-		end
-	end
-
-	RealV7SpriteCache.applySprite(self._boyRadioImg, "ui_chrome", if self._gender == "M" then "radio_on" else "radio_off")
-	RealV7SpriteCache.applySprite(self._girlRadioImg, "ui_chrome", if self._gender == "F" then "radio_on" else "radio_off")
-end
-
-local function rebuildSwatches(self: WardrobeState)
-	for _, child in self._swatchContainer:GetChildren() do
-		if child:IsA("GuiObject") then
-			child:Destroy()
-		end
-	end
-
-	local cat = PART_CATALOG[self._activePart]
-	local current = self._parts[self._activePart]
-	self._styleLabel.Text = string.format("%s Style #%d", cat.label, current.setId)
-
-	for partKey, btn in self._partButtons do
-		local isAct = (partKey == self._activePart)
-		btn.BackgroundColor3 = if isAct then Color3.fromRGB(255, 255, 255) else ClassicTheme.Colors.ButtonTabIdle
-		btn.TextColor3 = Color3.fromRGB(0, 0, 0)
-	end
-
-	local cols = 6
-	for idx, colorId in cat.colors do
-		local row = (idx - 1) // cols
-		local col = (idx - 1) % cols
-		local sw = Instance.new("TextButton")
-		sw.Name = "C_" .. tostring(colorId)
-		sw.Text = ""
-		sw.Size = UDim2.fromOffset(24, 22)
-		sw.Position = UDim2.fromOffset(8 + col * 28, 8 + row * 26)
-		sw.BackgroundColor3 = rgbColor(self._activePart, colorId)
-		sw.BorderSizePixel = if colorId == current.colorId then 2 else 1
-		sw.BorderColor3 = if colorId == current.colorId
-			then Color3.fromRGB(255, 214, 0)
-			else Color3.fromRGB(0, 0, 0)
-		sw:SetAttribute("ZOffset", 7)
-		sw.Parent = self._swatchContainer
-
-		sw.MouseButton1Click:Connect(function()
-			self._parts[self._activePart].colorId = colorId
-			updatePreview(self)
-			rebuildSwatches(self)
-		end)
-	end
+	local t = FigureCodec.resolvePartRGB(partKey, colorId)
+	return Color3.fromRGB(t[1], t[2], t[3])
 end
 
 local function encodeCurrentFigure(self: WardrobeState): string
@@ -176,6 +100,186 @@ local function encodeCurrentFigure(self: WardrobeState): string
 		sh = self._parts.sh,
 		ch = self._parts.ch,
 	})
+end
+
+local function resolveLayerModel(models: FigureCodec.AvatarModels, part: string): string
+	if part == "hd" then
+		return models.hd
+	elseif part == "ey" then
+		return models.ey
+	elseif part == "hr" then
+		return models.hr
+	elseif part == "ch" or part == "ls" or part == "rs" then
+		return models.ch
+	elseif part == "lg" then
+		return models.lg
+	elseif part == "sh" then
+		return models.sh
+	end
+	return "001"
+end
+
+local function updatePreview(self: WardrobeState)
+	local skin = rgbColor("hd", self._parts.hd.colorId)
+	local hair = rgbColor("hr", self._parts.hr.colorId)
+	local shirt = rgbColor("ch", self._parts.ch.colorId)
+	local pants = rgbColor("lg", self._parts.lg.colorId)
+	local shoes = rgbColor("sh", self._parts.sh.colorId)
+
+	local dir = self._previewDir % 8
+	local figureStr = encodeCurrentFigure(self)
+	local models = FigureCodec.resolvePartModels(figureStr, self._gender)
+	local drawOrder = AvatarAnimator.getV7LayerOrder(dir, "std", "none")
+	local zRank: { [string]: number } = { sd = 0 }
+	for idx, key in drawOrder do
+		zRank[key] = idx
+	end
+
+	local footX = 59
+	local footY = 126
+
+	for _, layer in self._avatarLayers do
+		local part = layer.part
+		local key: string
+		if part == "sd" then
+			key = "std_sd_001_0_0"
+		else
+			local model = resolveLayerModel(models, part)
+			local exact = string.format("std_%s_%s_%d_0", part, model, dir)
+			if RealV7SpriteCache.getRect("avatars", exact) ~= nil then
+				key = exact
+			else
+				key = string.format("std_%s_001_%d_0", part, dir)
+			end
+		end
+
+		local tint: Color3? = nil
+		if part == "hr" then
+			tint = hair
+		elseif part == "ch" or part == "ls" or part == "rs" then
+			tint = shirt
+		elseif part == "lg" then
+			tint = pants
+		elseif part == "sh" then
+			tint = shoes
+		elseif part == "hd" or part == "bd" or part == "fc" or part == "lh" or part == "rh" then
+			tint = skin
+		end
+
+		local rect = RealV7SpriteCache.applySprite(layer.img, "avatars", key, tint)
+		if rect ~= nil then
+			layer.img.Visible = true
+			layer.img.Size = UDim2.fromOffset(rect.w, rect.h)
+			layer.img.Position = UDim2.fromOffset(footX - rect.ax, footY - rect.ay)
+			layer.img.ImageTransparency = if part == "sd" then 0.84 else 0
+			layer.img:SetAttribute("ZOffset", 6 + (zRank[part] or 1))
+		else
+			layer.img.Visible = false
+		end
+	end
+
+	-- Re-apply recursive ZIndex ordering inside window when layer zRanks change across rotation dirs
+	local baseZ = self.window.root.ZIndex
+	for _, layer in self._avatarLayers do
+		local zOff = layer.img:GetAttribute("ZOffset")
+		if type(zOff) == "number" then
+			layer.img.ZIndex = baseZ + zOff
+		end
+	end
+
+	RealV7SpriteCache.applySprite(
+		self._boyRadioImg,
+		"ui_chrome",
+		if self._gender == "M" then "radio_on" else "radio_off"
+	)
+	RealV7SpriteCache.applySprite(
+		self._girlRadioImg,
+		"ui_chrome",
+		if self._gender == "F" then "radio_on" else "radio_off"
+	)
+end
+
+local function rebuildSwatches(self: WardrobeState)
+	for _, child in self._swatchContainer:GetChildren() do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+
+	local catalog = FigureCodec.getGenderCatalog(self._gender)
+	local cat = catalog[self._activePart]
+	local current = self._parts[self._activePart]
+
+	local styleIdx = 1
+	for i, s in cat.sets do
+		if s == current.setId then
+			styleIdx = i
+			break
+		end
+	end
+	self._styleLabel.Text = string.format("%s %d/%d (#%03d)", cat.label, styleIdx, #cat.sets, current.setId)
+
+	for pk, btn in self._partButtons do
+		local active = (pk == self._activePart)
+		btn.BackgroundColor3 = if active then ClassicTheme.Colors.ButtonPrimary else ClassicTheme.Colors.ButtonBg
+		btn.TextColor3 = if active then ClassicTheme.Colors.TitleText else ClassicTheme.Colors.TextDark
+	end
+
+	local colsPerRow = 5
+	for i, colorId in cat.colors do
+		local col = (i - 1) % colsPerRow
+		local row = math.floor((i - 1) / colsPerRow)
+		local sw = Instance.new("TextButton")
+		sw.Name = "C_" .. tostring(colorId)
+		sw.Text = ""
+		sw.Size = UDim2.fromOffset(32, 22)
+		sw.Position = UDim2.fromOffset(8 + col * 36, 8 + row * 26)
+		sw.BackgroundColor3 = rgbColor(self._activePart, colorId)
+		sw.BorderSizePixel = if colorId == current.colorId then 2 else 1
+		sw.BorderColor3 = if colorId == current.colorId
+			then Color3.fromRGB(255, 214, 0)
+			else Color3.fromRGB(0, 0, 0)
+		sw:SetAttribute("ZOffset", 7)
+		sw.ZIndex = self.window.root.ZIndex + 7
+		sw.Parent = self._swatchContainer
+
+		sw.MouseButton1Click:Connect(function()
+			self._parts[self._activePart].colorId = colorId
+			updatePreview(self)
+			rebuildSwatches(self)
+		end)
+	end
+end
+
+local function switchGender(self: WardrobeState, nextGender: "M" | "F")
+	if self._gender == nextGender then
+		return
+	end
+	local oldCat = FigureCodec.getGenderCatalog(self._gender)
+	local newCat = FigureCodec.getGenderCatalog(nextGender)
+	for _, pk in PART_KEYS do
+		local oldSets = oldCat[pk].sets
+		local newSets = newCat[pk].sets
+		local idx = 1
+		for i, s in oldSets do
+			if s == self._parts[pk].setId then
+				idx = i
+				break
+			end
+		end
+		local mappedIdx = ((idx - 1) % #newSets) + 1
+		self._parts[pk].setId = newSets[mappedIdx]
+	end
+	self._gender = nextGender
+	updatePreview(self)
+	rebuildSwatches(self)
+end
+
+local function setActivePage(self: WardrobeState, pageNum: number)
+	self._page = if pageNum == 2 then 2 else 1
+	self._page1.Visible = (self._page == 1)
+	self._page2.Visible = (self._page == 2)
+	self.window:setTitle(if self._page == 1 then "Habbo Details" else "Habbo Details - Account")
 end
 
 local function makeArrowBtn(parent: Instance, name: string, key: string, pos: UDim2, zOff: number): TextButton
@@ -199,15 +303,90 @@ local function makeArrowBtn(parent: Instance, name: string, key: string, pos: UD
 end
 
 function WardrobeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: WardrobeCallbacks): WardrobeInstance
-	local win = wm:createWindow("wardrobe", "Change Your Look", 346, 316, 420, 56, nil)
+	local win = wm:createWindow("wardrobe", "Habbo Details", 362, 356, 360, 44, nil)
 	local body = win.body
 
-	-- Left preview pedestal (recessed white card + real `info_plate` + REAL 12-layer Habbo avatar!)
-	local previewBox = ClassicTheme.createContentBox(
-		body,
-		"PreviewBox",
-		UDim2.fromOffset(118, 224),
+	-- =========================================================================
+	-- PAGE 1: HABBO DETAILS (Name, Your Mission, Boy/Girl, Avatar Editor)
+	-- =========================================================================
+	local page1 = Instance.new("Frame")
+	page1.Name = "HabboDetailsPage1"
+	page1.Size = UDim2.fromScale(1, 1)
+	page1.BackgroundTransparency = 1
+	page1.BorderSizePixel = 0
+	page1:SetAttribute("ZOffset", 3)
+	page1.Parent = body
+
+	-- Top identity strip: Habbo name + editable "Your Mission:" (verbatim 2005 external_texts)
+	local idBox = ClassicTheme.createContentBox(
+		page1,
+		"IdentityBox",
+		UDim2.new(1, 0, 0, 44),
 		UDim2.fromOffset(0, 0),
+		Color3.fromRGB(244, 246, 248),
+		4
+	)
+
+	local nameLbl = ClassicTheme.createLabel(
+		idBox,
+		"NameHdr",
+		"Habbo name:",
+		UDim2.fromOffset(74, 16),
+		UDim2.fromOffset(6, 3),
+		10,
+		true,
+		ClassicTheme.Colors.TextDark
+	)
+	nameLbl:SetAttribute("ZOffset", 5)
+
+	local nameValueLabel = ClassicTheme.createLabel(
+		idBox,
+		"NameVal",
+		"Habbo",
+		UDim2.new(1, -86, 0, 16),
+		UDim2.fromOffset(80, 3),
+		10,
+		false,
+		ClassicTheme.Colors.TextDark
+	)
+	nameValueLabel:SetAttribute("ZOffset", 5)
+
+	local missionLbl = ClassicTheme.createLabel(
+		idBox,
+		"MissionHdr",
+		"Your Mission:",
+		UDim2.fromOffset(74, 18),
+		UDim2.fromOffset(6, 21),
+		10,
+		true,
+		ClassicTheme.Colors.TextDark
+	)
+	missionLbl:SetAttribute("ZOffset", 5)
+
+	local mottoInput = Instance.new("TextBox")
+	mottoInput.Name = "MissionInput"
+	mottoInput.Size = UDim2.new(1, -88, 0, 18)
+	mottoInput.Position = UDim2.fromOffset(80, 21)
+	mottoInput.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	mottoInput.BorderColor3 = Color3.fromRGB(92, 92, 92)
+	mottoInput.BorderSizePixel = 1
+	mottoInput.Font = ClassicTheme.FontMain
+	mottoInput.TextSize = 10
+	mottoInput.TextColor3 = Color3.fromRGB(0, 0, 0)
+	mottoInput.TextXAlignment = Enum.TextXAlignment.Left
+	mottoInput.ClearTextOnFocus = false
+	mottoInput.PlaceholderText = "Enter your mission..."
+	mottoInput.Text = ""
+	mottoInput:SetAttribute("ZOffset", 6)
+	mottoInput.Parent = idBox
+
+	-- Left preview pedestal (recessed blue-grey card + real `info_plate` + 13-layer avatar!)
+	local editorY = 50
+	local previewBox = ClassicTheme.createContentBox(
+		page1,
+		"PreviewBox",
+		UDim2.fromOffset(118, 220),
+		UDim2.fromOffset(0, editorY),
 		Color3.fromRGB(218, 232, 240),
 		4
 	)
@@ -215,7 +394,7 @@ function WardrobeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: 
 	local plateImg = Instance.new("ImageLabel")
 	plateImg.Name = "InfoPlate"
 	plateImg.Size = UDim2.fromOffset(94, 50)
-	plateImg.Position = UDim2.fromOffset(12, 108)
+	plateImg.Position = UDim2.fromOffset(12, 104)
 	plateImg.BackgroundTransparency = 1
 	plateImg:SetAttribute("ZOffset", 5)
 	RealV7SpriteCache.applySprite(plateImg, "ui_chrome", "info_plate")
@@ -226,34 +405,33 @@ function WardrobeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: 
 		local img = Instance.new("ImageLabel")
 		img.Name = "Part_" .. part
 		img.BackgroundTransparency = 1
+		img.ResampleMode = Enum.ResamplerMode.Pixelated
 		img:SetAttribute("ZOffset", 6 + idx)
 		img.Parent = previewBox
 		table.insert(avatarLayers, { part = part, img = img })
 	end
 
-	-- Rotate left/right with real `char_btn_left` / `char_btn_right`!
-	local rotLeft = makeArrowBtn(previewBox, "RotL", "char_btn_left", UDim2.fromOffset(22, 166), 20)
+	local rotLeft = makeArrowBtn(previewBox, "RotL", "char_btn_left", UDim2.fromOffset(22, 162), 20)
 	local rotLbl = ClassicTheme.createLabel(
 		previewBox,
 		"RotLbl",
 		"Turn",
 		UDim2.fromOffset(40, 17),
-		UDim2.fromOffset(39, 166),
+		UDim2.fromOffset(39, 162),
 		9,
 		true,
 		ClassicTheme.Colors.TextDark,
 		Enum.TextXAlignment.Center
 	)
 	rotLbl:SetAttribute("ZOffset", 20)
-	local rotRight = makeArrowBtn(previewBox, "RotR", "char_btn_right", UDim2.fromOffset(79, 166), 20)
+	local rotRight = makeArrowBtn(previewBox, "RotR", "char_btn_right", UDim2.fromOffset(79, 162), 20)
 
-	-- Boy / Girl real `radio_on` / `radio_off` selectors!
 	local function makeRadio(name: string, label: string, x: number): (TextButton, ImageLabel)
 		local btn = Instance.new("TextButton")
 		btn.Name = name
 		btn.Text = ""
 		btn.Size = UDim2.fromOffset(52, 20)
-		btn.Position = UDim2.fromOffset(x, 194)
+		btn.Position = UDim2.fromOffset(x, 190)
 		btn.BackgroundTransparency = 1
 		btn.BorderSizePixel = 0
 		btn:SetAttribute("ZOffset", 20)
@@ -285,48 +463,170 @@ function WardrobeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: 
 	local girlBtn, girlRadioImg = makeRadio("GirlBtn", "Girl", 60)
 
 	-- Right editor tabs & swatches
-	local rightX = 126
-	local partKeys: { PartKey } = { "hr", "hd", "ch", "lg", "sh" }
+	local rightX = 124
 	local partButtons: { [PartKey]: TextButton } = {}
-	for i, pk in partKeys do
+	local defaultCat = FigureCodec.PART_CATALOG_M
+	for i, pk in PART_KEYS do
 		local tb = ClassicTheme.createButton(
-			body,
+			page1,
 			"Part_" .. pk,
-			PART_CATALOG[pk].label,
-			UDim2.fromOffset(39, 22),
-			UDim2.fromOffset(rightX + (i - 1) * 41, 0)
+			defaultCat[pk].label,
+			UDim2.fromOffset(42, 22),
+			UDim2.fromOffset(rightX + (i - 1) * 44, editorY)
 		)
 		tb.TextSize = 9
 		tb:SetAttribute("ZOffset", 5)
 		partButtons[pk] = tb
 	end
 
-	local prevStyle = makeArrowBtn(body, "PrevStyle", "char_btn_left", UDim2.fromOffset(rightX + 2, 30), 6)
+	local prevStyle = makeArrowBtn(page1, "PrevStyle", "char_btn_left", UDim2.fromOffset(rightX + 2, editorY + 28), 6)
 	local styleLabel = ClassicTheme.createLabel(
-		body,
+		page1,
 		"StyleLbl",
-		"Hair Style #100",
-		UDim2.fromOffset(158, 18),
-		UDim2.fromOffset(rightX + 22, 30),
-		11,
+		"Hair 1/4 (#100)",
+		UDim2.fromOffset(176, 18),
+		UDim2.fromOffset(rightX + 22, editorY + 28),
+		10,
 		true,
 		ClassicTheme.Colors.TextDark,
 		Enum.TextXAlignment.Center
 	)
 	styleLabel:SetAttribute("ZOffset", 6)
-	local nextStyle = makeArrowBtn(body, "NextStyle", "char_btn_right", UDim2.fromOffset(rightX + 184, 30), 6)
+	local nextStyle = makeArrowBtn(page1, "NextStyle", "char_btn_right", UDim2.fromOffset(rightX + 201, editorY + 28), 6)
 
 	local swatchContainer = ClassicTheme.createContentBox(
-		body,
+		page1,
 		"Swatches",
-		UDim2.fromOffset(204, 168),
-		UDim2.fromOffset(rightX, 56),
+		UDim2.fromOffset(220, 168),
+		UDim2.fromOffset(rightX, editorY + 52),
 		Color3.fromRGB(255, 255, 255),
 		5
 	)
 
-	local randomBtn = ClassicTheme.createRealButton(body, "RandomBtn", "Randomize", 118, UDim2.fromOffset(0, 236), 6)
-	local saveBtn = ClassicTheme.createRealButton(body, "SaveBtn", "Save Changes", 204, UDim2.fromOffset(rightX, 236), 6)
+	-- Bottom Page 1 bar: [Randomize] [Cancel] [Next >>] [Save]
+	local bottomY = 278
+	local randomBtn = ClassicTheme.createRealButton(page1, "RandomBtn", "Randomize", 84, UDim2.fromOffset(0, bottomY), 6)
+	local cancelBtn = ClassicTheme.createRealButton(page1, "CancelBtn", "Cancel", 68, UDim2.fromOffset(90, bottomY), 6)
+	local nextPageBtn = ClassicTheme.createRealButton(page1, "NextPageBtn", "Next >>", 76, UDim2.fromOffset(166, bottomY), 6)
+	local saveBtn = ClassicTheme.createRealButton(page1, "SaveBtn", "Save Changes", 96, UDim2.fromOffset(248, bottomY), 6)
+
+	-- =========================================================================
+	-- PAGE 2: ACCOUNT SETTINGS (2005 security notice + mail pref + Roblox auth)
+	-- =========================================================================
+	local page2 = Instance.new("Frame")
+	page2.Name = "HabboDetailsPage2"
+	page2.Size = UDim2.fromScale(1, 1)
+	page2.BackgroundTransparency = 1
+	page2.BorderSizePixel = 0
+	page2.Visible = false
+	page2:SetAttribute("ZOffset", 3)
+	page2.Parent = body
+
+	local warnCard = ClassicTheme.createContentBox(
+		page2,
+		"SecurityNoticeCard",
+		UDim2.new(1, 0, 0, 118),
+		UDim2.fromOffset(0, 0),
+		Color3.fromRGB(255, 252, 232),
+		4
+	)
+
+	local warnHdr = ClassicTheme.createLabel(
+		warnCard,
+		"WarnTitle",
+		"Warning!",
+		UDim2.new(1, -16, 0, 18),
+		UDim2.fromOffset(8, 6),
+		12,
+		true,
+		Color3.fromRGB(168, 32, 32)
+	)
+	warnHdr:SetAttribute("ZOffset", 5)
+
+	local warnBody = ClassicTheme.createLabel(
+		warnCard,
+		"WarnBody",
+		"Never change your password or email just because somebody asks you to. He / she is most probably trying to steal your Habbo account and furni!\n\nOnly change them when you want to make sure that nobody can know or guess your password.",
+		UDim2.new(1, -16, 0, 86),
+		UDim2.fromOffset(8, 26),
+		10,
+		false,
+		ClassicTheme.Colors.TextDark
+	)
+	warnBody.TextWrapped = true
+	warnBody.TextYAlignment = Enum.TextYAlignment.Top
+	warnBody:SetAttribute("ZOffset", 5)
+
+	local prefCard = ClassicTheme.createContentBox(
+		page2,
+		"AccountPrefsCard",
+		UDim2.new(1, 0, 0, 146),
+		UDim2.fromOffset(0, 124),
+		Color3.fromRGB(246, 248, 250),
+		4
+	)
+
+	local mailToggle = Instance.new("TextButton")
+	mailToggle.Name = "HotelMailToggle"
+	mailToggle.Text = ""
+	mailToggle.Size = UDim2.new(1, -16, 0, 32)
+	mailToggle.Position = UDim2.fromOffset(8, 8)
+	mailToggle.BackgroundTransparency = 1
+	mailToggle.BorderSizePixel = 0
+	mailToggle:SetAttribute("ZOffset", 5)
+	mailToggle.Parent = prefCard
+
+	local mailCheckImg = Instance.new("ImageLabel")
+	mailCheckImg.Name = "MailCheckbox"
+	mailCheckImg.Size = UDim2.fromOffset(16, 16)
+	mailCheckImg.Position = UDim2.fromOffset(0, 4)
+	mailCheckImg.BackgroundTransparency = 1
+	mailCheckImg:SetAttribute("ZOffset", 6)
+	RealV7SpriteCache.applySprite(mailCheckImg, "ui_chrome", "checkbox_on")
+	mailCheckImg.Parent = mailToggle
+
+	local mailText = ClassicTheme.createLabel(
+		mailToggle,
+		"MailLabel",
+		"Yes, I want to get the occasional email from the Hotel Manager.",
+		UDim2.new(1, -24, 1, 0),
+		UDim2.fromOffset(22, 0),
+		10,
+		false,
+		ClassicTheme.Colors.TextDark
+	)
+	mailText.TextWrapped = true
+	mailText:SetAttribute("ZOffset", 6)
+
+	local robloxAuthHdr = ClassicTheme.createLabel(
+		prefCard,
+		"RobloxAuthHdr",
+		"Roblox Account Security:",
+		UDim2.new(1, -16, 0, 16),
+		UDim2.fromOffset(8, 52),
+		10,
+		true,
+		ClassicTheme.Colors.TextDark
+	)
+	robloxAuthHdr:SetAttribute("ZOffset", 5)
+
+	local robloxAuthNote = ClassicTheme.createLabel(
+		prefCard,
+		"RobloxAuthNote",
+		"Your Habbo login is automatically authenticated via your Roblox account. Email address, password, and birthday are managed safely through Roblox Account Settings.",
+		UDim2.new(1, -16, 0, 68),
+		UDim2.fromOffset(8, 70),
+		10,
+		false,
+		Color3.fromRGB(64, 76, 92)
+	)
+	robloxAuthNote.TextWrapped = true
+	robloxAuthNote.TextYAlignment = Enum.TextYAlignment.Top
+	robloxAuthNote:SetAttribute("ZOffset", 5)
+
+	local backPageBtn = ClassicTheme.createRealButton(page2, "BackPageBtn", "<< Back", 84, UDim2.fromOffset(0, bottomY), 6)
+	local cancelBtn2 = ClassicTheme.createRealButton(page2, "CancelBtn2", "Cancel", 74, UDim2.fromOffset(164, bottomY), 6)
+	local saveBtn2 = ClassicTheme.createRealButton(page2, "SaveBtn2", "Save Changes", 98, UDim2.fromOffset(246, bottomY), 6)
 
 	local initial = FigureCodec.decode(FigureCodec.DEFAULT_FIGURE_M)
 	assert(initial ~= nil, "default figure valid")
@@ -341,11 +641,20 @@ function WardrobeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: 
 			sh = { setId = initial.sh.setId, colorId = initial.sh.colorId },
 		},
 		_gender = "M",
+		_playerName = "Habbo",
+		_motto = "",
+		_directMail = true,
 		_activePart = "hr",
 		_previewDir = 2,
+		_page = 1,
+		_page1 = page1,
+		_page2 = page2,
+		_nameValueLabel = nameValueLabel,
+		_mottoInput = mottoInput,
 		_partButtons = partButtons,
 		_boyRadioImg = boyRadioImg,
 		_girlRadioImg = girlRadioImg,
+		_mailCheckImg = mailCheckImg,
 		_styleLabel = styleLabel,
 		_swatchContainer = swatchContainer,
 		_avatarLayers = avatarLayers,
@@ -359,7 +668,8 @@ function WardrobeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: 
 	end
 
 	local function stepStyle(delta: number)
-		local sets = PART_CATALOG[self._activePart].sets
+		local catalog = FigureCodec.getGenderCatalog(self._gender)
+		local sets = catalog[self._activePart].sets
 		local currentSet = self._parts[self._activePart].setId
 		local found = 1
 		for i, s in sets do
@@ -391,17 +701,16 @@ function WardrobeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: 
 	end)
 
 	boyBtn.MouseButton1Click:Connect(function()
-		self._gender = "M"
-		updatePreview(self)
+		switchGender(self, "M")
 	end)
 	girlBtn.MouseButton1Click:Connect(function()
-		self._gender = "F"
-		updatePreview(self)
+		switchGender(self, "F")
 	end)
 
 	randomBtn.MouseButton1Click:Connect(function()
-		for _, pk in partKeys do
-			local cat = PART_CATALOG[pk]
+		local catalog = FigureCodec.getGenderCatalog(self._gender)
+		for _, pk in PART_KEYS do
+			local cat = catalog[pk]
 			self._parts[pk].setId = cat.sets[math.random(1, #cat.sets)]
 			self._parts[pk].colorId = cat.colors[math.random(1, #cat.colors)]
 		end
@@ -409,9 +718,37 @@ function WardrobeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: 
 		rebuildSwatches(self)
 	end)
 
-	saveBtn.MouseButton1Click:Connect(function()
+	local function commitAll()
 		callbacks.onSaveLook(encodeCurrentFigure(self), self._gender)
+		local trimmedMotto = string.gsub(self._mottoInput.Text, "^%s*(.-)%s*$", "%1")
+		if callbacks.onSaveMotto ~= nil and trimmedMotto ~= self._motto then
+			self._motto = trimmedMotto
+			callbacks.onSaveMotto(trimmedMotto)
+		end
 		win:hide()
+	end
+
+	saveBtn.MouseButton1Click:Connect(commitAll)
+	saveBtn2.MouseButton1Click:Connect(commitAll)
+	cancelBtn.MouseButton1Click:Connect(function()
+		win:hide()
+	end)
+	cancelBtn2.MouseButton1Click:Connect(function()
+		win:hide()
+	end)
+	nextPageBtn.MouseButton1Click:Connect(function()
+		setActivePage(self, 2)
+	end)
+	backPageBtn.MouseButton1Click:Connect(function()
+		setActivePage(self, 1)
+	end)
+	mailToggle.MouseButton1Click:Connect(function()
+		self._directMail = not self._directMail
+		RealV7SpriteCache.applySprite(
+			self._mailCheckImg,
+			"ui_chrome",
+			if self._directMail then "checkbox_on" else "checkbox_off"
+		)
 	end)
 
 	updatePreview(self)
@@ -421,8 +758,15 @@ function WardrobeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: 
 	return (self :: any) :: WardrobeInstance
 end
 
-function WardrobeWindow.openWithLook(self: WardrobeState, figure: string, gender: "M" | "F")
-	local decoded = FigureCodec.decode(figure) or FigureCodec.decode(FigureCodec.DEFAULT_FIGURE_M)
+function WardrobeWindow.openWithLook(
+	self: WardrobeState,
+	figure: string,
+	gender: "M" | "F",
+	playerName: string?,
+	motto: string?
+)
+	local decoded = FigureCodec.decode(figure)
+		or FigureCodec.decode(if gender == "F" then FigureCodec.DEFAULT_FIGURE_F else FigureCodec.DEFAULT_FIGURE_M)
 	assert(decoded ~= nil, "default figure valid")
 	self._parts.hr = { setId = decoded.hr.setId, colorId = decoded.hr.colorId }
 	self._parts.hd = { setId = decoded.hd.setId, colorId = decoded.hd.colorId }
@@ -430,16 +774,31 @@ function WardrobeWindow.openWithLook(self: WardrobeState, figure: string, gender
 	self._parts.lg = { setId = decoded.lg.setId, colorId = decoded.lg.colorId }
 	self._parts.sh = { setId = decoded.sh.setId, colorId = decoded.sh.colorId }
 	self._gender = gender
+	if playerName ~= nil then
+		self._playerName = playerName
+		self._nameValueLabel.Text = playerName
+	end
+	if motto ~= nil then
+		self._motto = motto
+		self._mottoInput.Text = motto
+	end
+	setActivePage(self, 1)
 	updatePreview(self)
 	rebuildSwatches(self)
 	self.window:show()
 end
 
-function WardrobeWindow.toggleWithLook(self: WardrobeState, figure: string, gender: "M" | "F")
+function WardrobeWindow.toggleWithLook(
+	self: WardrobeState,
+	figure: string,
+	gender: "M" | "F",
+	playerName: string?,
+	motto: string?
+)
 	if self.window:isVisible() then
 		self.window:hide()
 	else
-		WardrobeWindow.openWithLook(self, figure, gender)
+		WardrobeWindow.openWithLook(self, figure, gender, playerName, motto)
 	end
 end
 

@@ -152,7 +152,7 @@ function AvatarAnimator.new(initialDir: number?): AvatarAnimatorInstance
 		_blinkTimer = 3.2,
 		_blinkDuration = 0,
 		_idleSeconds = 0,
-		_idleSleepThreshold = 90.0,
+		_idleSleepThreshold = 300.0, -- Classic 2005 Habbo 5-minute sleep timer (Kepler sleep.timer.seconds = 300)
 	}
 	setmetatable(self :: any, AvatarAnimator)
 	return (self :: any) :: AvatarAnimatorInstance
@@ -197,7 +197,7 @@ end
 
 function AvatarAnimator.triggerWave(self: AnimatorState, durationSec: number?)
 	self.upperAction = "wav"
-	self._waveRemaining = math.max(0.5, durationSec or 2.2)
+	self._waveRemaining = math.max(0.5, durationSec or 2.0) -- Kepler WaveTask.java: 2 seconds
 	self._idleSeconds = 0
 end
 
@@ -208,7 +208,7 @@ end
 
 function AvatarAnimator.triggerGesture(self: AnimatorState, gesture: Gesture, durationSec: number?)
 	self.gesture = gesture
-	self._gestureRemaining = if gesture == "none" then 0 else math.max(0.5, durationSec or 4.0)
+	self._gestureRemaining = if gesture == "none" then 0 else math.max(0.5, durationSec or 5.0) -- Kepler RoomEntity.java: 5 seconds
 	self._idleSeconds = 0
 end
 

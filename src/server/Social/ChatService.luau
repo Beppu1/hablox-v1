@@ -12,9 +12,16 @@ export type ChatServiceDeps = {
 
 export type ChatActionBridge = {
 	getPlayerRoomId: (userId: number) -> string?,
-	triggerAvatarSpeak: (userId: number, gesture: string, triggerWave: boolean) -> (),
+	triggerAvatarSpeak: (
+		userId: number,
+		gesture: string,
+		triggerWave: boolean,
+		speakDurationMs: number?,
+		chatMode: string?
+	) -> (),
 	triggerAvatarAction: (userId: number, actionType: string, param: number?) -> (),
 	onRoomChatSpoken: ((userId: number, roomId: string, rawText: string) -> ())?,
+	onFloodBlocked: ((userId: number, remainingSec: number) -> ())?,
 }
 
 type ChatServiceState = {
@@ -45,7 +52,7 @@ function ChatService.new(deps: ChatServiceDeps, bridge: ChatActionBridge): ChatS
 	local self: ChatServiceState = {
 		_chatLogic = deps.ChatLogic,
 		_bridge = bridge,
-		_floodBlocker = deps.ChatLogic.newFloodBlocker(5, 4.0, 10.0),
+		_floodBlocker = deps.ChatLogic.newFloodBlocker(5, 4.0, 30.0), -- Classic 2005 30-second flood mute
 		_processedMsgIds = {},
 	}
 	setmetatable(self :: any, ChatService)
@@ -91,16 +98,22 @@ function ChatService.evaluateDelivery(
 	end
 
 	-- Enforce V7 Flood Blocker once per unique messageId
+	local parsedMeta = self._chatLogic.decodeMetadata(metadata)
 	local cacheKey = "allow_" .. messageId
 	if self._processedMsgIds[cacheKey] == nil then
-		local allowed = self._floodBlocker:checkAndRecord(senderUserId, nowSec)
+		local allowed, remainingSec = self._floodBlocker:checkAndRecord(senderUserId, nowSec)
 		self._processedMsgIds[cacheKey] = allowed
 		if allowed then
 			local gesture, triggerWave = self._chatLogic.detectEmotes(rawText)
-			self._bridge.triggerAvatarSpeak(senderUserId, gesture, triggerWave)
+			local speakDurationMs = if self._chatLogic.computeSpeakDurationMs ~= nil
+				then self._chatLogic.computeSpeakDurationMs(rawText)
+				else 1600
+			self._bridge.triggerAvatarSpeak(senderUserId, gesture, triggerWave, speakDurationMs, parsedMeta.mode)
 			if self._bridge.onRoomChatSpoken ~= nil then
 				self._bridge.onRoomChatSpoken(senderUserId, roomId, rawText)
 			end
+		elseif self._bridge.onFloodBlocked ~= nil then
+			self._bridge.onFloodBlocked(senderUserId, remainingSec)
 		end
 	end
 
@@ -109,7 +122,6 @@ function ChatService.evaluateDelivery(
 	end
 
 	-- Enforce WHISPER privacy routing
-	local parsedMeta = self._chatLogic.decodeMetadata(metadata)
 	if parsedMeta.mode == "WHISPER" then
 		local targetId = parsedMeta.whisperTargetUserId
 		if targetId == nil then

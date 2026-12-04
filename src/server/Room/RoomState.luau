@@ -37,6 +37,7 @@ export type ServerAvatar = {
 	z: number,
 	bodyDir: number,
 	headDir: number,
+	headLookResetAt: number,
 	action: string, -- "std" | "wlk" | "sit" | "lay" | "dance"
 	danceStyle: number,
 	carryItem: string,
@@ -195,8 +196,16 @@ export type RoomStateInstance = {
 	updateAvatarMotto: (self: RoomStateInstance, userId: number, motto: string) -> boolean,
 	setAvatarBadge: (self: RoomStateInstance, userId: number, badgeCode: string, visible: boolean) -> boolean,
 	triggerAvatarAction: (self: RoomStateInstance, userId: number, actionType: string, param: number?) -> boolean,
-	lookAtTile: (self: RoomStateInstance, userId: number, targetX: number, targetY: number) -> boolean,
-	emitAvatarSpeak: (self: RoomStateInstance, userId: number, gesture: string, triggerWave: boolean) -> (),
+	lookAtTile: (self: RoomStateInstance, userId: number, targetX: number, targetY: number, nowSec: number?) -> boolean,
+	emitAvatarSpeak: (
+		self: RoomStateInstance,
+		userId: number,
+		gesture: string,
+		triggerWave: boolean,
+		speakDurationMs: number?,
+		chatMode: string?,
+		nowSec: number?
+	) -> (),
 	placeFurni: (
 		self: RoomStateInstance,
 		itemId: string,
@@ -411,6 +420,7 @@ function RoomState.addAvatar(self: RoomStateInternal, profile: AvatarJoinProfile
 		z = spawnZ,
 		bodyDir = self.doorDir,
 		headDir = self.doorDir,
+		headLookResetAt = 0,
 		action = "std",
 		danceStyle = 0,
 		carryItem = "",
@@ -453,6 +463,7 @@ function RoomState.spawnNpcBot(self: RoomStateInternal, bot: NpcBotSpec): boolea
 		z = tileZ,
 		bodyDir = bot.dir,
 		headDir = bot.dir,
+		headLookResetAt = 0,
 		action = "std",
 		danceStyle = 0,
 		carryItem = bot.carryItem or "",
@@ -567,9 +578,17 @@ function RoomState.triggerAvatarAction(
 	end
 
 	if actionType == "wave" then
+		-- Kepler RoomEntity.java:586: waving stops active dancing
+		local stoppedDance = (avatar.action == "dance")
+		if stoppedDance then
+			avatar.action = "std"
+			avatar.danceStyle = 0
+		end
 		emitUpdated(self, {
 			userId = userId,
 			wave = true,
+			action = if stoppedDance then "std" else nil,
+			danceStyle = if stoppedDance then 0 else nil,
 		})
 		return true
 	elseif actionType == "sit" then
@@ -579,6 +598,7 @@ function RoomState.triggerAvatarAction(
 		local cardinalDir = math.floor(avatar.bodyDir / 2) * 2
 		avatar.bodyDir = cardinalDir
 		avatar.headDir = cardinalDir
+		avatar.headLookResetAt = 0
 		avatar.action = "sit"
 		avatar.danceStyle = 0
 		emitUpdated(self, {
@@ -602,18 +622,26 @@ function RoomState.triggerAvatarAction(
 		})
 		return true
 	elseif actionType == "dance" then
-		if avatar.isMoving then
+		-- Kepler DANCE.java:24,42-43: cannot dance while moving, sitting, or laying; dancing drops carried drink/food
+		if avatar.isMoving or avatar.action == "sit" or avatar.action == "lay" then
 			return false
 		end
 		local style = math.clamp(math.floor(param or 1), 1, 4)
 		avatar.action = "dance"
 		avatar.danceStyle = style
 		avatar.headDir = avatar.bodyDir
+		avatar.headLookResetAt = 0
+		local droppedCarry = (avatar.carryItem ~= "")
+		if droppedCarry then
+			avatar.carryItem = ""
+			avatar.nextSipAt = 0
+		end
 		emitUpdated(self, {
 			userId = userId,
 			action = "dance",
 			danceStyle = style,
 			headDir = avatar.headDir,
+			carryItem = if droppedCarry then "" else nil,
 		})
 		return true
 	elseif actionType == "drink" then
@@ -661,9 +689,16 @@ function RoomState.setAvatarCarryItem(
 	return true
 end
 
-function RoomState.lookAtTile(self: RoomStateInternal, userId: number, targetX: number, targetY: number): boolean
+function RoomState.lookAtTile(
+	self: RoomStateInternal,
+	userId: number,
+	targetX: number,
+	targetY: number,
+	nowSec: number?
+): boolean
 	local avatar = self.avatars[userId]
-	if avatar == nil or avatar.isMoving or avatar.action == "dance" then
+	-- Kepler LOOKTO.java:48: cannot turn head while moving, dancing, or laying
+	if avatar == nil or avatar.isMoving or avatar.action == "dance" or avatar.action == "lay" then
 		return false
 	end
 	local targetDir = self._deps.IsoCoord.directionBetween(avatar.x, avatar.y, targetX, targetY)
@@ -672,6 +707,8 @@ function RoomState.lookAtTile(self: RoomStateInternal, userId: number, targetX: 
 	end
 	local clampedHead = self._deps.AvatarAnimator.clampHeadDirection(avatar.bodyDir, targetDir)
 	avatar.headDir = clampedHead
+	-- Kepler RoomTimerManager.java:49: head resets to bodyDir after 6 seconds
+	avatar.headLookResetAt = (nowSec or os.clock()) + 6.0
 	emitUpdated(self, {
 		userId = userId,
 		headDir = avatar.headDir,
@@ -683,17 +720,58 @@ function RoomState.emitAvatarSpeak(
 	self: RoomStateInternal,
 	userId: number,
 	gesture: string,
-	triggerWave: boolean
+	triggerWave: boolean,
+	speakDurationMs: number?,
+	chatMode: string?,
+	nowSec: number?
 )
-	if self.avatars[userId] == nil then
+	local speaker = self.avatars[userId]
+	if speaker == nil then
 		return
 	end
+	local durMs = if type(speakDurationMs) == "number" and speakDurationMs > 0 then speakDurationMs else 1600
 	emitUpdated(self, {
 		userId = userId,
 		speak = true,
+		speakDurationMs = durMs,
 		gesture = if gesture ~= "none" then gesture else nil,
 		wave = if triggerWave then true else nil,
 	})
+
+	-- Kepler RoomEntity.java:444-456: nearby avatars automatically turn their heads toward speaker
+	-- (CHAT within distance squared <= 14; SHOUT anywhere in room; never for WHISPER)
+	if chatMode ~= "WHISPER" then
+		local now = nowSec or os.clock()
+		local isShout = (chatMode == "SHOUT")
+		for otherId, other in self.avatars do
+			if
+				otherId ~= userId
+				and not other.isMoving
+				and other.action ~= "dance"
+				and other.action ~= "lay"
+			then
+				local dx = other.x - speaker.x
+				local dy = other.y - speaker.y
+				local distSq = dx * dx + dy * dy
+				if isShout or distSq <= 14 then
+					local lookDir = self._deps.IsoCoord.directionBetween(other.x, other.y, speaker.x, speaker.y)
+					if lookDir ~= nil then
+						local clampedHead = self._deps.AvatarAnimator.clampHeadDirection(other.bodyDir, lookDir)
+						if clampedHead ~= other.headDir then
+							other.headDir = clampedHead
+							other.headLookResetAt = now + 6.0
+							emitUpdated(self, {
+								userId = otherId,
+								headDir = other.headDir,
+							})
+						elseif other.headLookResetAt > 0 then
+							other.headLookResetAt = now + 6.0
+						end
+					end
+				end
+			end
+		end
+	end
 end
 
 -- =========================================================================
@@ -1509,6 +1587,7 @@ local function advanceOneStep(self: RoomStateInternal, avatar: ServerAvatar, now
 		avatar.bodyDir = dir
 		avatar.headDir = dir
 	end
+	avatar.headLookResetAt = 0
 
 	self.occupancy:moveOccupant(fromX, fromY, toX, toY, avatar.userId)
 	avatar.x = toX
@@ -1739,6 +1818,17 @@ function RoomState.stepSimulation(self: RoomStateInternal, nowSec: number)
 	for _, avatar in self.avatars do
 		if avatar.isMoving and nowSec >= avatar.nextStepAt then
 			advanceOneStep(self, avatar, nowSec)
+		end
+		-- Kepler StatusTask.processHeadRotation: reset head look back to body direction after 6 seconds
+		if avatar.headLookResetAt > 0 and nowSec >= avatar.headLookResetAt then
+			avatar.headLookResetAt = 0
+			if avatar.headDir ~= avatar.bodyDir then
+				avatar.headDir = avatar.bodyDir
+				emitUpdated(self, {
+					userId = avatar.userId,
+					headDir = avatar.headDir,
+				})
+			end
 		end
 		-- Authentic Habbo behavior: automatically sip held hand item every 30 seconds (even while walking or sitting!)
 		if avatar.carryItem ~= "" and avatar.action ~= "lay" and avatar.nextSipAt > 0 and nowSec >= avatar.nextSipAt then

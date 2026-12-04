@@ -106,7 +106,7 @@ export type RoomManagerInstance = {
 	leaveRoom: (self: RoomManagerInstance, userId: number) -> boolean,
 	handleWalkRequest: (self: RoomManagerInstance, userId: number, x: any, y: any, nowSec: number) -> boolean,
 	handleSwitchRoomRequest: (self: RoomManagerInstance, userId: number, roomId: any, nowSec: number, passwordAttempt: any?) -> boolean,
-	handleLeaveRoomRequest: (self: RoomManagerInstance, userId: number) -> boolean,
+	handleLeaveRoomRequest: (self: RoomManagerInstance, userId: number, nowSec: number?) -> boolean,
 	handleNavigatorListRequest: (self: RoomManagerInstance, userId: number, nowSec: number) -> boolean,
 	handleCreateRoomRequest: (
 		self: RoomManagerInstance,
@@ -123,8 +123,8 @@ export type RoomManagerInstance = {
 	handleSetBadgeRequest: (self: RoomManagerInstance, userId: number, badgeCode: any, visible: any, nowSec: number) -> boolean,
 	handleAvatarActionRequest: (self: RoomManagerInstance, userId: number, actionType: any, param: any, nowSec: number) -> boolean,
 	handleLookAtRequest: (self: RoomManagerInstance, userId: number, x: any, y: any, nowSec: number) -> boolean,
-	handleSnapshotRequest: (self: RoomManagerInstance, userId: number) -> boolean,
-	handleInventoryRequest: (self: RoomManagerInstance, userId: number) -> boolean,
+	handleSnapshotRequest: (self: RoomManagerInstance, userId: number, nowSec: number?) -> boolean,
+	handleInventoryRequest: (self: RoomManagerInstance, userId: number, nowSec: number?) -> boolean,
 	handleCatalogAcquireRequest: (self: RoomManagerInstance, userId: number, defId: any, nowSec: number) -> (boolean, string?),
 	handlePlaceFurniRequest: (
 		self: RoomManagerInstance,
@@ -180,7 +180,14 @@ export type RoomManagerInstance = {
 	handleDoorbellResponse: (self: RoomManagerInstance, userId: number, visitorUserId: any, approve: any, nowSec: number) -> boolean,
 	saveAllProfiles: (self: RoomManagerInstance, nowSec: number) -> (),
 	shutdownAll: (self: RoomManagerInstance, nowSec: number) -> (),
-	triggerAvatarSpeak: (self: RoomManagerInstance, userId: number, gesture: string, triggerWave: boolean) -> (),
+	triggerAvatarSpeak: (
+		self: RoomManagerInstance,
+		userId: number,
+		gesture: string,
+		triggerWave: boolean,
+		speakDurationMs: number?,
+		chatMode: string?
+	) -> (),
 	tick: (self: RoomManagerInstance, nowSec: number) -> (),
 }
 
@@ -469,6 +476,9 @@ function RoomManager.new(
 	local limiter = RateLimiter.new({
 		walk = { capacity = 6, refillPerSec = 4 },
 		switch_room = { capacity = 3, refillPerSec = 1 },
+		leave_room = { capacity = 4, refillPerSec = 1 },
+		snapshot = { capacity = 4, refillPerSec = 1 },
+		inventory = { capacity = 6, refillPerSec = 2 },
 		navigator = { capacity = 4, refillPerSec = 1 },
 		create_room = { capacity = 2, refillPerSec = 0.25 },
 		update_look = { capacity = 4, refillPerSec = 1 },
@@ -1178,7 +1188,10 @@ function RoomManager.handleSwitchRoomRequest(
 	return RoomManager.joinRoom(self, userId, cleanId, cleanPass)
 end
 
-function RoomManager.handleLeaveRoomRequest(self: RoomManagerState, userId: number): boolean
+function RoomManager.handleLeaveRoomRequest(self: RoomManagerState, userId: number, nowSec: number?): boolean
+	if not self._rateLimiter:consume(userId, "leave_room", nowSec or os.clock(), 1) then
+		return false
+	end
 	return RoomManager.leaveRoom(self, userId)
 end
 
@@ -1467,7 +1480,10 @@ function RoomManager.handleLookAtRequest(
 	return room:lookAtTile(userId, gx, gy)
 end
 
-function RoomManager.handleSnapshotRequest(self: RoomManagerState, userId: number): boolean
+function RoomManager.handleSnapshotRequest(self: RoomManagerState, userId: number, nowSec: number?): boolean
+	if not self._rateLimiter:consume(userId, "snapshot", nowSec or os.clock(), 1) then
+		return false
+	end
 	local session = self._players[userId]
 	if session == nil then
 		return false
@@ -1498,7 +1514,10 @@ end
 -- Milestone 3: Hand Inventory, Catalogue & Room Building Handlers
 -- =========================================================================
 
-function RoomManager.handleInventoryRequest(self: RoomManagerState, userId: number): boolean
+function RoomManager.handleInventoryRequest(self: RoomManagerState, userId: number, nowSec: number?): boolean
+	if not self._rateLimiter:consume(userId, "inventory", nowSec or os.clock(), 1) then
+		return false
+	end
 	local session = self._players[userId]
 	if session == nil then
 		return false
@@ -1635,6 +1654,7 @@ function RoomManager.handlePlaceFurniRequest(
 
 	table.remove(session.inventory, invIdx)
 	sendInventory(self, session)
+	savePlayerProfile(self, session, nowSec)
 	persistRoomConfig(self, room)
 	return true
 end
@@ -1704,6 +1724,28 @@ function RoomManager.handlePickupFurniRequest(
 		return false
 	end
 
+	-- Pre-check target owner Hand availability BEFORE removing from room (prevents permanent item loss!)
+	local existingFurni = room:getFurni(cleanId)
+	if existingFurni == nil then
+		return false
+	end
+	local preOwnerId = if existingFurni.ownerUserId ~= 0 then existingFurni.ownerUserId else userId
+	local preTargetSession = self._players[preOwnerId]
+	if preTargetSession == nil then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "OWNER_OFFLINE",
+			message = "Cannot pick up another Habbo's furni while the owner is offline.",
+		})
+		return false
+	end
+	if #preTargetSession.inventory >= MAX_INVENTORY_ITEMS then
+		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
+			code = "HAND_FULL",
+			message = "Hand is full! Cannot pick up more furniture right now.",
+		})
+		return false
+	end
+
 	local okPick, removed, reason = room:pickupFurni(userId, cleanId)
 	if not okPick or removed == nil then
 		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
@@ -1713,17 +1755,13 @@ function RoomManager.handlePickupFurniRequest(
 		return false
 	end
 
-	-- Return item to its original owner's Hand (or actor if sandbox item owned by 0)
-	local targetOwnerId = if removed.ownerUserId ~= 0 then removed.ownerUserId else userId
-	local targetSession = self._players[targetOwnerId]
-	if targetSession ~= nil and #targetSession.inventory < MAX_INVENTORY_ITEMS then
-		table.insert(targetSession.inventory, {
-			itemId = removed.itemId,
-			defId = removed.defId,
-		})
-		sendInventory(self, targetSession)
-	end
-
+	-- Return item to its original owner's Hand and persist BOTH player profile & room config atomically!
+	table.insert(preTargetSession.inventory, {
+		itemId = removed.itemId,
+		defId = removed.defId,
+	})
+	sendInventory(self, preTargetSession)
+	savePlayerProfile(self, preTargetSession, nowSec)
 	persistRoomConfig(self, room)
 	return true
 end
@@ -2432,7 +2470,9 @@ function RoomManager.triggerAvatarSpeak(
 	self: RoomManagerState,
 	userId: number,
 	gesture: string,
-	triggerWave: boolean
+	triggerWave: boolean,
+	speakDurationMs: number?,
+	chatMode: string?
 )
 	local session = self._players[userId]
 	if session == nil or session.roomId == nil then
@@ -2440,7 +2480,7 @@ function RoomManager.triggerAvatarSpeak(
 	end
 	local room = self._rooms[session.roomId]
 	if room ~= nil then
-		room:emitAvatarSpeak(userId, gesture, triggerWave)
+		room:emitAvatarSpeak(userId, gesture, triggerWave, speakDurationMs, chatMode)
 	end
 end
 

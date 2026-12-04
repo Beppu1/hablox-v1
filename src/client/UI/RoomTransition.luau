@@ -90,7 +90,7 @@ function RoomTransition.new(parent: Instance): RoomTransitionInstance
 	local titleLbl = ClassicTheme.createLabel(
 		titlePill,
 		"Title",
-		"Entering Room",
+		"Loading room...",
 		UDim2.fromScale(1, 1),
 		UDim2.fromOffset(0, 0),
 		10,
@@ -161,7 +161,7 @@ function RoomTransition.new(parent: Instance): RoomTransitionInstance
 end
 
 function RoomTransition.showLoading(self: TransitionState, roomName: string)
-	self._roomLabel.Text = "Loading " .. roomName .. "..."
+	self._roomLabel.Text = "Loading room... (" .. roomName .. ")"
 	self._active = true
 	self._timer = 0
 	self._barFill.Size = UDim2.fromScale(0.25, 1)

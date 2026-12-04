@@ -147,8 +147,8 @@ function RoomSettingsWindow.new(
 	peopleScroll.CanvasSize = UDim2.fromOffset(0, 0)
 	peopleScroll.Parent = body
 
-	-- Doorbell Ringing Popup Window (real alert_note icon!)
-	local doorbellWin = wm:createWindow("doorbell_alert", "Doorbell Ringing!", 264, 126, 260, 150)
+	-- Doorbell Ringing Popup Window (verbatim 2005 external_texts: win_doorbell=Doorbell)
+	local doorbellWin = wm:createWindow("doorbell_alert", "Doorbell", 264, 126, 260, 150)
 	local dbBody = doorbellWin.body
 	local bellIcon = Instance.new("ImageLabel")
 	bellIcon.Size = UDim2.fromOffset(30, 30)
@@ -359,12 +359,12 @@ function RoomSettingsWindow.setRoomContext(
 				local rBtn = ClassicTheme.createButton(
 					row,
 					"Rights",
-					if hasRight then "-Rights" else "+Rights",
-					UDim2.fromOffset(52, 20),
-					UDim2.new(1, -142, 0, 5),
+					if hasRight then "Remove Rights" else "Give rights",
+					UDim2.fromOffset(74, 20),
+					UDim2.new(1, -172, 0, 5),
 					if hasRight then ClassicTheme.Colors.ButtonBg else ClassicTheme.Colors.GoldAccent
 				)
-				rBtn.TextSize = 9
+				rBtn.TextSize = 8
 				rBtn.MouseButton1Click:Connect(function()
 					self._callbacks.onUpdateRights(uid, not hasRight)
 				end)
@@ -373,8 +373,8 @@ function RoomSettingsWindow.setRoomContext(
 					row,
 					"Kick",
 					"Kick",
-					UDim2.fromOffset(38, 20),
-					UDim2.new(1, -86, 0, 5),
+					UDim2.fromOffset(36, 20),
+					UDim2.new(1, -94, 0, 5),
 					ClassicTheme.Colors.OrangeWarn,
 					ClassicTheme.Colors.TextLight
 				)
@@ -386,13 +386,13 @@ function RoomSettingsWindow.setRoomContext(
 				local banBtn = ClassicTheme.createButton(
 					row,
 					"Ban",
-					"Ban",
-					UDim2.fromOffset(38, 20),
-					UDim2.new(1, -44, 0, 5),
+					"Kick & ban",
+					UDim2.fromOffset(52, 20),
+					UDim2.new(1, -54, 0, 5),
 					ClassicTheme.Colors.RedFull,
 					ClassicTheme.Colors.TextLight
 				)
-				banBtn.TextSize = 9
+				banBtn.TextSize = 8
 				banBtn.MouseButton1Click:Connect(function()
 					self._callbacks.onKickUser(uid, true)
 				end)
@@ -422,7 +422,7 @@ function RoomSettingsWindow.showDoorbell(
 	visitorName: string
 )
 	self._pendingDoorbellUserId = visitorUserId
-	self._doorbellText.Text = string.format("%s is ringing the doorbell! Let them in?", visitorName)
+	self._doorbellText.Text = string.format("%s Rings the doorbell - Open the door?", visitorName)
 	self._doorbellWin:show()
 end
 

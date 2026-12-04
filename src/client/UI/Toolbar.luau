@@ -26,6 +26,7 @@ export type ToolbarCallbacks = {
 	onToggleBadges: () -> (),
 	onToggleRoomInfo: () -> (),
 	onToggleRoomSettings: () -> (),
+	onToggleHelp: (() -> ())?,
 	onToggleZoom: () -> (),
 	onToggleSound: (() -> boolean)?,
 	onSendChat: (text: string, mode: "CHAT" | "SHOUT" | "WHISPER", whisperTargetUserId: number?) -> (),
@@ -469,37 +470,35 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	local selfRef: ToolbarState? = nil
 
 	-- Exact pixel x-offsets measured from native 720x540 image-13.png (right edge = 258):
-	-- Console: 258-249=9, Navigator: 258-221=37, Purse: 258-179=79, Catalogue: 258-143=115,
-	-- Hand: 258-112=146, Sound: 258-62=196, Help: 258-33=225
+	-- Tooltips verbatim from 2005 Habbo Hotel UK external_texts.txt (`interface_icon_*`)!
 	local consoleBtn, consoleIcon = makeDockIcon("ConsoleBtn", "icon_console", "icon_console_sd", 9, function()
-		return "Habbo Console"
+		return "Messenger, friends & messages on here"
 	end, function()
 		callbacks.onToggleConsole()
 	end)
 	local _navBtn = makeDockIcon("NavBtn", "icon_hotel", "icon_hotel_sd", 37, function()
-		return "Hotel Navigator"
+		return "Navigator, navigate around"
 	end, function()
 		callbacks.onToggleNavigator()
 	end)
 	local _purseBtn = makeDockIcon("PurseBtn", "icon_purse", "icon_purse_sd", 79, function()
 		local c = if selfRef ~= nil then selfRef._credits else 200
-		return "Habbo Purse (" .. tostring(c) .. " Credits)"
+		return "Purse, manage your coins (" .. tostring(c) .. " Credits)"
 	end, function()
 		callbacks.onTogglePurse()
 	end)
 	local _catalogBtn = makeDockIcon("CatalogBtn", "icon_catalog", "icon_catalog_sd", 115, function()
-		return "Habbo Catalogue"
+		return "Catalogue, furnishing your room"
 	end, function()
 		callbacks.onToggleCatalog()
 	end)
 	local handBtn = makeDockIcon("HandBtn", "icon_hand", "icon_hand_sd", 146, function()
-		return "Your Giant Hand"
+		return "Hand, your inventory"
 	end, function()
 		callbacks.onToggleHand()
 	end)
 	local _soundBtn, soundIcon = makeDockIcon("SoundBtn", "icon_sound", nil, 196, function()
-		local muted = if selfRef ~= nil then selfRef._soundMuted else false
-		return if muted then "Sound: OFF (Click to enable)" else "Sound: ON (Click to mute)"
+		return "Sound Off/On"
 	end, function()
 		if callbacks.onToggleSound ~= nil then
 			local muted = callbacks.onToggleSound()
@@ -510,9 +509,13 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		end
 	end)
 	local _helpBtn = makeDockIcon("HelpBtn", "icon_help", "icon_help_sd", 225, function()
-		return "Help & Room Info"
+		return "Help, need help?"
 	end, function()
-		callbacks.onToggleRoomInfo()
+		if callbacks.onToggleHelp ~= nil then
+			callbacks.onToggleHelp()
+		else
+			callbacks.onToggleRoomInfo()
+		end
 	end)
 
 	-- Unread message pip on Console PDA (hidden when 0 so idle icon matches image-13 1:1!)

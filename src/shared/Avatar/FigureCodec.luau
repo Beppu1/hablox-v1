@@ -27,43 +27,135 @@ export type Gender = "M" | "F"
 
 export type RGBTuple = { number } -- { r, g, b } in 0..255
 
+export type AvatarModels = {
+	hd: string,
+	ey: string,
+	hr: string,
+	ch: string,
+	lg: string,
+	sh: string,
+}
+
+export type PartCatalogEntry = {
+	label: string,
+	sets: { number },
+	colors: { number },
+}
+
 local FigureCodec = {}
 
--- Classic 2005 Habbo starter palettes (index 1..N -> RGB 0..255)
+-- Authentic 2005 Habbo palettes (indices 1..N aligned with Sulake Shockwave figuredata.txt)
+-- Existing starter indices (skin 1..6, hair 1..8, clothing 1..12) preserved for backward compatibility.
 FigureCodec.SKIN_PALETTE = table.freeze({
-	[1] = table.freeze({ 255, 203, 152 }), -- Classic light peach
-	[2] = table.freeze({ 244, 187, 134 }), -- Warm tan
-	[3] = table.freeze({ 223, 166, 111 }), -- Olive / golden
-	[4] = table.freeze({ 196, 134, 83 }), -- Medium brown
-	[5] = table.freeze({ 149, 91, 52 }), -- Deep brown
-	[6] = table.freeze({ 102, 58, 34 }), -- Dark espresso
+	[1] = table.freeze({ 255, 203, 152 }), -- #FFCB98 Classic light peach (figuredata id 1)
+	[2] = table.freeze({ 227, 174, 125 }), -- #E3AE7D Warm tan (figuredata id 2)
+	[3] = table.freeze({ 201, 146, 99 }), -- #C99263 Olive / golden (figuredata id 3)
+	[4] = table.freeze({ 174, 119, 72 }), -- #AE7748 Medium brown (figuredata id 4)
+	[5] = table.freeze({ 148, 92, 47 }), -- #945C2F Deep brown (figuredata id 5)
+	[6] = table.freeze({ 110, 72, 44 }), -- #6E482C Dark espresso (figuredata id 6)
+	[7] = table.freeze({ 255, 198, 128 }), -- #FFC680 Golden peach (figuredata id 7)
+	[8] = table.freeze({ 244, 172, 84 }), -- #F4AC54 Sun-tanned (figuredata id 8)
+	[9] = table.freeze({ 255, 219, 193 }), -- #FFDBC1 Fair ivory (figuredata id 10)
+	[10] = table.freeze({ 255, 182, 150 }), -- #FFB696 Rosy peach (figuredata id 11)
 }) :: { [number]: RGBTuple }
 
 FigureCodec.CLOTHING_PALETTE = table.freeze({
-	[1] = table.freeze({ 238, 238, 238 }), -- V7 clamped white (#EEEEEE)
-	[2] = table.freeze({ 45, 45, 45 }), -- Classic charcoal
+	[1] = table.freeze({ 238, 238, 238 }), -- #EEEEEE V7 clamped white (figuredata id 62)
+	[2] = table.freeze({ 58, 58, 58 }), -- #3A3A3A Classic charcoal
 	[3] = table.freeze({ 78, 128, 188 }), -- Classic Habbo denim blue
 	[4] = table.freeze({ 204, 68, 68 }), -- Classic red
 	[5] = table.freeze({ 76, 156, 86 }), -- Classic green
-	[6] = table.freeze({ 232, 188, 62 }), -- Classic gold / yellow
+	[6] = table.freeze({ 231, 176, 39 }), -- #E7B027 Classic gold / yellow (figuredata id 66)
 	[7] = table.freeze({ 158, 92, 176 }), -- Classic purple
 	[8] = table.freeze({ 232, 128, 168 }), -- Classic pink
-	[9] = table.freeze({ 224, 126, 52 }), -- Classic orange
+	[9] = table.freeze({ 235, 126, 67 }), -- #EB7E43 Classic orange (figuredata id 69)
 	[10] = table.freeze({ 116, 84, 58 }), -- Classic brown
 	[11] = table.freeze({ 92, 178, 186 }), -- Classic teal
-	[12] = table.freeze({ 138, 144, 152 }), -- Classic slate grey
+	[12] = table.freeze({ 164, 164, 164 }), -- #A4A4A4 Classic silver grey (figuredata id 63)
+	[13] = table.freeze({ 246, 225, 121 }), -- #F6E179 Pastel yellow (figuredata id 65)
+	[14] = table.freeze({ 248, 199, 144 }), -- #F8C790 Peach cream (figuredata id 68)
+	[15] = table.freeze({ 199, 68, 0 }), -- #C74400 Burnt orange (figuredata id 70)
+	[16] = table.freeze({ 255, 191, 194 }), -- #FFBFC2 Soft rose pink (figuredata id 71)
+	[17] = table.freeze({ 159, 43, 49 }), -- #9F2B31 Deep crimson (figuredata id 73)
+	[18] = table.freeze({ 231, 209, 238 }), -- #E7D1EE Lavender (figuredata id 74)
+	[19] = table.freeze({ 172, 148, 179 }), -- #AC94B3 Muted plum (figuredata id 75)
+	[20] = table.freeze({ 89, 89, 89 }), -- #595959 Slate dark grey (figuredata id 64)
 }) :: { [number]: RGBTuple }
 
 FigureCodec.HAIR_PALETTE = table.freeze({
-	[1] = table.freeze({ 66, 46, 30 }), -- Classic chestnut brown
-	[2] = table.freeze({ 34, 34, 34 }), -- Jet black
-	[3] = table.freeze({ 226, 190, 88 }), -- Classic blonde
-	[4] = table.freeze({ 184, 78, 38 }), -- Ginger / auburn
-	[5] = table.freeze({ 158, 158, 158 }), -- Silver grey
-	[6] = table.freeze({ 196, 52, 82 }), -- Punk red
+	[1] = table.freeze({ 120, 52, 0 }), -- #783400 Classic chestnut brown (figuredata id 39)
+	[2] = table.freeze({ 38, 38, 44 }), -- Jet black
+	[3] = table.freeze({ 246, 208, 89 }), -- #F6D059 Classic blonde (figuredata id 35)
+	[4] = table.freeze({ 172, 83, 0 }), -- #AC5300 Ginger / auburn (figuredata id 38)
+	[5] = table.freeze({ 145, 141, 152 }), -- #918D98 Silver grey (figuredata id 41)
+	[6] = table.freeze({ 158, 61, 59 }), -- #9E3D3B Punk crimson (figuredata id 44)
 	[7] = table.freeze({ 62, 122, 198 }), -- Electric blue
 	[8] = table.freeze({ 124, 68, 164 }), -- Violet
+	[9] = table.freeze({ 255, 214, 169 }), -- #FFD6A9 Platinum blonde (figuredata id 31)
+	[10] = table.freeze({ 223, 166, 111 }), -- #DFA66F Sandy blonde (figuredata id 32)
+	[11] = table.freeze({ 209, 128, 58 }), -- #D1803A Honey auburn (figuredata id 33)
+	[12] = table.freeze({ 154, 93, 46 }), -- #9A5D2E Warm brown (figuredata id 37)
+	[13] = table.freeze({ 216, 211, 217 }), -- #D8D3D9 Pale silver (figuredata id 40)
+	[14] = table.freeze({ 74, 70, 86 }), -- #4A4656 Ash charcoal (figuredata id 42)
 }) :: { [number]: RGBTuple }
+
+local HAIR_MODELS_M = { "001", "002", "003", "004" }
+local HAIR_MODELS_F = { "501", "502", "503", "504" }
+local SHIRT_MODELS_M = { "001", "002", "003" }
+local SHIRT_MODELS_F = { "200", "201", "202" }
+local LEG_MODELS_M = { "001", "002" }
+local LEG_MODELS_F = { "200", "201" }
+local SHOE_MODELS_ALL = { "001", "002" }
+
+local SKIN_COLORS = table.freeze({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 })
+local HAIR_COLORS = table.freeze({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 })
+local CLOTHING_COLORS = table.freeze({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 })
+
+FigureCodec.PART_CATALOG_M = table.freeze({
+	hr = table.freeze({ label = "Hair", sets = table.freeze({ 100, 105, 110, 115 }), colors = HAIR_COLORS }),
+	hd = table.freeze({ label = "Skin", sets = table.freeze({ 180 }), colors = SKIN_COLORS }),
+	ch = table.freeze({ label = "Shirt", sets = table.freeze({ 210, 215, 220 }), colors = CLOTHING_COLORS }),
+	lg = table.freeze({ label = "Pants", sets = table.freeze({ 270, 275 }), colors = CLOTHING_COLORS }),
+	sh = table.freeze({ label = "Shoes", sets = table.freeze({ 290, 295 }), colors = CLOTHING_COLORS }),
+}) :: { [string]: PartCatalogEntry }
+
+FigureCodec.PART_CATALOG_F = table.freeze({
+	hr = table.freeze({ label = "Hair", sets = table.freeze({ 500, 505, 510, 515 }), colors = HAIR_COLORS }),
+	hd = table.freeze({ label = "Skin", sets = table.freeze({ 600 }), colors = SKIN_COLORS }),
+	ch = table.freeze({ label = "Shirt", sets = table.freeze({ 630, 635, 640 }), colors = CLOTHING_COLORS }),
+	lg = table.freeze({ label = "Pants", sets = table.freeze({ 695, 700 }), colors = CLOTHING_COLORS }),
+	sh = table.freeze({ label = "Shoes", sets = table.freeze({ 725, 730 }), colors = CLOTHING_COLORS }),
+}) :: { [string]: PartCatalogEntry }
+
+local function pickModel(list: { string }, setId: number): string
+	local idx = (math.abs(setId) % #list) + 1
+	return list[idx]
+end
+
+function FigureCodec.getGenderCatalog(gender: Gender): { [string]: PartCatalogEntry }
+	return if gender == "F" then FigureCodec.PART_CATALOG_F else FigureCodec.PART_CATALOG_M
+end
+
+--[[
+	Canonical V7 atlas model resolver shared by AvatarView, InfoStand, WardrobeWindow, and HotelView.
+	Guarantees 1:1 visual parity between the Avatar Editor preview, InfoStand, HotelView portrait,
+	and in-room avatar sprites.
+]]
+function FigureCodec.resolvePartModels(figureStr: string, gender: Gender?): AvatarModels
+	local g: Gender = if gender == "F" then "F" else "M"
+	local parsed = FigureCodec.decode(figureStr)
+		or FigureCodec.decode(if g == "F" then FigureCodec.DEFAULT_FIGURE_F else FigureCodec.DEFAULT_FIGURE_M)
+	assert(parsed ~= nil, "default figure valid")
+	local isFem = (g == "F") or (parsed.hr.setId >= 500)
+	return {
+		hd = if isFem then "002" else "001",
+		ey = if isFem then "002" else "001",
+		hr = pickModel(if isFem then HAIR_MODELS_F else HAIR_MODELS_M, math.floor(parsed.hr.setId / 5)),
+		ch = pickModel(if isFem then SHIRT_MODELS_F else SHIRT_MODELS_M, math.floor(parsed.ch.setId / 5)),
+		lg = pickModel(if isFem then LEG_MODELS_F else LEG_MODELS_M, math.floor(parsed.lg.setId / 5)),
+		sh = pickModel(SHOE_MODELS_ALL, math.floor(parsed.sh.setId / 5)),
+	}
+end
 
 FigureCodec.DEFAULT_FIGURE_M = "1000118001270032900221004" -- hr=100-01, hd=180-01, lg=270-03, sh=290-02, ch=210-04
 FigureCodec.DEFAULT_FIGURE_F = "5000360001700037300263008" -- hr=500-03, hd=600-01, lg=700-03, sh=730-02, ch=630-08

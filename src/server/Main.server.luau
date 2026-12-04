@@ -301,14 +301,30 @@ chatService = ChatService.new({ ChatLogic = ChatLogic }, {
 	getPlayerRoomId = function(userId: number): string?
 		return manager:getPlayerRoomId(userId)
 	end,
-	triggerAvatarSpeak = function(userId: number, gesture: string, triggerWave: boolean)
-		manager:triggerAvatarSpeak(userId, gesture, triggerWave)
+	triggerAvatarSpeak = function(
+		userId: number,
+		gesture: string,
+		triggerWave: boolean,
+		speakDurationMs: number?,
+		chatMode: string?
+	)
+		manager:triggerAvatarSpeak(userId, gesture, triggerWave, speakDurationMs, chatMode)
 	end,
 	triggerAvatarAction = function(userId: number, actionType: string, param: number?)
 		manager:handleAvatarActionRequest(userId, actionType, param, os.clock())
 	end,
 	onRoomChatSpoken = function(userId: number, roomId: string, rawText: string)
 		manager:handlePublicBotChat(userId, roomId, rawText)
+	end,
+	onFloodBlocked = function(userId: number, remainingSec: number)
+		local p = playersById[userId]
+		if p ~= nil then
+			remoteEvents[PacketSchemas.RemoteNames.SystemError]:FireClient(p, {
+				code = "FLOOD_BLOCKED",
+				message = ChatLogic.FLOOD_WARNING_TEXT,
+				remainingSec = remainingSec,
+			})
+		end
 	end,
 })
 
@@ -324,11 +340,11 @@ remoteEvents[names.RequestSwitchRoom].OnServerEvent:Connect(function(player: Pla
 end)
 
 remoteEvents[names.RequestRoomSnapshot].OnServerEvent:Connect(function(player: Player)
-	manager:handleSnapshotRequest(player.UserId)
+	manager:handleSnapshotRequest(player.UserId, os.clock())
 end)
 
 remoteEvents[names.RequestLeaveRoom].OnServerEvent:Connect(function(player: Player)
-	manager:handleLeaveRoomRequest(player.UserId)
+	manager:handleLeaveRoomRequest(player.UserId, os.clock())
 end)
 
 remoteEvents[names.RequestNavigatorList].OnServerEvent:Connect(function(player: Player)
@@ -363,7 +379,7 @@ end)
 
 -- Milestone 3: Furniture & Room Building remotes
 remoteEvents[names.RequestInventory].OnServerEvent:Connect(function(player: Player)
-	manager:handleInventoryRequest(player.UserId)
+	manager:handleInventoryRequest(player.UserId, os.clock())
 end)
 
 remoteEvents[names.RequestCatalogAcquire].OnServerEvent:Connect(function(player: Player, defId: any)
@@ -390,8 +406,12 @@ remoteEvents[names.RequestToggleFurni].OnServerEvent:Connect(function(player: Pl
 	manager:handleToggleFurniRequest(player.UserId, itemId, os.clock())
 end)
 
-remoteEvents[names.RequestSetRoomStyle].OnServerEvent:Connect(function(player: Player, wallId: any, floorId: any, handItemId: any)
-	manager:handleSetRoomStyleRequest(player.UserId, wallId, floorId, os.clock(), handItemId)
+remoteEvents[names.RequestSetRoomStyle].OnServerEvent:Connect(function(player: Player, _wallId: any, _floorId: any, handItemId: any)
+	-- Enforce Spaces item ownership over the network (prevents free wallpaper/flooring exploit!)
+	if type(handItemId) ~= "string" or handItemId == "" then
+		return
+	end
+	manager:handleSetRoomStyleRequest(player.UserId, nil, nil, os.clock(), handItemId)
 end)
 
 -- Milestone 4: Economy, Safe Trading, Console/Friends & Room Permissions remotes

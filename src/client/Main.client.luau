@@ -30,6 +30,7 @@ local ClientNet = require(script.Parent.Net.ClientNet)
 
 local ClassicTheme = require(script.Parent.UI.ClassicTheme)
 local WindowManager = require(script.Parent.UI.WindowManager)
+local LoadingScreen = require(script.Parent.UI.LoadingScreen)
 local HotelView = require(script.Parent.UI.HotelView)
 local NavigatorWindow = require(script.Parent.UI.NavigatorWindow)
 local RoomOMaticWindow = require(script.Parent.UI.RoomOMaticWindow)
@@ -312,19 +313,20 @@ topHeader = TopHeaderBar.new(viewport, {
 	end,
 	onToggleSound = function(): boolean
 		local muted = sfx:toggleMute()
-		toolbar:showNotice(if muted then "Sound effects muted." else "Classic 2005 SFX enabled!")
+		toolbar:setSoundMuted(muted)
+		toolbar:showNotice(if muted then "Sound effects muted." else "Sound effects enabled.")
 		return muted
 	end,
 })
 
--- Classic steel-blue Habbo Help dialog (opened from Hotel View blue `?` icon!)
-helpWindow = windowManager:createWindow("help", "Habbo Help", 276, 232, 84, 86)
+-- Authentic 2005 Habbo Help & Call For Help window (external_texts.txt: win_help, win_callforhelp)
+helpWindow = windowManager:createWindow("help", "Habbo Help", 296, 256, 84, 86)
 do
 	local hBody = helpWindow.body
 	local hTitle = ClassicTheme.createLabel(
 		hBody,
 		"HelpTitle",
-		"Welcome to Habbo Hotel!",
+		"Habbo Help - Need help?",
 		UDim2.new(1, -12, 0, 16),
 		UDim2.fromOffset(6, 4),
 		12,
@@ -336,9 +338,9 @@ do
 	local hText = ClassicTheme.createLabel(
 		hBody,
 		"HelpBody",
-		"Use the Hotel Navigator on the right to explore Public Spaces or Guest Rooms.\n\nBottom Bar:\n- Click your Habbo head or Update my Habbo ID to change your look.\n- Yellow Console: Messages & Friends.\n- Leather Purse: Credits & Vouchers.\n- HC Crest: Habbo Club & Badges.\n\nRoom Commands: :sit, :stand, :o/",
-		UDim2.new(1, -12, 0, 138),
-		UDim2.fromOffset(6, 24),
+		"Welcome to Habbo Hotel! Use the Hotel Navigator to visit Public Spaces or Guest Rooms.\n\n- Update My Habbo ID >>: Change your look & mission.\n- Console: Message friends & check who is online.\n- Purse: Check Credits & redeem vouchers.\n- Room commands: :sit, :stand, :wave, :dance [1-4], o/",
+		UDim2.new(1, -12, 0, 102),
+		UDim2.fromOffset(6, 22),
 		10,
 		false,
 		ClassicTheme.Colors.TextDark
@@ -346,6 +348,39 @@ do
 	hText.TextWrapped = true
 	hText.TextYAlignment = Enum.TextYAlignment.Top
 	hText:SetAttribute("ZOffset", 4)
+
+	local cfhBox = ClassicTheme.createContentBox(
+		hBody,
+		"CallForHelpBox",
+		UDim2.new(1, -12, 0, 62),
+		UDim2.fromOffset(6, 128),
+		Color3.fromRGB(255, 250, 232),
+		4
+	)
+	local cfhTitle = ClassicTheme.createLabel(
+		cfhBox,
+		"CfhTitle",
+		"Alert a Moderator (Call For Help):",
+		UDim2.new(1, -12, 0, 14),
+		UDim2.fromOffset(6, 4),
+		10,
+		true,
+		Color3.fromRGB(168, 32, 32)
+	)
+	cfhTitle:SetAttribute("ZOffset", 5)
+	local cfhDesc = ClassicTheme.createLabel(
+		cfhBox,
+		"CfhDesc",
+		"If you are experiencing a situation which is making you feel uncomfortable or unsafe, please use Roblox Report Abuse or click Shutup on the user's InfoStand.",
+		UDim2.new(1, -12, 0, 40),
+		UDim2.fromOffset(6, 19),
+		9,
+		false,
+		ClassicTheme.Colors.TextDark
+	)
+	cfhDesc.TextWrapped = true
+	cfhDesc.TextYAlignment = Enum.TextYAlignment.Top
+	cfhDesc:SetAttribute("ZOffset", 5)
 
 	local goWelcomeBtn = ClassicTheme.createRealButton(
 		hBody,
@@ -386,9 +421,9 @@ hotelView = HotelView.new(viewport, {
 	onOpenWardrobe = function()
 		local me = getLocalAvatarData()
 		if me ~= nil then
-			wardrobe:toggleWithLook(me.figure, me.gender)
+			wardrobe:toggleWithLook(me.figure, me.gender, me.name or localPlayer.Name, me.motto or "")
 		else
-			wardrobe:toggleWithLook("1004518001270642906121065", "M")
+			wardrobe:toggleWithLook("1000118001270032900221004", "M", localPlayer.Name, "")
 		end
 	end,
 	onOpenConsole = function()
@@ -411,7 +446,13 @@ hotelView = HotelView.new(viewport, {
 	end,
 })
 hotelView:setPlayerInfo(localPlayer.Name, "Checking into Hablox '05!", 200, 0, 0)
--- Boot directly into the authentic 1:1 Habbo Hotel View!
+-- Authentic 2005 Shockwave loading screen displays before revealing Hotel View (auto-authenticates via Roblox)!
+local loadingScreen = LoadingScreen.new(viewport, localPlayer.Name, function()
+	if currentRoomId == nil then
+		positionNavigatorForHotelView()
+		navigator:show()
+	end
+end)
 hotelView:setVisible(true)
 topHeader:setInRoom(false)
 
@@ -464,7 +505,11 @@ navigator = NavigatorWindow.new(windowManager, {
 wardrobe = WardrobeWindow.new(windowManager, {
 	onSaveLook = function(figure: string, gender: "M" | "F")
 		net:sendUpdateLook(figure, gender)
-		toolbar:showNotice("Look updated!")
+		toolbar:showNotice("Habbo Details updated!")
+	end,
+	onSaveMotto = function(motto: string)
+		net:sendUpdateMotto(motto)
+		hotelView:setPlayerInfo(localPlayer.Name, motto, nil, nil, nil)
 	end,
 })
 
@@ -700,9 +745,9 @@ toolbar = Toolbar.new(viewport, {
 	onToggleWardrobe = function()
 		local me = getLocalAvatarData()
 		if me ~= nil then
-			wardrobe:toggleWithLook(me.figure, me.gender)
+			wardrobe:toggleWithLook(me.figure, me.gender, me.name or localPlayer.Name, me.motto or "")
 		else
-			wardrobe:toggleWithLook("1004518001270642906121065", "M")
+			wardrobe:toggleWithLook("1000118001270032900221004", "M", localPlayer.Name, "")
 		end
 	end,
 	onToggleBadges = function()
@@ -725,17 +770,38 @@ toolbar = Toolbar.new(viewport, {
 			roomSettingsWindow:toggle()
 		end
 	end,
+	onToggleHelp = function()
+		helpWindow:toggle()
+	end,
 	onToggleZoom = function()
 		local nextZoom = renderer:toggleZoom()
 		toolbar:setZoomLabel(nextZoom)
 	end,
 	onToggleSound = function(): boolean
 		local muted = sfx:toggleMute()
+		topHeader:setSoundEnabled(not muted)
 		toolbar:showNotice(if muted then "Sound effects muted" else "Sound effects enabled")
 		return muted
 	end,
 	onSendChat = function(text: string, mode: "CHAT" | "SHOUT" | "WHISPER", whisperTargetUserId: number?)
 		if currentRoomId ~= nil then
+			local cmd = ChatLogic.parseCommand(text)
+			if cmd.isCommand and cmd.action == "chooser" then
+				local avs = renderer:getAvatarList()
+				local names: { string } = {}
+				for _, av in avs do
+					table.insert(names, tostring(av.name or "Habbo"))
+				end
+				toolbar:showNotice(string.format("Chooser (%d Habbos): %s", #names, table.concat(names, ", ")))
+				return
+			elseif cmd.isCommand and cmd.action == "furni" then
+				local count = 0
+				if currentRoomMeta ~= nil and type(currentRoomMeta.furni) == "table" then
+					count = #currentRoomMeta.furni
+				end
+				toolbar:showNotice(string.format("Room Furni List: %d items in %s", count, tostring((currentRoomMeta and currentRoomMeta.name) or "Room")))
+				return
+			end
 			net:sendRoomChat(currentRoomId, text, mode, whisperTargetUserId)
 		end
 	end,
@@ -819,6 +885,7 @@ inputController = RoomInputController.new(renderer, camera, {
 
 net = ClientNet.new({
 	onRoomSnapshot = function(snapshot: any)
+		loadingScreen:markServerReady()
 		currentRoomId = snapshot.roomId
 		currentRoomMeta = snapshot
 		hotelView:setVisible(false)
@@ -854,6 +921,7 @@ net = ClientNet.new({
 		end
 	end,
 	onLeftRoom = function(packet: any)
+		loadingScreen:markServerReady()
 		local rooms = if type(packet) == "table" then packet.availableRooms else cachedRooms
 		local selfProf = if type(packet) == "table" then packet.selfProfile else nil
 		enterHotelView(rooms, selfProf)
@@ -1035,10 +1103,24 @@ net = ClientNet.new({
 		if senderUserId ~= localPlayer.UserId and ignoreList:isIgnored(senderUserId) then
 			return
 		end
+		local displayText = text
+		if
+			mode == "CHAT"
+			and senderUserId ~= localPlayer.UserId
+			and currentRoomMeta ~= nil
+			and currentRoomMeta.roomType == "public"
+		then
+			local me = getLocalAvatarData()
+			local spk = renderer:getAvatarInspectData(senderUserId)
+			if me ~= nil and spk ~= nil then
+				local dist = math.max(math.abs((me.x or 0) - (spk.x or 0)), math.abs((me.y or 0) - (spk.y or 0)))
+				displayText = ChatLogic.applyPublicRoomDistance(text, dist, senderUserId + #text)
+			end
+		end
 		local shirtRgb = renderer:getAvatarShirtRgb(senderUserId)
 		local headX = renderer:getAvatarScreenHead(senderUserId)
 		local anchorX = headX or (viewport.AbsoluteSize.X * 0.5)
-		chatBubbles:pushMessage(senderName, text, mode, shirtRgb, anchorX, os.clock())
+		chatBubbles:pushMessage(senderName, displayText, mode, shirtRgb, anchorX, os.clock())
 	end,
 })
 
@@ -1049,6 +1131,7 @@ end)
 
 RunService.RenderStepped:Connect(function(dt: number)
 	local now = os.clock()
+	loadingScreen:update(dt)
 	if currentRoomId ~= nil then
 		renderer:updateAndRender(now, dt)
 	end

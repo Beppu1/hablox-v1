@@ -97,7 +97,7 @@ local function refreshView(self: BadgeWindowState)
 end
 
 function BadgeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: BadgeCallbacks): BadgeWindowInstance
-	local win = wm:createWindow("badges", "My Badges", 282, 232, 460, 120, nil)
+	local win = wm:createWindow("badges", "Badge", 282, 232, 460, 120, nil)
 	local body = win.body
 
 	local card = ClassicTheme.createContentBox(
@@ -223,10 +223,10 @@ function BadgeWindow.new(wm: WindowManager.WindowManagerInstance, callbacks: Bad
 		return btn, rImg
 	end
 
-	local showBtn, showRadioImg = makeRadio("ShowOpt", "Show Badge", 4)
-	local hideBtn, hideRadioImg = makeRadio("HideOpt", "Hide Badge", 136)
+	local showBtn, showRadioImg = makeRadio("ShowOpt", "Visible", 4)
+	local hideBtn, hideRadioImg = makeRadio("HideOpt", "Hidden", 136)
 
-	local applyBtn = ClassicTheme.createRealButton(body, "Apply", "Save Badge", 266, UDim2.fromOffset(0, 156), 6)
+	local applyBtn = ClassicTheme.createRealButton(body, "Apply", "Modify Badge:", 266, UDim2.fromOffset(0, 156), 6)
 
 	local self: BadgeWindowState = {
 		window = win,

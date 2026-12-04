@@ -139,22 +139,15 @@ local function populateHeadPortrait(box: Frame, figure: string, gender: "M" | "F
 		return
 	end
 
-	local isFem = (gender == "F") or (decoded.hr.setId >= 500)
 	local skin = rgbColor(FigureCodec.resolvePartRGB("hd", decoded.hd.colorId))
 	local hair = rgbColor(FigureCodec.resolvePartRGB("hr", decoded.hr.colorId))
-
-	local hdMod = if isFem then "002" else "001"
-	local eyMod = if isFem then "002" else "001"
-	local maleHairs = { "001", "002", "003", "004" }
-	local femaleHairs = { "501", "502", "503", "504" }
-	local hairList = if isFem then femaleHairs else maleHairs
-	local hrMod = hairList[((math.max(0, math.floor(decoded.hr.setId / 5))) % #hairList) + 1]
+	local models = FigureCodec.resolvePartModels(figure, gender)
 
 	local parts: { { key: string, tint: Color3?, zOff: number } } = {
-		{ key = "std_hd_" .. hdMod .. "_3_0", tint = skin, zOff = 1 },
+		{ key = "std_hd_" .. models.hd .. "_3_0", tint = skin, zOff = 1 },
 		{ key = "std_fc_001_3_0", tint = skin, zOff = 2 },
-		{ key = "std_ey_" .. eyMod .. "_3_0", tint = nil, zOff = 3 },
-		{ key = "std_hr_" .. hrMod .. "_3_0", tint = hair, zOff = 4 },
+		{ key = "std_ey_" .. models.ey .. "_3_0", tint = nil, zOff = 3 },
+		{ key = "std_hr_" .. models.hr .. "_3_0", tint = hair, zOff = 4 },
 	}
 
 	local anchorX = 19
@@ -546,7 +539,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	local updateIdLabel = ClassicTheme.createLabel(
 		profileZone,
 		"UpdateIdLink",
-		"Update my Habbo ID >>",
+		"Update My Habbo ID >>",
 		UDim2.fromOffset(144, 14),
 		UDim2.fromOffset(42, 26),
 		11,
@@ -679,7 +672,7 @@ function HotelView.new(parent: Instance, callbacks: HotelViewCallbacks): HotelVi
 	local howToGetLabel = ClassicTheme.createLabel(
 		purseZone,
 		"HowToGetLink",
-		"How to get?",
+		"How To get?",
 		UDim2.fromOffset(88, 14),
 		UDim2.fromOffset(33, 25),
 		11,

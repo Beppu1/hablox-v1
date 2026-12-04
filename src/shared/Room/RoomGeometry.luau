@@ -203,12 +203,13 @@ function RoomGeometry.build(
 				local leftDrop = if southZ ~= nil and southZ < z then (z - southZ) else 0
 				local rightDrop = if eastZ ~= nil and eastZ < z then (z - eastZ) else 0
 
+				local isPlaceable = (heightmap:isPlaceable(x, y) == true) and (not isDoor)
 				table.insert(tiles, {
 					x = x,
 					y = y,
 					z = z,
 					isDoor = isDoor,
-					placeable = heightmap:isPlaceable(x, y) and not isDoor,
+					placeable = isPlaceable,
 					stageX = sx,
 					stageY = sy,
 					stairDir = stairDir,

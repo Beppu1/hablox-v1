@@ -154,13 +154,6 @@ local AvatarView = {}
 AvatarView.__index = AvatarView
 
 local PART_KEYS = { "sd", "lh", "ls", "bd", "sh", "lg", "ch", "hd", "fc", "ey", "hr", "rh", "rs", "ri" }
-local HAIR_M = { "001", "002", "003", "004" }
-local HAIR_F = { "501", "502", "503", "504" }
-local SHIRT_M = { "001", "002", "003" }
-local SHIRT_F = { "200", "201", "202" }
-local LEG_M = { "001", "002" }
-local LEG_F = { "200", "201" }
-local SHOE_ALL = { "001", "002" }
 
 -- Authentic full-color Sulake hh_people_1/2.cst hand item models (rendered with zero muddy tinting!)
 local CARRY_MODEL_BY_ITEM: { [string]: string } = {
@@ -177,18 +170,12 @@ local function colorFromRgb(rgb: { number }): Color3
 	return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
 end
 
-local function pickModel(list: { string }, setId: number): string
-	local idx = (math.abs(setId) % #list) + 1
-	return list[idx]
-end
-
 local function decodeAppearance(figure: string, gender: "M" | "F")
 	local parsed = FigureCodec.decode(figure) or FigureCodec.decode(
 		if gender == "F" then FigureCodec.DEFAULT_FIGURE_F else FigureCodec.DEFAULT_FIGURE_M
 	)
 	assert(parsed ~= nil, "default figure valid")
 
-	local isFem = (gender == "F") or (parsed.hr.setId >= 500)
 	local shirtRgb = FigureCodec.resolvePartRGB("ch", parsed.ch.colorId)
 	local palette = {
 		hair = colorFromRgb(FigureCodec.resolvePartRGB("hr", parsed.hr.colorId)),
@@ -198,14 +185,7 @@ local function decodeAppearance(figure: string, gender: "M" | "F")
 		shoes = colorFromRgb(FigureCodec.resolvePartRGB("sh", parsed.sh.colorId)),
 		shirtRgb = shirtRgb,
 	}
-	local models: AvatarModels = {
-		hd = if isFem then "002" else "001",
-		ey = if isFem then "002" else "001",
-		hr = pickModel(if isFem then HAIR_F else HAIR_M, math.floor(parsed.hr.setId / 5)),
-		ch = pickModel(if isFem then SHIRT_F else SHIRT_M, math.floor(parsed.ch.setId / 5)),
-		lg = pickModel(if isFem then LEG_F else LEG_M, math.floor(parsed.lg.setId / 5)),
-		sh = pickModel(SHOE_ALL, math.floor(parsed.sh.setId / 5)),
-	}
+	local models: AvatarModels = FigureCodec.resolvePartModels(figure, gender)
 	return palette, models
 end
 
@@ -418,7 +398,7 @@ function AvatarView.applyUpdate(self: AvatarViewState, packet: any)
 		end
 	end
 	if packet.wave == true then
-		self._animator:triggerWave(2.2)
+		self._animator:triggerWave(2.0) -- Kepler WaveTask.java: 2 seconds
 	end
 	if type(packet.carryItem) == "string" then
 		self.carryItem = packet.carryItem
@@ -428,9 +408,11 @@ function AvatarView.applyUpdate(self: AvatarViewState, packet: any)
 	end
 	if type(packet.speakDurationMs) == "number" and packet.speakDurationMs > 0 then
 		self._animator:triggerSpeak(packet.speakDurationMs / 1000)
+	elseif packet.speak == true then
+		self._animator:triggerSpeak(1.6)
 	end
 	if type(packet.gesture) == "string" and packet.gesture ~= "" then
-		self._animator:triggerGesture(packet.gesture :: AvatarAnimator.Gesture, 4.0)
+		self._animator:triggerGesture(packet.gesture :: AvatarAnimator.Gesture, 5.0) -- Kepler RoomEntity.java: 5 seconds
 	end
 end
 
@@ -548,6 +530,10 @@ local function resolveAvatarSpriteKey(
 			frm = 1
 		elseif part == "fc" and (frame.gesture == "sml" or frame.gesture == "sad" or frame.gesture == "agr") then
 			act = frame.gesture
+		elseif part == "fc" and frame.gesture == "srp" then
+			-- V7 avatars atlas lacks dedicated `srp` frames; use open-mouth `spk` frame 1 so `:o` visibly animates!
+			act = "spk"
+			frm = 1
 		else
 			act = "std"
 		end

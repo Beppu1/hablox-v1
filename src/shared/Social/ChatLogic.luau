@@ -19,11 +19,14 @@ export type ParsedChatMeta = {
 
 export type ParsedChatCommand = {
 	isCommand: boolean,
-	action: ("sit" | "stand" | "wave" | "dance" | "drink" | "drop")?,
+	action: ("sit" | "stand" | "wave" | "dance" | "drink" | "drop" | "chooser" | "furni")?,
 	param: number?,
 }
 
 local ChatLogic = {}
+
+-- Verbatim 2005 Habbo Hotel UK external_texts.txt (`floodblocking`)
+ChatLogic.FLOOD_WARNING_TEXT = "You are typing too fast - don't flood the room."
 
 --[[
 	Computes classic V7 chat balloon RGB (0..255) from the speaker's shirt color.
@@ -78,7 +81,8 @@ function ChatLogic.decodeMetadata(rawMeta: string?): ParsedChatMeta
 end
 
 --[[
-	Detects classic Habbo facial emoticons and wave text triggers in chat messages.
+	Detects classic 2005 Habbo facial emoticons and wave text triggers in chat messages
+	(verified against Quackster/Kepler RoomEntity.java `getChatGesture()`).
 	Returns (gesture, triggerWave).
 ]]
 function ChatLogic.detectEmotes(text: string): ("none" | "sml" | "sad" | "agr" | "srp", boolean)
@@ -87,14 +91,42 @@ function ChatLogic.detectEmotes(text: string): ("none" | "sml" | "sad" | "agr" |
 
 	if string.find(text, ">:%(") ~= nil or string.find(text, ":-@") ~= nil or string.find(text, ":@") ~= nil then
 		return "agr", wave
-	elseif string.find(text, ":%-?%)") ~= nil or string.find(text, ":D") ~= nil or string.find(text, ";%)") ~= nil then
+	elseif
+		string.find(text, ":%-?%)") ~= nil
+		or string.find(text, ":D") ~= nil
+		or string.find(text, ":d") ~= nil
+		or string.find(text, ":p") ~= nil
+		or string.find(text, ";%-?%)") ~= nil
+	then
 		return "sml", wave
-	elseif string.find(text, ":%-?%(") ~= nil or string.find(text, ":'%(") ~= nil then
+	elseif string.find(text, ":%-?%(") ~= nil or string.find(text, ":'%(") ~= nil or string.find(text, ":s") ~= nil then
 		return "sad", wave
 	elseif string.find(lower, ":o") ~= nil or string.find(lower, ":%-o") ~= nil then
 		return "srp", wave
 	end
 	return "none", wave
+end
+
+--[[
+	Computes mouth-movement speaking duration in milliseconds matching Quackster/Kepler RoomEntity.java:
+	- 1 word: clamp(floor(#text / 10), 1, 5) seconds
+	- <=5 words: clamp(floor(words / 2), 1, 5) seconds
+	- >5 words: 5 seconds
+]]
+function ChatLogic.computeSpeakDurationMs(text: string): number
+	local words = 0
+	for _ in string.gmatch(text, "%S+") do
+		words += 1
+	end
+	local sec = 1
+	if words <= 1 then
+		sec = math.clamp(math.floor(#text / 10), 1, 5)
+	elseif words <= 5 then
+		sec = math.clamp(math.floor(words / 2), 1, 5)
+	else
+		sec = 5
+	end
+	return sec * 1000
 end
 
 --[[
@@ -113,6 +145,10 @@ function ChatLogic.parseCommand(text: string): ParsedChatCommand
 		return { isCommand = true, action = "drink", param = nil }
 	elseif lower == ":drop" then
 		return { isCommand = true, action = "drop", param = nil }
+	elseif lower == ":chooser" then
+		return { isCommand = true, action = "chooser", param = nil }
+	elseif lower == ":furni" then
+		return { isCommand = true, action = "furni", param = nil }
 	elseif lower == ":dance" then
 		return { isCommand = true, action = "dance", param = 1 }
 	end
@@ -124,6 +160,38 @@ function ChatLogic.parseCommand(text: string): ParsedChatCommand
 		end
 	end
 	return { isCommand = false, action = nil, param = nil }
+end
+
+--[[
+	Classic 2005 Habbo public-room speech distance garbling (Quackster/Kepler CHAT_MESSAGE.java):
+	- dist <= 6: full clear text
+	- 7 <= dist < 9: muffled text with deterministic `.` character garbling
+	- dist >= 9: out of earshot ("...")
+]]
+function ChatLogic.applyPublicRoomDistance(text: string, tileDist: number, seed: number?): string
+	if tileDist <= 6 then
+		return text
+	end
+	if tileDist >= 9 then
+		return "..."
+	end
+	local out = table.create(#text)
+	local s = math.floor(seed or 17)
+	local threshold = if tileDist >= 8 then 60 else 38
+	for i = 1, #text do
+		local ch = string.sub(text, i, i)
+		if ch == " " then
+			out[i] = " "
+		else
+			s = (s * 1103515245 + 12345 + i) % 2147483647
+			if (s % 100) < threshold then
+				out[i] = "."
+			else
+				out[i] = ch
+			end
+		end
+	end
+	return table.concat(out)
 end
 
 -- V7 Flood Blocker (tracks sliding message window & enforces temporary mute on spam)
@@ -151,7 +219,7 @@ function ChatLogic.newFloodBlocker(maxMessages: number?, windowSec: number?, mut
 	local self: FloodBlockerState = {
 		_maxMessages = maxMessages or 5,
 		_windowSec = windowSec or 4.0,
-		_muteSec = muteSec or 10.0,
+		_muteSec = muteSec or 30.0, -- Classic 2005 Habbo 30-second flood mute
 		_users = {},
 	}
 	setmetatable(self :: any, FloodBlocker)

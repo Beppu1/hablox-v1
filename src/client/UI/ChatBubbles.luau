@@ -113,8 +113,9 @@ function ChatBubbles.pushMessage(
 	local isShout = (mode == "SHOUT")
 	local bgRgb = if isWhisper then { 236, 236, 242 } else ChatLogic.computeBalloonRGB(shirtRgb)
 
-	local prefix = if isWhisper then "[Whisper] " else ""
-	local fullText = string.format("%s%s: %s", prefix, speakerName, messageText)
+	local fullText = if isWhisper
+		then string.format("%s whispers: %s", speakerName, messageText)
+		else string.format("%s: %s", speakerName, messageText)
 	local measuredW = VolterText.measureText(fullText, isShout, 1)
 	local estWidth = math.clamp(measuredW + 22, 84, 460)
 

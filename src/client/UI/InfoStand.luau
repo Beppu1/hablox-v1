@@ -98,13 +98,6 @@ InfoStand.__index = InfoStand
 local Z_BASE = 580000
 local INFO_DIR = 4 -- Authentic V7 front-left facing toward room from bottom-right InfoStand!
 local PART_KEYS = { "sd", "lh", "ls", "bd", "sh", "lg", "ch", "hd", "fc", "ey", "hr", "rh", "rs" }
-local HAIR_M = { "001", "002", "003", "004" }
-local HAIR_F = { "501", "502", "503", "504" }
-local SHIRT_M = { "001", "002", "003" }
-local SHIRT_F = { "200", "201", "202" }
-local LEG_M = { "001", "002" }
-local LEG_F = { "200", "201" }
-local SHOE_ALL = { "001", "002" }
 
 local FOOT_X = 47
 local FOOT_Y = 84 -- Centers avatar shoes + `sd` drop shadow squarely on `info_plate` (`image-19.png`)!
@@ -113,18 +106,12 @@ local function rgbColor(t: { number }): Color3
 	return Color3.fromRGB(t[1], t[2], t[3])
 end
 
-local function pickModel(list: { string }, setId: number): string
-	local idx = (math.abs(setId) % #list) + 1
-	return list[idx]
-end
-
 local function decodeAppearance(figure: string, gender: ("M" | "F")?)
 	local g: "M" | "F" = if gender == "F" then "F" else "M"
 	local parsed = FigureCodec.decode(figure)
 		or FigureCodec.decode(if g == "F" then FigureCodec.DEFAULT_FIGURE_F else FigureCodec.DEFAULT_FIGURE_M)
 	assert(parsed ~= nil, "default figure valid")
 
-	local isFem = (g == "F") or (parsed.hr.setId >= 500)
 	local palette = {
 		hair = rgbColor(FigureCodec.resolvePartRGB("hr", parsed.hr.colorId)),
 		skin = rgbColor(FigureCodec.resolvePartRGB("hd", parsed.hd.colorId)),
@@ -132,14 +119,7 @@ local function decodeAppearance(figure: string, gender: ("M" | "F")?)
 		pants = rgbColor(FigureCodec.resolvePartRGB("lg", parsed.lg.colorId)),
 		shoes = rgbColor(FigureCodec.resolvePartRGB("sh", parsed.sh.colorId)),
 	}
-	local models: AvatarModels = {
-		hd = if isFem then "002" else "001",
-		ey = if isFem then "002" else "001",
-		hr = pickModel(if isFem then HAIR_F else HAIR_M, math.floor(parsed.hr.setId / 5)),
-		ch = pickModel(if isFem then SHIRT_F else SHIRT_M, math.floor(parsed.ch.setId / 5)),
-		lg = pickModel(if isFem then LEG_F else LEG_M, math.floor(parsed.lg.setId / 5)),
-		sh = pickModel(SHOE_ALL, math.floor(parsed.sh.setId / 5)),
-	}
+	local models: AvatarModels = FigureCodec.resolvePartModels(figure, g)
 	return palette, models
 end
 
@@ -448,7 +428,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 
 	local tradeBtn = makeCapsulePillBtn(otherRow, "Trade", "Trade", 42, UDim2.fromOffset(2, 0), nil)
 	local whisperBtn = makeCapsulePillBtn(otherRow, "Whisper", "Whisper", 52, UDim2.fromOffset(48, 0), nil)
-	local ignoreBtn = makeCapsulePillBtn(otherRow, "Ignore", "Ignore", 44, UDim2.fromOffset(104, 0), nil)
+	local ignoreBtn = makeCapsulePillBtn(otherRow, "Ignore", "Shutup", 44, UDim2.fromOffset(104, 0), nil)
 	local friendBtn = makeCapsulePillBtn(otherRow, "AddFriend", "Friend", 47, UDim2.fromOffset(152, 0), nil)
 
 	local self: InfoStandState = {
@@ -550,7 +530,7 @@ function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoSta
 	ignoreBtn.MouseButton1Click:Connect(function()
 		if self._selectedUserId ~= nil then
 			local nowIgnored = callbacks.onToggleIgnore(self._selectedUserId, self._selectedName)
-			setCapsuleText(ignoreBtn, if nowIgnored then "Unignore" else "Ignore")
+			setCapsuleText(ignoreBtn, if nowIgnored then "Listen" else "Shutup")
 		end
 	end)
 
@@ -684,7 +664,7 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 		setCapsuleText(self._danceBtn, if self._danceIndex > 0 then string.format("Dance %d", self._danceIndex) else "Dance")
 	else
 		local ignored = self._callbacks.isIgnored(data.userId)
-		setCapsuleText(self._ignoreBtn, if ignored then "Unignore" else "Ignore")
+		setCapsuleText(self._ignoreBtn, if ignored then "Listen" else "Shutup")
 	end
 end
 

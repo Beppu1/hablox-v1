@@ -44,8 +44,8 @@ type WindowLayoutState = {
 }
 
 local WINDOW_Z_STRIDE = 100
-local TOP_MARGIN = 28 -- Clears the 26px HabboTopHeader cleanly on desktop & mobile
-local BOTTOM_TOOLBAR_RESERVE = 58 -- Clears the 54-56px Toolbar / HotelBlackBar cleanly
+local TOP_MARGIN = 0 -- habbo.dir 720x540 stage has no top header bar (Window Instance Class.ls pBoundary top = 0)
+local BOTTOM_TOOLBAR_RESERVE = 54 -- Exact 54px height of entry_bar.window & room_bar.window (alapalkki_bg)
 local TITLEBAR_VISIBLE_MIN = 24
 
 local WindowLayoutLogic = {}

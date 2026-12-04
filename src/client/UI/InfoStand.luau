@@ -222,11 +222,11 @@ local function makeCapsulePillBtn(
 end
 
 function InfoStand.new(parent: Instance, callbacks: InfoStandCallbacks): InfoStandInstance
-	-- Exact 1:1 `image-19.png` floating InfoStand anchored bottom-right above the 50px room bar!
+	-- Floating InfoStand anchored bottom-right above the 54px room bar (190 + 54 + 2 = 246)
 	local root = Instance.new("Frame")
 	root.Name = "InfoStand"
 	root.Size = UDim2.fromOffset(204, 190)
-	root.Position = UDim2.new(1, -210, 1, -242)
+	root.Position = UDim2.new(1, -210, 1, -246)
 	root.BackgroundTransparency = 1
 	root.BorderSizePixel = 0
 	root.ZIndex = Z_BASE

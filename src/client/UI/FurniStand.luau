@@ -209,11 +209,11 @@ local function resolvePreviewSpriteKey(defId: string, dir: number?, state: numbe
 end
 
 function FurniStand.new(parent: Instance, callbacks: FurniStandCallbacks): FurniStandInstance
-	-- Floating transparent 270x124 container anchored flush bottom-right directly above the 50px bottom toolbar
+	-- Floating transparent 270x124 container anchored flush bottom-right directly above the 54px bottom toolbar
 	local frame = Instance.new("Frame")
 	frame.Name = "FurniInfoStand"
 	frame.Size = UDim2.fromOffset(STAND_W, STAND_H)
-	frame.Position = UDim2.new(1, -(STAND_W + 8), 1, -(STAND_H + 50))
+	frame.Position = UDim2.new(1, -(STAND_W + 8), 1, -(STAND_H + 54))
 	frame.BackgroundTransparency = 1
 	frame.BorderSizePixel = 0
 	frame.Visible = false
@@ -453,11 +453,11 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 			entry.btn.Visible = true
 			cursorX += entry.w + BTN_GAP
 		end
-		-- Standard position with bottom-row buttons sitting 4px above the 50px toolbar
-		self._frame.Position = UDim2.new(1, -(STAND_W + 8), 1, -(STAND_H + 50))
+		-- Standard position with bottom-row buttons sitting 4px above the 54px toolbar
+		self._frame.Position = UDim2.new(1, -(STAND_W + 8), 1, -(STAND_H + 54))
 	else
-		-- No buttons shown: tuck pedestal + nameplate neatly down above the 50px toolbar (no dead void!)
-		self._frame.Position = UDim2.new(1, -(STAND_W + 8), 1, -(78 + 50))
+		-- No buttons shown: tuck pedestal + nameplate neatly down above the 54px toolbar (no dead void!)
+		self._frame.Position = UDim2.new(1, -(STAND_W + 8), 1, -(78 + 54))
 	end
 
 	self._frame.Visible = true

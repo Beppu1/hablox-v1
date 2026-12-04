@@ -24,8 +24,8 @@ ClassicTheme.Colors = table.freeze({
 	TitleBarShadow = Color3.fromRGB(68, 104, 120),
 	TitleText = Color3.fromRGB(238, 238, 238),
 
-	-- Classic V7 light silver / white window body
-	WindowBg = Color3.fromRGB(238, 238, 238),
+	-- Classic V7 light silver / white window body (`hh_interface.cst content.middle.middle` = #EFEFEF)
+	WindowBg = Color3.fromRGB(239, 239, 239),
 	PanelBg = Color3.fromRGB(228, 232, 236),
 	PanelInset = Color3.fromRGB(255, 255, 255),
 	ToolbarBg = Color3.fromRGB(72, 72, 72),
@@ -156,9 +156,9 @@ function ClassicTheme.createContentBox(
 
 	local fill = Instance.new("Frame")
 	fill.Name = "ContentFill"
-	fill.Size = UDim2.new(1, -12, 1, -12)
+	fill.Size = UDim2.new(1, -13, 1, -13)
 	fill.Position = UDim2.fromOffset(6, 6)
-	fill.BackgroundColor3 = fillColor or Color3.fromRGB(238, 238, 238)
+	fill.BackgroundColor3 = fillColor or Color3.fromRGB(239, 239, 239)
 	fill.BorderSizePixel = 0
 	fill:SetAttribute("ZOffset", z0)
 	fill.Parent = box
@@ -178,8 +178,8 @@ function ClassicTheme.createContentBox(
 	end
 
 	slice("TL", "content_tl", UDim2.fromOffset(6, 6), UDim2.fromOffset(0, 0), false)
-	slice("TM", "content_tm", UDim2.new(1, -12, 0, 6), UDim2.fromOffset(6, 0), true)
-	slice("TR", "content_tr", UDim2.fromOffset(6, 6), UDim2.new(1, -6, 0, 0), false)
+	slice("TM", "content_tm", UDim2.new(1, -13, 0, 6), UDim2.fromOffset(6, 0), true)
+	slice("TR", "content_tr", UDim2.fromOffset(6, 6), UDim2.new(1, -7, 0, 0), false)
 	slice("ML", "content_ml", UDim2.new(0, 6, 1, -13), UDim2.fromOffset(0, 6), true)
 	slice("MR", "content_mr", UDim2.new(0, 7, 1, -13), UDim2.new(1, -7, 0, 6), true)
 	slice("BL", "content_bl", UDim2.fromOffset(6, 7), UDim2.new(0, 0, 1, -7), false)
@@ -269,11 +269,17 @@ function ClassicTheme.createRealButton(
 	btn.MouseButton1Down:Connect(function()
 		RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l_dn", imgTint)
 		RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m_dn", imgTint)
+		-- hh_interface.cst button1.element #down uses horizontally flipped button.a.left.pressed for right cap
+		local dnRect = RealV7SpriteCache.getRect("ui_chrome", "btn_a_l_dn")
+		if dnRect ~= nil then
+			RealV7SpriteCache.applyAtlasRect(imgR, "ui_chrome", dnRect.x + dnRect.w, dnRect.y, -dnRect.w, dnRect.h, imgTint)
+		end
 		lbl.Position = UDim2.fromOffset(5, 1)
 	end)
 	local function release()
 		RealV7SpriteCache.applySprite(imgL, "ui_chrome", "btn_a_l", imgTint)
 		RealV7SpriteCache.applySprite(imgM, "ui_chrome", "btn_a_m", imgTint)
+		RealV7SpriteCache.applySprite(imgR, "ui_chrome", "btn_a_r", imgTint)
 		lbl.Position = UDim2.fromOffset(4, 0)
 	end
 	btn.MouseButton1Up:Connect(release)

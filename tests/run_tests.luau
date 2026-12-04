@@ -446,7 +446,7 @@ t:suite("WindowLayoutLogic", function()
 
 		local cx, cy = WindowLayoutLogic.clampPosition(-100, 9999, 340, 300, 1280, 720)
 		t:assertEqual(cx, 6, "X clamped to left margin")
-		t:assertEqual(cy, 720 - 58 - 300, "Y clamped above bottom toolbar")
+		t:assertEqual(cy, 720 - 54 - 300, "Y clamped above 54px bottom toolbar")
 	end)
 end)
 
@@ -1988,7 +1988,7 @@ t:suite("27. M6 Failure Recovery: Simulated DataStore & MemoryStore Outages (Are
 end)
 
 t:suite("28. M6 Desktop 4K & Mobile Safe-Area Compatibility (Areas 11, 24, 25)", function()
-	t:test("WindowLayoutLogic clamps all windows below 26px TopHeaderBar & above 56px Bottom Bar across Desktop & Mobile", function()
+	t:test("WindowLayoutLogic clamps all windows inside top edge & above 54px Bottom Bar across Desktop & Mobile", function()
 		local viewports = {
 			{ name = "Mobile_844x390", w = 844, h = 390 },
 			{ name = "Desktop_1280x720", w = 1280, h = 720 },
@@ -2006,8 +2006,8 @@ t:suite("28. M6 Desktop 4K & Mobile Safe-Area Compatibility (Areas 11, 24, 25)",
 			for _, id in { "nav", "purse", "console" } do
 				local r = layout:getWindow(id)
 				assert(r ~= nil, "window registered")
-				t:assertTrue(r.y >= 28, vp.name .. " " .. id .. " clears 26px TopHeaderBar (y=" .. tostring(r.y) .. ")")
-				t:assertTrue(r.y <= vp.h - 82, vp.name .. " " .. id .. " titlebar stays above bottom bar")
+				t:assertTrue(r.y >= 0, vp.name .. " " .. id .. " stays inside top edge (y=" .. tostring(r.y) .. ")")
+				t:assertTrue(r.y <= vp.h - 78, vp.name .. " " .. id .. " titlebar stays above 54px bottom bar")
 				t:assertTrue(r.x <= vp.w - 80, vp.name .. " " .. id .. " remains horizontally grabbable")
 			end
 		end

@@ -298,7 +298,10 @@ function VolterText.attach(guiObj: TextGui)
 		for lineIdx, line in lines do
 			local lineY = startY + (lineIdx - 1) * pitch
 			local startX = padL
-			if guiObj.TextXAlignment == Enum.TextXAlignment.Center and boxW > 0 then
+			if isBox and not wrapped and boxW > 0 and line.width > boxW then
+				-- Keep active typing tail visible when single-line TextBox input exceeds visible width
+				startX = padL + math.floor(boxW - line.width)
+			elseif guiObj.TextXAlignment == Enum.TextXAlignment.Center and boxW > 0 then
 				startX = padL + math.floor((boxW - line.width) * 0.5)
 			elseif guiObj.TextXAlignment == Enum.TextXAlignment.Right and boxW > 0 then
 				startX = padL + math.floor(boxW - line.width)
@@ -315,6 +318,7 @@ function VolterText.attach(guiObj: TextGui)
 						img.Name = "G" .. tostring(used)
 						img.BackgroundTransparency = 1
 						img.BorderSizePixel = 0
+						img.ResampleMode = Enum.ResamplerMode.Pixelated
 						img.Active = false
 						img.Parent = container
 						pool[used] = img
@@ -337,12 +341,15 @@ function VolterText.attach(guiObj: TextGui)
 	guiObj:GetPropertyChangedSignal("Text"):Connect(render)
 	guiObj:GetPropertyChangedSignal("TextColor3"):Connect(render)
 	guiObj:GetPropertyChangedSignal("Font"):Connect(render)
+	guiObj:GetPropertyChangedSignal("TextSize"):Connect(render)
 	guiObj:GetPropertyChangedSignal("Size"):Connect(render)
 	guiObj:GetPropertyChangedSignal("AbsoluteSize"):Connect(render)
 	guiObj:GetPropertyChangedSignal("ZIndex"):Connect(syncZ)
 	guiObj:GetPropertyChangedSignal("TextXAlignment"):Connect(render)
 	guiObj:GetPropertyChangedSignal("TextYAlignment"):Connect(render)
 	guiObj:GetPropertyChangedSignal("TextWrapped"):Connect(render)
+	guiObj:GetAttributeChangedSignal("VolterBold"):Connect(render)
+	guiObj:GetAttributeChangedSignal("VolterScale"):Connect(render)
 	if guiObj:IsA("TextBox") then
 		guiObj:GetPropertyChangedSignal("PlaceholderText"):Connect(render)
 	end

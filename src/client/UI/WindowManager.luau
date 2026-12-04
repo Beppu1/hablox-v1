@@ -17,6 +17,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local WindowLayoutLogic = require(Shared.UI.WindowLayoutLogic)
 local ClassicTheme = require(script.Parent.ClassicTheme)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
+local VolterText = require(script.Parent.Parent.Render.VolterText)
 
 export type WindowHandle = {
 	id: string,
@@ -122,19 +123,13 @@ local function applyRecursiveZ(root: Instance, baseZ: number, stopRoot: Instance
 end
 
 local function refreshZOrder(self: ManagerState)
-	local topId = self._layout:getTopVisibleWindowId()
 	for id, win in self._windows do
 		local rect = self._layout:getWindow(id)
 		local z = if rect ~= nil then rect.zBase else 601000
 		applyRecursiveZ(win.root, z)
-		if not win.isCustom then
-			local isFocused = (id == topId)
-			local chromeColor = if isFocused
-				then ClassicTheme.Colors.TitleBarBg
-				else ClassicTheme.Colors.TitleBarInactive
-			if win.titlePill ~= nil then
-				win.titlePill.BackgroundColor3 = chromeColor
-			end
+		if not win.isCustom and win.titlePill ~= nil then
+			-- hh_interface.cst habbo_full.window fixes window_title #bgColor: "#6794A7" unconditionally
+			win.titlePill.BackgroundColor3 = ClassicTheme.Colors.TitleBarBg
 		end
 	end
 end
@@ -274,11 +269,11 @@ local function buildHandle(self: ManagerState, managed: InternalWindow): WindowH
 			local cx, cy = self._layout:moveWindow(
 				id,
 				root.Position.X.Offset,
-				math.max(28, root.Position.Y.Offset),
+				root.Position.Y.Offset,
 				math.max(vp.X, width + 32),
 				math.max(vp.Y, height + 80)
 			)
-			root.Position = UDim2.fromOffset(cx, math.max(28, cy))
+			root.Position = UDim2.fromOffset(cx, cy)
 			root.Visible = true
 			self._layout:setVisible(id, true)
 			refreshZOrder(self)
@@ -301,9 +296,10 @@ local function buildHandle(self: ManagerState, managed: InternalWindow): WindowH
 		setTitle = function(_self: WindowHandle, newTitle: string)
 			managed.titleLabel.Text = newTitle
 			if managed.titlePill ~= nil then
-				local pillW = math.clamp(#newTitle * 7 + 16, 68, math.max(80, width - 64))
+				local measuredW = VolterText.measureText(newTitle, true, 1)
+				local pillW = math.clamp(measuredW + 14, 36, math.max(80, width - 64))
 				managed.titlePill.Size = UDim2.fromOffset(pillW, 15)
-				managed.titlePill.Position = UDim2.new(0.5, -math.floor(pillW * 0.5), 0, 4)
+				managed.titlePill.Position = UDim2.new(0.5, -math.floor(pillW * 0.5), 0, 5)
 			end
 		end,
 		focus = function(_self: WindowHandle)
@@ -389,21 +385,21 @@ function WindowManager.createWindow(
 		end
 		img.Parent = root
 	end
-	addShellSlice("WinTL", "win_tl", UDim2.fromOffset(11, 11), UDim2.fromOffset(0, 0), false)
-	addShellSlice("WinTM", "win_tm", UDim2.new(1, -22, 0, 12), UDim2.fromOffset(11, 0), true)
-	addShellSlice("WinTR", "win_tr", UDim2.fromOffset(11, 11), UDim2.new(1, -11, 0, 0), false)
-	addShellSlice("WinML", "win_ml", UDim2.new(0, 12, 1, -22), UDim2.fromOffset(0, 11), true)
+	addShellSlice("WinTL", "win_tl", UDim2.fromOffset(11, 11), UDim2.fromOffset(1, 1), false)
+	addShellSlice("WinTM", "win_tm", UDim2.new(1, -24, 0, 12), UDim2.fromOffset(12, 0), true)
+	addShellSlice("WinTR", "win_tr", UDim2.fromOffset(11, 11), UDim2.new(1, -12, 0, 1), false)
+	addShellSlice("WinML", "win_ml", UDim2.new(0, 12, 1, -24), UDim2.fromOffset(0, 12), true)
 	addShellSlice("WinMM", "win_mm", UDim2.new(1, -24, 1, -24), UDim2.fromOffset(12, 12), true)
-	addShellSlice("WinMR", "win_mr", UDim2.new(0, 12, 1, -22), UDim2.new(1, -12, 0, 11), true)
-	addShellSlice("WinBL", "win_bl", UDim2.fromOffset(11, 11), UDim2.new(0, 0, 1, -11), false)
-	addShellSlice("WinBM", "win_bm", UDim2.new(1, -22, 0, 12), UDim2.new(0, 11, 1, -12), true)
-	addShellSlice("WinBR", "win_br", UDim2.fromOffset(11, 11), UDim2.new(1, -11, 1, -11), false)
+	addShellSlice("WinMR", "win_mr", UDim2.new(0, 12, 1, -24), UDim2.new(1, -12, 0, 12), true)
+	addShellSlice("WinBL", "win_bl", UDim2.fromOffset(11, 11), UDim2.new(0, 1, 1, -12), false)
+	addShellSlice("WinBM", "win_bm", UDim2.new(1, -24, 0, 12), UDim2.new(0, 12, 1, -12), true)
+	addShellSlice("WinBR", "win_br", UDim2.fromOffset(11, 11), UDim2.new(1, -12, 1, -12), false)
 
-	-- Title Bar with REAL hh_interface.cst dotted grille (grid_tl + grid_tm + grid_tr)!
+	-- Title Bar with hh_interface.cst habbo_full.window dotted grille (`grid.top.*` at y=4)
 	local titleBar = Instance.new("Frame")
 	titleBar.Name = "TitleBar"
-	titleBar.Size = UDim2.new(1, -8, 0, TITLE_BAR_H)
-	titleBar.Position = UDim2.fromOffset(4, 2)
+	titleBar.Size = UDim2.new(1, 0, 0, TITLE_BAR_H)
+	titleBar.Position = UDim2.fromOffset(0, 0)
 	titleBar.BackgroundTransparency = 1
 	titleBar.BorderSizePixel = 0
 	titleBar.Active = true
@@ -413,20 +409,20 @@ function WindowManager.createWindow(
 	local gridL = Instance.new("ImageLabel")
 	gridL.Name = "GridLeft"
 	gridL.Size = UDim2.fromOffset(16, 17)
-	gridL.Position = UDim2.fromOffset(2, 3)
+	gridL.Position = UDim2.fromOffset(3, 4)
 	gridL.BackgroundTransparency = 1
 	gridL:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gridL, "ui_chrome", "grid_tl")
 	gridL.Parent = titleBar
 
-	-- Pixel-perfect 1:1 tiled white dot grille (`grid_tm_tile`, NEVER stretched!)
-	local rawMidW = math.max(2, width - 45)
+	-- Tiled white dot grille (`grid_tm_tile`, NEVER stretched)
+	local rawMidW = math.max(2, width - 39)
 	local evenMidW = rawMidW - (rawMidW % 2)
 	local tileRect = RealV7SpriteCache.getRect("ui_chrome", "grid_tm_tile")
 	local gridM = Instance.new("ImageLabel")
 	gridM.Name = "GridMid"
 	gridM.Size = UDim2.fromOffset(evenMidW, 17)
-	gridM.Position = UDim2.fromOffset(18, 3)
+	gridM.Position = UDim2.fromOffset(19, 4)
 	gridM.BackgroundTransparency = 1
 	gridM:SetAttribute("ZOffset", 3)
 	if tileRect ~= nil then
@@ -439,18 +435,19 @@ function WindowManager.createWindow(
 	local gridR = Instance.new("ImageLabel")
 	gridR.Name = "GridRight"
 	gridR.Size = UDim2.fromOffset(17, 17)
-	gridR.Position = UDim2.fromOffset(18 + evenMidW, 3)
+	gridR.Position = UDim2.fromOffset(19 + evenMidW, 4)
 	gridR.BackgroundTransparency = 1
 	gridR:SetAttribute("ZOffset", 3)
 	RealV7SpriteCache.applySprite(gridR, "ui_chrome", "grid_tr")
 	gridR.Parent = titleBar
 
-	-- Centered #6794A7 title pill over the dotted grille (habbo_full.window exact spec!)
-	local pillW = math.clamp(#title * 7 + 18, 68, math.max(80, width - 64))
+	-- Centered #6794A7 title pill over the dotted grille (measured via Volter Bold glyph width)
+	local measuredTitleW = VolterText.measureText(title, true, 1)
+	local pillW = math.clamp(measuredTitleW + 14, 36, math.max(80, width - 64))
 	local titlePill = Instance.new("Frame")
 	titlePill.Name = "TitlePill"
 	titlePill.Size = UDim2.fromOffset(pillW, 15)
-	titlePill.Position = UDim2.new(0.5, -math.floor(pillW * 0.5), 0, 4)
+	titlePill.Position = UDim2.new(0.5, -math.floor(pillW * 0.5), 0, 5)
 	titlePill.BackgroundColor3 = ClassicTheme.Colors.TitleBarBg
 	titlePill.BorderSizePixel = 0
 	titlePill:SetAttribute("ZOffset", 4)
@@ -462,19 +459,19 @@ function WindowManager.createWindow(
 		title,
 		UDim2.fromScale(1, 1),
 		UDim2.fromOffset(0, 0),
-		11,
+		9,
 		true,
 		ClassicTheme.Colors.TitleText,
 		Enum.TextXAlignment.Center
 	)
 	titleLabel:SetAttribute("ZOffset", 5)
 
-	-- Real 13x13 hh_interface.cst button.close.up/down [X] button
+	-- 13x13 hh_interface.cst button.close.up/down [X] at (w-25, 6)
 	local closeBtn = Instance.new("TextButton")
 	closeBtn.Name = "CloseBtn"
 	closeBtn.Text = ""
 	closeBtn.Size = UDim2.fromOffset(15, 15)
-	closeBtn.Position = UDim2.new(1, -19, 0, 4)
+	closeBtn.Position = UDim2.new(1, -26, 0, 5)
 	closeBtn.BackgroundTransparency = 1
 	closeBtn.BorderSizePixel = 0
 	closeBtn:SetAttribute("ZOffset", 6)

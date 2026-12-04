@@ -200,6 +200,8 @@ def run_static_audit():
         "ScaleType": {"Stretch", "Slice", "Tile", "Fit", "Crop"},
         "ScrollingDirection": {"X", "Y", "XY"},
         "CoreGuiType": {"All", "PlayerList", "Health", "Backpack", "Chat", "EmotesMenu", "SelfView", "Captures"},
+        "CameraType": {"Fixed", "Attach", "Watch", "Track", "Follow", "Custom", "Scriptable", "Orbital"},
+        "SafeAreaCompatibility": {"None", "FullscreenExtension"},
         "ZIndexBehavior": {"Global", "Sibling"},
         "UserInputType": {"Keyboard", "MouseButton1", "MouseButton2", "MouseButton3", "MouseMovement", "MouseWheel", "Touch"},
         "KeyCode": {"Z", "R", "Escape", "Return", "Space", "LeftShift", "RightShift", "Left", "Right", "Up", "Down"},

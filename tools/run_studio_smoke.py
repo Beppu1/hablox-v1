@@ -1444,8 +1444,8 @@ do
 		"Trophy Bronze medal seal failed to select Bronze Trophy (10 Credits)!")
 	catWin:FindFirstChild("TrophyModelNext", true).MouseButton1Click:_fire()
 	catWin:FindFirstChild("TrophyMetal_silver", true).MouseButton1Click:_fire()
-	assert(catWin:FindFirstChild("TrophyModelLbl", true).Text == "Silver Classic Cup",
-		"Trophies builder failed to select Silver Classic Cup!")
+	assert(catWin:FindFirstChild("TrophyModelLbl", true).Text == "Silver Habbo Tower Trophy",
+		"Trophies builder failed to select Silver Habbo Tower Trophy!")
 	-- Rollers & Pura clean category separation
 	catWin:FindFirstChild("Tab_Rollers", true).MouseButton1Click:_fire()
 	assert(catWin:FindFirstChild("Slot_roller_pink", true) ~= nil, "Rollers tab missing Pink Roller!")

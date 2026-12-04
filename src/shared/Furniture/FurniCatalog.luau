@@ -3719,8 +3719,8 @@ local Definitions: { [string]: FurniDef } = {
 	}),
 	trophy_cup = makeDef({
 		defId = "trophy_cup",
-		name = "Classic Cup",
-		description = "Grand two-handled champion golden cup trophy.",
+		name = "Habbo Tower Trophy",
+		description = "Grand stacked H-A-B-B-O golden tower champion trophy.",
 		category = "Trophies",
 		priceCredits = 15,
 		width = 1,
@@ -3807,8 +3807,8 @@ local Definitions: { [string]: FurniDef } = {
 	}),
 	trophy_football = makeDef({
 		defId = "trophy_football",
-		name = "Football Trophy",
-		description = "Champion golden football stadium award!",
+		name = "Basketball Trophy",
+		description = "Champion golden basketball tournament award!",
 		category = "Trophies",
 		priceCredits = 14,
 		width = 1,
@@ -4159,8 +4159,8 @@ local Definitions: { [string]: FurniDef } = {
 	}),
 	scifi_door = makeDef({
 		defId = "scifi_door",
-		name = "Laser Gate",
-		description = "Futuristic sci-fi energy gate — open/close!",
+		name = "Sci-Fi Port",
+		description = "Futuristic white sci-fi sliding forcefield door — open/close!",
 		category = "Teleports",
 		priceCredits = 12,
 		width = 1,
@@ -4181,8 +4181,8 @@ local Definitions: { [string]: FurniDef } = {
 	}),
 	scifi_port = makeDef({
 		defId = "scifi_port",
-		name = "Sci-Fi Port",
-		description = "Glowing space-age teleporter pod!",
+		name = "Laser Gate",
+		description = "High-security red laser beam security barrier!",
 		category = "Teleports",
 		priceCredits = 14,
 		width = 1,
@@ -4194,9 +4194,9 @@ local Definitions: { [string]: FurniDef } = {
 		canStack = false,
 		isRug = false,
 		allowedDirs = DIRS_TWO,
-		stateCount = 1,
-		interactionType = "teleport",
-		shape = "divider",
+		stateCount = 2,
+		interactionType = "gate",
+		shape = "gate",
 		primaryRGB = table.freeze({ 168, 168, 168 }),
 		secondaryRGB = table.freeze({ 118, 118, 118 }),
 		accentRGB = table.freeze({ 222, 222, 222 }),
@@ -4316,13 +4316,13 @@ end
 
 -- 2. TROPHIES: Complete Gold, Silver & Bronze metals across all 8 Trophy models!
 local TROPHY_EXTRA_MODELS: { { base: string, title: string } } = {
-	{ base = "trophy_cup", title = "Classic Cup" },
+	{ base = "trophy_cup", title = "Habbo Tower Trophy" },
 	{ base = "trophy_fish", title = "Fish Trophy" },
 	{ base = "trophy_duck", title = "Duck Trophy" },
 	{ base = "trophy_globe", title = "Globe Trophy" },
 	{ base = "trophy_habbo", title = "Habbo Trophy" },
 	{ base = "trophy_duo", title = "Duo Trophy" },
-	{ base = "trophy_football", title = "Football Trophy" },
+	{ base = "trophy_football", title = "Basketball Trophy" },
 }
 for _, tm in ipairs(TROPHY_EXTRA_MODELS) do
 	addColorVariant(tm.base, tm.base .. "_silver", "Silver " .. tm.title, "Engraved silver " .. string.lower(tm.title) .. ".", { 216, 224, 238 }, 15)

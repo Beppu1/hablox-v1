@@ -568,6 +568,27 @@ local function resolveAvatarSpriteKey(
 		elseif frame.posture == "wlk" then
 			act = "wlk"
 			frm = frame.walkFrame % 4
+		elseif frame.posture == "dance" then
+			-- Authentic Habbo 4-style dance limb animation (waving arms + rhythmic stepping feet!)
+			local df = frame.danceFrame % 4
+			if (part == "lh" or part == "ls") and (frame.danceStyle ~= 3 or df % 2 == 0) then
+				act = "wav"
+				frm = df % 2
+			elseif part == "lg" or part == "sh" then
+				act = "wlk"
+				if frame.danceStyle == 4 then
+					-- Pogo Mogo: snappy jump stance on beat 1 & 3
+					frm = if df % 2 == 1 then 1 else 0
+				elseif frame.danceStyle == 3 then
+					-- The Rollie: smooth two-step sway
+					frm = if df < 2 then 1 else 3
+				else
+					-- HabHop / Duck Funk: classic 4-beat groove step
+					frm = df
+				end
+			else
+				act = "std"
+			end
 		else
 			act = "std"
 		end
@@ -625,7 +646,7 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 	local upperAction: AvatarAnimator.UpperAction = "none"
 	if self.carryItem ~= "" and frame.posture ~= "lay" then
 		upperAction = if self._drinkTimer > 0 then "drk" else "crr"
-	elseif frame.isWaving then
+	elseif frame.isWaving or (frame.posture == "dance" and (frame.danceStyle ~= 3 or (frame.danceFrame % 2) == 0)) then
 		upperAction = "wav"
 	end
 	local order = AvatarAnimator.getV7LayerOrder(frame.bodyDir, frame.posture, upperAction)

@@ -306,7 +306,8 @@ local function rebuildVisuals(self: FloorWallViewState)
 					hdr.ScaleType = Enum.ScaleType.Stretch
 					hdr.ResampleMode = Enum.ResamplerMode.Pixelated
 					hdr.ZIndex = zIdx + 4
-					local hRect = RealV7SpriteCache.applySprite(hdr, "room_arch", leftNormalKey, wallLeftColor)
+					local hdrKey = if dropLevels >= 2 then leftTallKey else leftNormalKey
+					local hRect = RealV7SpriteCache.applySprite(hdr, "room_arch", hdrKey, wallLeftColor)
 					if hRect ~= nil then
 						hdr.Position = UDim2.fromOffset(0, 0)
 						hdr.Size = UDim2.fromOffset(math.round(33 * zoom), math.round(hRect.h * zoom))
@@ -361,9 +362,12 @@ local function rebuildVisuals(self: FloorWallViewState)
 				end
 			end
 
-			-- Flush left wall end-cap whenever there is no adjacent left-wall continuation at (x, y+1)
+			-- Authentic Habbo untinted concrete end-cap ONLY on true exterior wall terminations
+			-- (suppress at inner convex corners where a right-wall chain joins at (x-1, y+1) or (x, y+1))
 			local nextLeft = leftWallMap[string.format("%d_%d", wall.x, wall.y + 1)]
-			if nextLeft == nil then
+			local cornerJoinL = rightWallMap[string.format("%d_%d", wall.x - 1, wall.y + 1)]
+				or rightWallMap[string.format("%d_%d", wall.x, wall.y + 1)]
+			if nextLeft == nil and cornerJoinL == nil then
 				local endKey = if dropLevels >= 1 then "wall_end_left_tall" else "wall_end_left"
 				placeArchSprite(
 					self._wallLayer,
@@ -373,7 +377,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 					wall.stageY,
 					zoom,
 					zIdx + 4,
-					wallLeftColor
+					nil
 				)
 				if dropLevels >= 2 then
 					local hiEndKey = if dropLevels >= 3 then "wall_end_left_tall" else "wall_end_left"
@@ -386,7 +390,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 						wall.stageY - hiOffsetY,
 						zoom,
 						zIdx + 5,
-						wallLeftColor
+						nil
 					)
 				end
 			end
@@ -433,9 +437,12 @@ local function rebuildVisuals(self: FloorWallViewState)
 				end
 			end
 
-			-- Flush right wall end-cap whenever there is no adjacent right-wall continuation at (x+1, y)
+			-- Authentic Habbo untinted concrete end-cap ONLY on true exterior wall terminations
+			-- (suppress at inner convex corners where a left-wall chain joins at (x+1, y-1) or (x+1, y))
 			local nextRight = rightWallMap[string.format("%d_%d", wall.x + 1, wall.y)]
-			if nextRight == nil then
+			local cornerJoinR = leftWallMap[string.format("%d_%d", wall.x + 1, wall.y - 1)]
+				or leftWallMap[string.format("%d_%d", wall.x + 1, wall.y)]
+			if nextRight == nil and cornerJoinR == nil then
 				local endKey = if dropLevels >= 1 then "wall_end_right_tall" else "wall_end_right"
 				placeArchSprite(
 					self._wallLayer,
@@ -445,7 +452,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 					wall.stageY,
 					zoom,
 					zIdx + 4,
-					wallRightColor
+					nil
 				)
 				if dropLevels >= 2 then
 					local hiEndKey = if dropLevels >= 3 then "wall_end_right_tall" else "wall_end_right"
@@ -458,7 +465,7 @@ local function rebuildVisuals(self: FloorWallViewState)
 						wall.stageY - hiOffsetY,
 						zoom,
 						zIdx + 5,
-						wallRightColor
+						nil
 					)
 				end
 			end
@@ -466,16 +473,33 @@ local function rebuildVisuals(self: FloorWallViewState)
 	end
 
 	-- 2. REAL SHOCKWAVE FLOOR TILES + PERIMETER 3D SLABS + REAL 4-STEP STAIRS
+	local doorAlcoveTint = Color3.fromRGB(
+		math.round(topColorA.R * 255 * 0.82),
+		math.round(topColorA.G * 255 * 0.82),
+		math.round(topColorA.B * 255 * 0.82)
+	)
 	for _, tile in ipairs(geom.tiles) do
-		-- Recessed doorway tile sits INSIDE the left doorway threshold (no protruding tile outside wall!)
-		if tile.isDoor then
-			continue
-		end
-
 		-- Elevate floor ZIndex per elevation tier (+1000 per Z level, strictly < WALL_MIN=20000) so upper floors
 		-- cleanly meet and clip the top edge of lower-tier stair sprites along a razor-sharp 2:1 isometric line!
 		local zTier = math.clamp(math.floor(tile.z + 0.5), 0, 8)
 		local zIdx = DepthSortEngine.floorZIndex(tile.x, tile.y, 0) + zTier * 1000
+
+		-- Authentic Habbo recessed doorway threshold floor tile placed in _wallLayer behind WallDoorCut
+		-- so the left wall cleanly masks the outer half and reveals ONLY the recessed hallway threshold!
+		if tile.isDoor then
+			placeArchSprite(
+				self._wallLayer,
+				string.format("DoorTile_%d_%d", tile.x, tile.y),
+				"floor_top_plain",
+				tile.stageX,
+				tile.stageY,
+				zoom,
+				1,
+				doorAlcoveTint
+			)
+			continue
+		end
+
 		local useAlt = ((tile.x + tile.y) % 2 == 1)
 		local tileTint = if useAlt then topColorB else topColorA
 
@@ -506,29 +530,29 @@ local function rebuildVisuals(self: FloorWallViewState)
 			tileTint
 		)
 
-		-- Real 4-step Shockwave staircase rendered cleanly on the stair tile bridging from back neighbor (z + 1) down to z!
-		-- `stair_left` descends down-right (+X, climbs toward x-1); `stair_right` descends down-left (+Y, climbs toward y-1).
-		-- Offset -8px vertically and layered below the upper (z+1) floor (+1000) & front (z) floor (+16) for zero seams!
-		if tile.stairDir == "x" then
+		-- Real 4-step Shockwave staircase rendered flush at stageY - 16 (pixel-perfect tread alignment
+		-- bridging upper tier z+1 down to lower tier z, with plain floor diamond backing underneath!)
+		if tile.stairDir == "x" or tile.stairDir == "xy" then
 			placeArchSprite(
 				self._floorLayer,
 				string.format("StairX_%d_%d", tile.x, tile.y),
 				"stair_left",
 				tile.stageX,
-				tile.stageY - 8,
+				tile.stageY - 16,
 				zoom,
 				zIdx + 3,
 				topColorA
 			)
-		elseif tile.stairDir == "y" then
+		end
+		if tile.stairDir == "y" or tile.stairDir == "xy" then
 			placeArchSprite(
 				self._floorLayer,
 				string.format("StairY_%d_%d", tile.x, tile.y),
 				"stair_right",
 				tile.stageX,
-				tile.stageY - 8,
+				tile.stageY - 16,
 				zoom,
-				zIdx + 3,
+				zIdx + 4,
 				topColorA
 			)
 		end

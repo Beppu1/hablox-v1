@@ -679,6 +679,7 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 
 	-- Unified DepthSortEngine pass across ALL furniture + ALL avatars!
 	for itemId, fv in self._furniViews do
+		fv:update(nowSec, dt)
 		local def = FurniCatalog.get(fv.defId)
 		local minX, maxX, minY, maxY, minZ, maxZ = fv:getBounds3D()
 		local zShift = if def ~= nil and def.isRug then -1 else 0

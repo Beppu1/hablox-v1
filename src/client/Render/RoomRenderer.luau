@@ -145,6 +145,12 @@ function RoomRenderer.new(viewport: Frame, camera: any): RoomRendererInstance
 end
 
 function RoomRenderer.clearPlacementGhost(self: RendererState)
+	if self._ghostState ~= nil and self._ghostState.mode == "move" then
+		local origView = self._furniViews[self._ghostState.itemId]
+		if origView ~= nil then
+			origView:setMoveGhosted(false)
+		end
+	end
 	if self._ghostView ~= nil then
 		self._ghostView:destroy()
 		self._ghostView = nil
@@ -408,6 +414,12 @@ function RoomRenderer.startPlacementGhost(
 	end
 	gv:setVisible(false)
 	self._ghostView = gv
+	if mode == "move" then
+		local origView = self._furniViews[itemId]
+		if origView ~= nil then
+			origView:setMoveGhosted(true)
+		end
+	end
 	self._ghostState = {
 		mode = mode,
 		itemId = itemId,
@@ -514,7 +526,7 @@ function RoomRenderer.isTileHoverWalkable(self: RendererState, tx: number, ty: n
 	if topDef.canWalk or topDef.isRug or topDef.canSit or topDef.canLay then
 		return true
 	end
-	if topDef.isGate and (topFurni.state or 0) == 1 then
+	if topDef.interactionType == "gate" and (topFurni.state or 0) == 1 then
 		return true
 	end
 	return false
@@ -677,22 +689,29 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 		self._floorWallView:updateHiliter(nil, nil, self._camera.zoom)
 	end
 
-	-- Unified DepthSortEngine pass across ALL furniture + ALL avatars!
+	-- Unified DepthSortEngine pass across ALL 3D furniture + ALL avatars;
+	-- Floor-flat rugs (`def.isRug`) render in the dedicated `FLOOR_FLAT_MIN` band (40000..49999)
+	-- matching 2005 Shockwave `rug*.props` (`#zshift = -9000`) so avatars walking behind/beside rugs never clip!
 	for itemId, fv in self._furniViews do
 		fv:update(nowSec, dt)
 		local def = FurniCatalog.get(fv.defId)
-		local minX, maxX, minY, maxY, minZ, maxZ = fv:getBounds3D()
-		local zShift = if def ~= nil and def.isRug then -1 else 0
-		self._depthSorter:upsert({
-			id = "f:" .. itemId,
-			minX = minX,
-			maxX = maxX,
-			minY = minY,
-			maxY = maxY,
-			minZ = minZ,
-			maxZ = maxZ,
-			zShift = zShift,
-		})
+		if def ~= nil and def.isRug then
+			self._depthSorter:remove("f:" .. itemId)
+			local flatZ = DepthSortEngine.floorFlatZIndex(fv.renderX, fv.renderY, fv.renderZ)
+			fv:render(self._camera.zoom, flatZ)
+		else
+			local minX, maxX, minY, maxY, minZ, maxZ = fv:getBounds3D()
+			self._depthSorter:upsert({
+				id = "f:" .. itemId,
+				minX = minX,
+				maxX = maxX,
+				minY = minY,
+				maxY = maxY,
+				minZ = minZ,
+				maxZ = maxZ,
+				zShift = 0,
+			})
+		end
 	end
 
 	local avatarPositions: { [number]: { x: number, y: number } } = {}
@@ -713,8 +732,11 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 
 	local sortResult = self._depthSorter:solve()
 	for itemId, fv in self._furniViews do
-		local zIndex = sortResult.zIndexById["f:" .. itemId] or Constants.Z_BANDS.ENTITY_MIN
-		fv:render(self._camera.zoom, zIndex)
+		local def = FurniCatalog.get(fv.defId)
+		if def == nil or not def.isRug then
+			local zIndex = sortResult.zIndexById["f:" .. itemId] or Constants.Z_BANDS.ENTITY_MIN
+			fv:render(self._camera.zoom, zIndex)
+		end
 	end
 	for userId, av in self._avatars do
 		local zIndex = sortResult.zIndexById["a:" .. tostring(userId)] or Constants.Z_BANDS.ENTITY_MIN

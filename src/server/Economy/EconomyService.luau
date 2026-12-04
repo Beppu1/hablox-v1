@@ -50,8 +50,8 @@ EconomyService.__index = EconomyService
 EconomyService.STARTING_CREDITS = 200
 EconomyService.DAILY_BONUS_CREDITS = 50
 EconomyService.DAILY_COOLDOWN_SEC = 86400 -- 24h
-EconomyService.WALL_STYLE_PRICE = 5
-EconomyService.FLOOR_STYLE_PRICE = 5
+EconomyService.WALL_STYLE_PRICE = 3
+EconomyService.FLOOR_STYLE_PRICE = 2
 
 local MAX_LEDGER_ENTRIES = 16
 

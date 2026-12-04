@@ -106,7 +106,18 @@ def build_rbxlx(project_json_path, output_path):
     server_folder = add_item(sss, "Folder", "Server", next_ref)
     populate_directory(server_folder, os.path.join(root_dir, "src/server"), next_ref, stats)
 
-    starter_player = add_item(roblox, "StarterPlayer", "StarterPlayer", next_ref)
+    starter_player = add_item(
+        roblox,
+        "StarterPlayer",
+        "StarterPlayer",
+        next_ref,
+        props={
+            "EnableMouseLockOption": ("bool", "false"),
+            "LoadCharacterAppearance": ("bool", "false"),
+            "DevComputerMovementMode": ("token", "3"),  # Scriptable (disables default WASD PlayerModule)
+            "DevTouchMovementMode": ("token", "3"),     # Scriptable (disables mobile virtual thumbstick & jump button)
+        },
+    )
     sps = add_item(starter_player, "StarterPlayerScripts", "StarterPlayerScripts", next_ref)
     client_folder = add_item(sps, "Folder", "Client", next_ref)
     populate_directory(client_folder, os.path.join(root_dir, "src/client"), next_ref, stats)

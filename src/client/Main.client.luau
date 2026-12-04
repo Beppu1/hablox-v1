@@ -56,6 +56,25 @@ local playerGui = localPlayer:WaitForChild("PlayerGui")
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
 end)
+-- Disable ESC menu Reset Character callback (requires retry until Roblox CoreScripts register)
+task.spawn(function()
+	for _ = 1, 10 do
+		local ok = pcall(function()
+			StarterGui:SetCore("ResetButtonCallback", false)
+		end)
+		if ok then
+			break
+		end
+		task.wait(0.25)
+	end
+end)
+-- Lock Workspace 3D camera to Scriptable so default Roblox orbit/right-click camera never steals input
+pcall(function()
+	local cam = workspace.CurrentCamera
+	if cam ~= nil then
+		cam.CameraType = Enum.CameraType.Scriptable
+	end
+end)
 pcall(function()
 	local chatWin = TextChatService:FindFirstChildOfClass("ChatWindowConfiguration")
 	if chatWin ~= nil then
@@ -65,6 +84,10 @@ pcall(function()
 	if chatBar ~= nil then
 		chatBar.Enabled = false
 	end
+	local bubbleCfg = TextChatService:FindFirstChildOfClass("BubbleChatConfiguration")
+	if bubbleCfg ~= nil then
+		bubbleCfg.Enabled = false
+	end
 end)
 
 local screenGui = Instance.new("ScreenGui")
@@ -72,6 +95,10 @@ screenGui.Name = "HabloxClassic2D"
 screenGui.IgnoreGuiInset = true
 screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
+pcall(function()
+	screenGui.ClipToDeviceSafeArea = false
+	screenGui.SafeAreaCompatibility = Enum.SafeAreaCompatibility.None
+end)
 screenGui.Parent = playerGui
 
 local viewport = Instance.new("Frame")

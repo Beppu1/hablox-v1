@@ -53,7 +53,7 @@ type ToolbarState = {
 	_tooltipLabel: TextLabel,
 	_noticeLabel: TextLabel,
 	_chatWrap: Frame,
-	_chatMode: "CHAT" | "SHOUT",
+	_chatMode: "CHAT" | "SHOUT" | "WHISPER",
 	_whisperUserId: number?,
 	_whisperName: string?,
 	_modeBtn: TextButton,
@@ -75,20 +75,40 @@ type ToolbarState = {
 local Toolbar = {}
 Toolbar.__index = Toolbar
 
-local BAR_H = 50
+local BAR_H = 54 -- hh_interface.cst alapalkki_bg (1x54) & hh_room.cst room_bar.window (#height: 54)
 local RIGHT_DOCK_W = 258
 
-local function addCorner(parent: GuiObject, radius: number)
-	local c = Instance.new("UICorner")
-	c.CornerRadius = UDim.new(0, radius)
-	c.Parent = parent
-end
+local function addFieldSprites(parent: Frame, z: number)
+	local fL = Instance.new("ImageLabel")
+	fL.Name = "FieldL"
+	fL.Size = UDim2.fromOffset(6, 17)
+	fL.Position = UDim2.fromOffset(0, 0)
+	fL.BackgroundTransparency = 1
+	fL.ResampleMode = Enum.ResamplerMode.Pixelated
+	fL.ZIndex = z
+	RealV7SpriteCache.applySprite(fL, "ui_chrome", "field_l")
+	fL.Parent = parent
 
-local function addBorderStroke(parent: Frame, color: Color3)
-	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Thickness = 1
-	s.Parent = parent
+	local fM = Instance.new("ImageLabel")
+	fM.Name = "FieldM"
+	fM.Size = UDim2.new(1, -12, 0, 17)
+	fM.Position = UDim2.fromOffset(6, 0)
+	fM.BackgroundTransparency = 1
+	fM.ScaleType = Enum.ScaleType.Stretch
+	fM.ResampleMode = Enum.ResamplerMode.Pixelated
+	fM.ZIndex = z
+	RealV7SpriteCache.applySprite(fM, "ui_chrome", "field_m")
+	fM.Parent = parent
+
+	local fR = Instance.new("ImageLabel")
+	fR.Name = "FieldR"
+	fR.Size = UDim2.fromOffset(6, 17)
+	fR.Position = UDim2.new(1, -6, 0, 0)
+	fR.BackgroundTransparency = 1
+	fR.ResampleMode = Enum.ResamplerMode.Pixelated
+	fR.ZIndex = z
+	RealV7SpriteCache.applySprite(fR, "ui_chrome", "field_r")
+	fR.Parent = parent
 end
 
 local function refreshChatBarLayout(self: ToolbarState)
@@ -180,23 +200,32 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	end)
 
 	-- =========================================================================
-	-- 2. EXACT 50PX CLASSIC HABBO MATTE CHARCOAL BOTTOM BAR (#555555)
-	--    y=0: #8C8C8C (1px), y=1: #666666 (1px), y=2..49: #555555
+	-- 2. 54PX HABBO BOTTOM BAR (`hh_interface.cst alapalkki_bg`, 1x54)
+	--    row 0: #000000, row 1: #8C8C8C, row 2: #666666, rows 3..52: #555555, row 53: #000000
 	-- =========================================================================
 	local bar = Instance.new("Frame")
 	bar.Name = "ClassicToolbar"
 	bar.Size = UDim2.new(1, 0, 0, BAR_H)
 	bar.Position = UDim2.new(0, 0, 1, -BAR_H)
-	bar.BackgroundColor3 = Color3.fromRGB(85, 85, 85) -- #555555 exact!
+	bar.BackgroundColor3 = Color3.fromRGB(85, 85, 85) -- #555555
 	bar.BorderSizePixel = 0
 	bar.ZIndex = 880100
 	bar.Parent = parent
 
+	local topBorder = Instance.new("Frame")
+	topBorder.Name = "TopBorder"
+	topBorder.Size = UDim2.new(1, 0, 0, 1)
+	topBorder.Position = UDim2.fromOffset(0, 0)
+	topBorder.BackgroundColor3 = Color3.fromRGB(0, 0, 0) -- row 0: #000000
+	topBorder.BorderSizePixel = 0
+	topBorder.ZIndex = 880101
+	topBorder.Parent = bar
+
 	local topHighlight = Instance.new("Frame")
 	topHighlight.Name = "TopHighlight"
 	topHighlight.Size = UDim2.new(1, 0, 0, 1)
-	topHighlight.Position = UDim2.fromOffset(0, 0)
-	topHighlight.BackgroundColor3 = Color3.fromRGB(140, 140, 140) -- #8C8C8C exact!
+	topHighlight.Position = UDim2.fromOffset(0, 1)
+	topHighlight.BackgroundColor3 = Color3.fromRGB(140, 140, 140) -- row 1: #8C8C8C
 	topHighlight.BorderSizePixel = 0
 	topHighlight.ZIndex = 880101
 	topHighlight.Parent = bar
@@ -204,11 +233,20 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	local topBevel = Instance.new("Frame")
 	topBevel.Name = "TopBevel"
 	topBevel.Size = UDim2.new(1, 0, 0, 1)
-	topBevel.Position = UDim2.fromOffset(0, 1)
-	topBevel.BackgroundColor3 = Color3.fromRGB(102, 102, 102) -- #666666 exact!
+	topBevel.Position = UDim2.fromOffset(0, 2)
+	topBevel.BackgroundColor3 = Color3.fromRGB(102, 102, 102) -- row 2: #666666
 	topBevel.BorderSizePixel = 0
 	topBevel.ZIndex = 880101
 	topBevel.Parent = bar
+
+	local bottomBorder = Instance.new("Frame")
+	bottomBorder.Name = "BottomBorder"
+	bottomBorder.Size = UDim2.new(1, 0, 0, 1)
+	bottomBorder.Position = UDim2.new(0, 0, 1, -1)
+	bottomBorder.BackgroundColor3 = Color3.fromRGB(0, 0, 0) -- row 53: #000000
+	bottomBorder.BorderSizePixel = 0
+	bottomBorder.ZIndex = 880101
+	bottomBorder.Parent = bar
 
 	-- Subtle status/toast line directly above the toolbar center
 	local noticeLabel = ClassicTheme.createLabel(
@@ -228,18 +266,17 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	noticeLabel.ZIndex = 880120
 
 	-- =========================================================================
-	-- 3. LEFT: EXACT 80x17 WHITE `Say ▾` DROPDOWN PILL (x=12, y=14)
+	-- 3. LEFT: 80x17 `int_speechmode_dropmenu` (`field_l`/`field_m`/`field_r`, x=12, y=14)
 	-- =========================================================================
 	local modePillFrame = Instance.new("Frame")
 	modePillFrame.Name = "ModePillFrame"
 	modePillFrame.Size = UDim2.fromOffset(80, 17)
 	modePillFrame.Position = UDim2.fromOffset(12, 14)
-	modePillFrame.BackgroundColor3 = Color3.fromRGB(239, 239, 239) -- #EFEFEF exact!
+	modePillFrame.BackgroundTransparency = 1
 	modePillFrame.BorderSizePixel = 0
 	modePillFrame.ZIndex = 880103
-	addCorner(modePillFrame, 6)
-	addBorderStroke(modePillFrame, Color3.fromRGB(0, 0, 0))
 	modePillFrame.Parent = bar
+	addFieldSprites(modePillFrame, 880103)
 
 	local modeBtn = Instance.new("TextButton")
 	modeBtn.Name = "ModeBtn"
@@ -287,17 +324,16 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	)
 	dropArrow.ZIndex = 880105
 
-	-- Authentic upward popup dropdown menu (Say / Shout)
+	-- Upward popup dropdown menu (`room_bar.window` #keylist: ["say", "whisper", "shout"])
 	local modeMenu = Instance.new("Frame")
 	modeMenu.Name = "ModeDropdownMenu"
-	modeMenu.Size = UDim2.fromOffset(80, 36)
-	modeMenu.Position = UDim2.fromOffset(12, -24)
+	modeMenu.Size = UDim2.fromOffset(80, 53)
+	modeMenu.Position = UDim2.fromOffset(12, -41)
 	modeMenu.BackgroundColor3 = Color3.fromRGB(239, 239, 239)
-	modeMenu.BorderSizePixel = 0
+	modeMenu.BorderColor3 = Color3.fromRGB(0, 0, 0)
+	modeMenu.BorderSizePixel = 1
 	modeMenu.Visible = false
 	modeMenu.ZIndex = 880130
-	addCorner(modeMenu, 4)
-	addBorderStroke(modeMenu, Color3.fromRGB(0, 0, 0))
 	modeMenu.Parent = bar
 
 	local optSay = Instance.new("TextButton")
@@ -314,10 +350,24 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	optSay.ZIndex = 880131
 	optSay.Parent = modeMenu
 
+	local optWhisper = Instance.new("TextButton")
+	optWhisper.Name = "OptWhisper"
+	optWhisper.Size = UDim2.fromOffset(78, 17)
+	optWhisper.Position = UDim2.fromOffset(1, 18)
+	optWhisper.BackgroundColor3 = Color3.fromRGB(239, 239, 239)
+	optWhisper.BorderSizePixel = 0
+	optWhisper.Font = Enum.Font.Code
+	optWhisper.TextSize = 11
+	optWhisper.TextColor3 = Color3.fromRGB(0, 0, 0)
+	optWhisper.TextXAlignment = Enum.TextXAlignment.Left
+	optWhisper.Text = "  Whisper"
+	optWhisper.ZIndex = 880131
+	optWhisper.Parent = modeMenu
+
 	local optShout = Instance.new("TextButton")
 	optShout.Name = "OptShout"
 	optShout.Size = UDim2.fromOffset(78, 17)
-	optShout.Position = UDim2.fromOffset(1, 18)
+	optShout.Position = UDim2.fromOffset(1, 35)
 	optShout.BackgroundColor3 = Color3.fromRGB(239, 239, 239)
 	optShout.BorderSizePixel = 0
 	optShout.Font = Enum.Font.Code
@@ -358,12 +408,11 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	chatPill.Name = "ChatInputPill"
 	chatPill.Size = UDim2.new(1, -(100 + RIGHT_DOCK_W + 6), 0, 17)
 	chatPill.Position = UDim2.fromOffset(100, 14)
-	chatPill.BackgroundColor3 = Color3.fromRGB(239, 239, 239) -- #EFEFEF exact!
+	chatPill.BackgroundTransparency = 1
 	chatPill.BorderSizePixel = 0
 	chatPill.ZIndex = 880103
-	addCorner(chatPill, 8)
-	addBorderStroke(chatPill, Color3.fromRGB(0, 0, 0))
 	chatPill.Parent = chatWrap
+	addFieldSprites(chatPill, 880103)
 
 	local chatInput = Instance.new("TextBox")
 	chatInput.Name = "ChatInput"
@@ -471,7 +520,7 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 
 	-- Exact pixel x-offsets measured from native 720x540 image-13.png (right edge = 258):
 	-- Tooltips verbatim from 2005 Habbo Hotel UK external_texts.txt (`interface_icon_*`)!
-	local consoleBtn, consoleIcon = makeDockIcon("ConsoleBtn", "icon_console", "icon_console_sd", 9, function()
+	local consoleBtn, consoleIcon = makeDockIcon("ConsoleBtn", "icon_console_dark", "icon_console_sd", 9, function()
 		return "Messenger, friends & messages on here"
 	end, function()
 		callbacks.onToggleConsole()
@@ -572,6 +621,12 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		modeMenu.Visible = false
 		refreshChatBarLayout(self)
 	end)
+	optWhisper.MouseButton1Click:Connect(function()
+		self._chatMode = "WHISPER"
+		modeText.Text = "Whisper"
+		modeMenu.Visible = false
+		refreshChatBarLayout(self)
+	end)
 	optShout.MouseButton1Click:Connect(function()
 		self._chatMode = "SHOUT"
 		modeText.Text = "Shout"
@@ -582,6 +637,10 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 	whisperChip.MouseButton1Click:Connect(function()
 		self._whisperUserId = nil
 		self._whisperName = nil
+		if self._chatMode == "WHISPER" then
+			self._chatMode = "CHAT"
+			modeText.Text = "Say"
+		end
 		refreshChatBarLayout(self)
 	end)
 
@@ -589,6 +648,10 @@ function Toolbar.new(parent: Instance, callbacks: ToolbarCallbacks): ToolbarInst
 		local raw = chatInput.Text
 		local trimmed = string.gsub(raw, "^%s*(.-)%s*$", "%1")
 		if trimmed == "" then
+			return
+		end
+		if self._chatMode == "WHISPER" and self._whisperUserId == nil then
+			self:showNotice("Click a Habbo first to whisper to them.")
 			return
 		end
 		chatInput.Text = ""
@@ -636,13 +699,11 @@ end
 
 function Toolbar.setConsoleUnread(self: ToolbarState, unreadCount: number)
 	self._unread = math.max(0, math.floor(unreadCount))
+	self._consoleBadge.Visible = false -- 2005 room_bar uses lit/dark Console PDA icon, not a red count pill
 	if self._unread > 0 then
-		self._consoleBadge.Visible = true
-		self._consoleBadge.Text = tostring(math.min(99, self._unread))
 		RealV7SpriteCache.applySprite(self._consoleIcon, "ui_chrome", "icon_console")
 	else
-		self._consoleBadge.Visible = false
-		RealV7SpriteCache.applySprite(self._consoleIcon, "ui_chrome", "icon_console")
+		RealV7SpriteCache.applySprite(self._consoleIcon, "ui_chrome", "icon_console_dark")
 	end
 end
 
@@ -654,6 +715,13 @@ end
 function Toolbar.setWhisperTarget(self: ToolbarState, userId: number?, name: string?)
 	self._whisperUserId = userId
 	self._whisperName = name
+	if userId ~= nil then
+		self._chatMode = "WHISPER"
+		self._modeText.Text = "Whisper"
+	elseif self._chatMode == "WHISPER" then
+		self._chatMode = "CHAT"
+		self._modeText.Text = "Say"
+	end
 	refreshChatBarLayout(self)
 	if userId ~= nil then
 		self._chatInput:CaptureFocus()

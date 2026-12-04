@@ -806,7 +806,7 @@ function PurseWindow.isOpen(self: PurseWindowState): boolean
 end
 
 function PurseWindow.destroy(self: PurseWindowState)
-	self._win:hide()
+	self._win.root:Destroy()
 end
 
 return PurseWindow

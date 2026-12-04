@@ -2032,9 +2032,12 @@ function RoomManager.handleTradeStart(
 	if not ok then
 		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
 			code = err or "TRADE_FAILED",
-			message = if err == "TARGET_IN_TRADE"
-				then "That Habbo is already trading."
-				elseif err == "NOT_SAME_ROOM" then "You must be in the same room to trade."
+			message = if err == "ALREADY_IN_TRADE" or err == "PARTNER_IN_TRADE" or err == "TARGET_IN_TRADE"
+				then "One of you is already in an active trade."
+				elseif err == "MUST_BE_IN_SAME_ROOM" or err == "NOT_SAME_ROOM"
+					then "You must be in the same room to trade."
+				elseif err == "CANNOT_TRADE_SELF" then "You cannot trade with yourself."
+				elseif err == "PLAYER_OFFLINE" then "That Habbo is no longer online."
 				else "Cannot start trade right now.",
 		})
 		return false
@@ -2059,7 +2062,10 @@ function RoomManager.handleTradeAddItem(
 	if not ok and err ~= nil then
 		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
 			code = err,
-			message = if err == "OFFER_FULL" then "Trade box is full (max 6 items)." else "Cannot add that item to trade.",
+			message = if err == "TRADE_SLOTS_FULL" or err == "OFFER_FULL"
+				then "Trade box is full (max 6 items)."
+				elseif err == "ITEM_ALREADY_OFFERED" then "That item is already in your trade box."
+				else "Cannot add that item to trade.",
 		})
 	end
 	return ok
@@ -2095,9 +2101,9 @@ function RoomManager.handleTradeConfirm(self: RoomManagerState, userId: number, 
 		return false
 	end
 	local ok, err = self._trade:confirmTrade(userId, nowSec)
-	if not ok and err == "CONFIRM_LOCKED" then
+	if not ok and (err == "CONFIRM_COOLDOWN_ACTIVE" or err == "CONFIRM_LOCKED") then
 		self._transport.sendToUser(userId, self._deps.PacketSchemas.RemoteNames.SystemError, {
-			code = "CONFIRM_LOCKED",
+			code = "CONFIRM_COOLDOWN_ACTIVE",
 			message = "Anti-scam safety timer active — wait 3 seconds before confirming!",
 		})
 	end
@@ -2181,6 +2187,10 @@ function RoomManager.handleFriendRemove(
 		local p = self._players[userId]
 		if p ~= nil then
 			savePlayerProfile(self, p, nowSec)
+		end
+		local other = self._players[fId]
+		if other ~= nil then
+			savePlayerProfile(self, other, nowSec)
 		end
 	end
 	return ok

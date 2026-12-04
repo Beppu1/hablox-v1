@@ -29,6 +29,8 @@ type ChatServiceState = {
 	_bridge: ChatActionBridge,
 	_floodBlocker: any,
 	_processedMsgIds: { [string]: boolean },
+	_processedOrder: { string },
+	_processedHead: number,
 }
 
 export type ChatServiceInstance = {
@@ -48,12 +50,40 @@ export type ChatServiceInstance = {
 local ChatService = {}
 ChatService.__index = ChatService
 
+local MAX_PROCESSED_MSG_IDS = 512
+
+local function recordProcessedKey(self: ChatServiceState, key: string, value: boolean)
+	if self._processedMsgIds[key] == nil then
+		table.insert(self._processedOrder, key)
+		local activeCount = #self._processedOrder - self._processedHead + 1
+		if activeCount > MAX_PROCESSED_MSG_IDS then
+			local oldest = self._processedOrder[self._processedHead]
+			self._processedOrder[self._processedHead] = ""
+			self._processedHead += 1
+			if oldest ~= "" then
+				self._processedMsgIds[oldest] = nil
+			end
+			if self._processedHead > MAX_PROCESSED_MSG_IDS then
+				local compacted: { string } = {}
+				for i = self._processedHead, #self._processedOrder do
+					table.insert(compacted, self._processedOrder[i])
+				end
+				self._processedOrder = compacted
+				self._processedHead = 1
+			end
+		end
+	end
+	self._processedMsgIds[key] = value
+end
+
 function ChatService.new(deps: ChatServiceDeps, bridge: ChatActionBridge): ChatServiceInstance
 	local self: ChatServiceState = {
 		_chatLogic = deps.ChatLogic,
 		_bridge = bridge,
 		_floodBlocker = deps.ChatLogic.newFloodBlocker(5, 4.0, 30.0), -- Classic 2005 30-second flood mute
 		_processedMsgIds = {},
+		_processedOrder = {},
+		_processedHead = 1,
 	}
 	setmetatable(self :: any, ChatService)
 	return (self :: any) :: ChatServiceInstance
@@ -88,7 +118,7 @@ function ChatService.evaluateDelivery(
 	local cmd = self._chatLogic.parseCommand(rawText)
 	if cmd.isCommand then
 		if not self._processedMsgIds[messageId] then
-			self._processedMsgIds[messageId] = true
+			recordProcessedKey(self, messageId, true)
 			if cmd.action ~= nil then
 				self._bridge.triggerAvatarAction(senderUserId, cmd.action, cmd.param)
 			end
@@ -102,7 +132,7 @@ function ChatService.evaluateDelivery(
 	local cacheKey = "allow_" .. messageId
 	if self._processedMsgIds[cacheKey] == nil then
 		local allowed, remainingSec = self._floodBlocker:checkAndRecord(senderUserId, nowSec)
-		self._processedMsgIds[cacheKey] = allowed
+		recordProcessedKey(self, cacheKey, allowed)
 		if allowed then
 			local gesture, triggerWave = self._chatLogic.detectEmotes(rawText)
 			local speakDurationMs = if self._chatLogic.computeSpeakDurationMs ~= nil

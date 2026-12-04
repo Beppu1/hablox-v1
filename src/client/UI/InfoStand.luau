@@ -604,6 +604,8 @@ local function populate(self: InfoStandState, data: AvatarInspectData, isSelf: b
 		if rect ~= nil then
 			img.Size = UDim2.fromOffset(rect.w, rect.h)
 			img.Position = UDim2.fromOffset(FOOT_X - rect.ax, FOOT_Y - rect.ay)
+			-- Baked std_sd alpha is 51/255 (~20%); 0.20 ImageTransparency yields exact 16% (Human Class EX.ls pShadowSpr.blend = 16)
+			img.ImageTransparency = if part == "sd" then 0.20 else 0
 			img.ZIndex = Z_BASE + 3 + (zRank[part] or 5)
 			img.Visible = true
 		else

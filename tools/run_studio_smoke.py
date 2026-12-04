@@ -1427,13 +1427,32 @@ do
 	catWin:FindFirstChild("PlastoColor_purple", true).MouseButton1Click:_fire()
 	assert(catWin:FindFirstChild("PlastoName", true).Text == "Purple Pod Chair",
 		"Plasto shape+colour picker failed to switch to Purple Pod Chair!")
-	-- Trophies engraved builder (image-36.png)
+	catWin:FindFirstChild("PlastoShape_dining", true).MouseButton1Click:_fire()
+	catWin:FindFirstChild("PlastoColor_orange", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("PlastoName", true).Text == "Orange 4-Leg Table",
+		"Plasto 4-Leg Table failed to support all 12 colours (Orange)!")
+	catWin:FindFirstChild("PlastoShape_big", true).MouseButton1Click:_fire()
+	catWin:FindFirstChild("PlastoColor_aqua", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("PlastoName", true).Text == "Aqua Big Plasto Table",
+		"Plasto Big Table failed to support all 12 colours (Aqua)!")
+	-- Trophies engraved builder (image-36.png) across all 8 models x 3 metals!
 	catWin:FindFirstChild("Tab_Trophies", true).MouseButton1Click:_fire()
 	assert(catWin:FindFirstChild("TrophiesArea", true).Visible == true, "TrophiesArea not visible on Tab_Trophies!")
 	assert(catWin:FindFirstChild("TrophyInscription", true) ~= nil, "Trophies missing permanent inscription TextBox!")
 	catWin:FindFirstChild("TrophyMetal_bronze", true).MouseButton1Click:_fire()
 	assert(catWin:FindFirstChild("TrophyPrice", true).Text == "10 Credits",
 		"Trophy Bronze medal seal failed to select Bronze Trophy (10 Credits)!")
+	catWin:FindFirstChild("TrophyModelNext", true).MouseButton1Click:_fire()
+	catWin:FindFirstChild("TrophyMetal_silver", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("TrophyModelLbl", true).Text == "Silver Classic Cup",
+		"Trophies builder failed to select Silver Classic Cup!")
+	-- Rollers & Pura clean category separation
+	catWin:FindFirstChild("Tab_Rollers", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("Slot_roller_pink", true) ~= nil, "Rollers tab missing Pink Roller!")
+	assert(catWin:FindFirstChild("Slot_roller_gold", true) ~= nil, "Rollers tab missing Gold HC Roller!")
+	assert(catWin:FindFirstChild("Slot_tele_phonebox", true) == nil, "Rollers tab should not contain teleporters!")
+	catWin:FindFirstChild("Tab_Pura", true).MouseButton1Click:_fire()
+	assert(catWin:FindFirstChild("Slot_pura_lamp_blue", true) ~= nil, "Pura tab missing Blue Pura Lamp!")
 	-- Rares 3x5 pagination + frameless preview + single cat_price_box (image-37.png)
 	catWin:FindFirstChild("Tab_Rares", true).MouseButton1Click:_fire()
 	local pageNav = catWin:FindFirstChild("PageNav", true)

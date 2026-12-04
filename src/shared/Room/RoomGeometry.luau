@@ -101,7 +101,12 @@ function RoomGeometry.build(
 		end
 	end
 
-	-- Iterate in back-to-front order (y, then x)
+	-- Pre-pass: determine room maxZ and exact outer-back silhouette (leftmost non-door tile per row,
+	-- topmost non-door tile per column). Authentic Habbo rooms ONLY generate walls along the exterior
+	-- back silhouette — NEVER sprouting view-blocking walls inside moats (model_n), split wings
+	-- (model_l), terraced stair voids (model_p/q/r), or the 3-tier Colosseum arena (model_t)!
+	local rowMinX: { [number]: number } = {}
+	local colMinY: { [number]: number } = {}
 	for y = 0, heightmap.height - 1 do
 		for x = 0, heightmap.width - 1 do
 			local z = heightmap:getHeight(x, y)
@@ -109,6 +114,26 @@ function RoomGeometry.build(
 				if z > maxFloorZ then
 					maxFloorZ = z
 				end
+				local isDoor = (x == doorX and y == doorY)
+				if not isDoor then
+					if rowMinX[y] == nil or x < rowMinX[y] then
+						rowMinX[y] = x
+					end
+					if colMinY[x] == nil or y < colMinY[x] then
+						colMinY[x] = y
+					end
+				end
+			end
+		end
+	end
+
+	local zStepPx = if s == Constants.SCALE_SMALL then 16 else 32
+
+	-- Iterate in back-to-front order (y, then x)
+	for y = 0, heightmap.height - 1 do
+		for x = 0, heightmap.width - 1 do
+			local z = heightmap:getHeight(x, y)
+			if z ~= nil then
 				local isDoor = (x == doorX and y == doorY)
 				local sx, sy = IsoCoord.gridToStageRounded(x, y, z, s)
 
@@ -153,14 +178,15 @@ function RoomGeometry.build(
 				includePoint(sx - halfW, sy - halfH)
 				includePoint(sx + halfW, sy + halfH + floorThick)
 
-				-- Wall detection along the two back edges (-X = top-left wall, -Y = top-right wall)
+				-- Wall detection along the two exterior back edges (-X = top-left wall, -Y = top-right wall)
 				-- Never generate exterior walls on the recessed door tile itself.
 				if not isDoor then
 					local westIsDoor = ((x - 1) == doorX and y == doorY)
 					local northIsDoor = (x == doorX and (y - 1) == doorY)
 
-					local needsLeftWall = (westZ == nil) or westIsDoor
-					local needsRightWall = (northZ == nil) or northIsDoor
+					local needsLeftWall = westIsDoor or (x == rowMinX[y])
+					local needsRightWall = northIsDoor or (y == colMinY[x])
+					local wallExtraH = math.max(0, maxFloorZ - z) * zStepPx
 
 					if needsLeftWall then
 						local wallLeft: WallSegmentDesc = {
@@ -173,7 +199,7 @@ function RoomGeometry.build(
 							stageY = sy,
 						}
 						table.insert(walls, wallLeft)
-						includePoint(sx - halfW - Constants.WALL_THICKNESS, sy - halfH - wallH)
+						includePoint(sx - halfW - Constants.WALL_THICKNESS, sy - halfH - wallH - wallExtraH)
 					end
 
 					if needsRightWall then
@@ -187,7 +213,7 @@ function RoomGeometry.build(
 							stageY = sy,
 						}
 						table.insert(walls, wallRight)
-						includePoint(sx + halfW + Constants.WALL_THICKNESS, sy - halfH - wallH)
+						includePoint(sx + halfW + Constants.WALL_THICKNESS, sy - halfH - wallH - wallExtraH)
 					end
 
 					if needsLeftWall and needsRightWall then

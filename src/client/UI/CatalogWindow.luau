@@ -183,36 +183,7 @@ local TAB_LABELS: { [string]: string } = {
 	Rollers = "Rollers",
 }
 
-local VIRTUAL_TAB_ITEMS: { [string]: { string } } = {
-	Pura = {
-		"classic_lamp",
-		"purity_fridge",
-		"budget_bed",
-		"basic_bookcase",
-		"red_tv",
-		"wood_tv",
-		"plasma_tv",
-		"habbo_cake",
-		"drinks_tray",
-	},
-	Love = {
-		"heart_sofa",
-		"love_screen",
-		"love_doormat",
-		"love_duck",
-		"gift_roses",
-		"pink_hyacinth",
-		"blue_hyacinth",
-	},
-	Teleports = {
-		"tele_wardrobe",
-		"tele_phonebox",
-		"tele_loo",
-		"scifi_port",
-		"scifi_door",
-		"scifi_rocket",
-	},
-}
+local VIRTUAL_TAB_ITEMS: { [string]: { string } } = {}
 
 local TAB_HEADLINES: { [string]: string } = {
 	Frontpage = "cat_hdr_frontpage",
@@ -279,7 +250,7 @@ local TAB_INTROS: { [string]: string } = {
 	Trophies = "Reward your Habbo friends or yourself with our glittering array of bronze, silver and gold trophies.",
 	Sports = "Build your own Habbo stadium! Tracks, Basketball Courts, Stadium Benches, Scoreboards & Hockey Lights.",
 	Teleports = "Link your Habbo rooms together! Step through Wardrobes, Phoneboxes, Port-a-Loos & Sci-Fi Doors.",
-	Rollers = "Keep things moving with coloured Habbo Rollers, plus classic room teleports and effects!",
+	Rollers = "Keep your Habbo rooms moving! Place coloured Habbo Rollers to slide avatars & stacked furni smoothly!",
 }
 
 local PLASTO_COLORS: { { id: string, rgb: Color3 } } = {
@@ -297,66 +268,58 @@ local PLASTO_COLORS: { { id: string, rgb: Color3 } } = {
 	{ id = "brown", rgb = Color3.fromRGB(114, 78, 32) },
 }
 
+local function makePlastoColorMap(prefix: string, whiteDefId: string): { [string]: string }
+	local map: { [string]: string } = { white = whiteDefId }
+	for _, c in ipairs(PLASTO_COLORS) do
+		if c.id ~= "white" then
+			map[c.id] = prefix .. c.id
+		end
+	end
+	return map
+end
+
 local PLASTO_SHAPES: { PlastoShapeSpec } = {
 	{
 		id = "chair",
 		label = "Chair",
 		iconDefId = "plasto_chair_white",
 		defaultColor = "white",
-		variants = {
-			white = "plasto_chair_white",
-			red = "plasto_chair_red",
-			pink = "plasto_chair_pink",
-			yellow = "plasto_chair_yellow",
-			green = "plasto_chair_green",
-			blue = "plasto_chair_blue",
-		},
+		variants = makePlastoColorMap("plasto_chair_", "plasto_chair_white"),
 	},
 	{
 		id = "pod",
 		label = "Pod Chair",
 		iconDefId = "plasto_pod_green",
 		defaultColor = "green",
-		variants = {
-			red = "plasto_pod_red",
-			pink = "plasto_pod_pink",
-			purple = "plasto_pod_purple",
-			yellow = "plasto_pod_yellow",
-			green = "plasto_pod_green",
-			blue = "plasto_pod_blue",
-		},
+		variants = makePlastoColorMap("plasto_pod_", "plasto_pod_white"),
 	},
 	{
 		id = "dining",
 		label = "4-Leg Table",
 		iconDefId = "plasto_dining_table",
 		defaultColor = "white",
-		variants = { white = "plasto_dining_table" },
+		variants = makePlastoColorMap("plasto_dining_", "plasto_dining_table"),
 	},
 	{
 		id = "square",
 		label = "Square Table",
 		iconDefId = "plasto_square_table",
 		defaultColor = "white",
-		variants = { white = "plasto_square_table" },
+		variants = makePlastoColorMap("plasto_square_", "plasto_square_table"),
 	},
 	{
 		id = "round",
 		label = "Round Table",
 		iconDefId = "plasto_round_table",
 		defaultColor = "white",
-		variants = {
-			white = "plasto_round_table",
-			red = "plasto_round_red",
-			blue = "plasto_round_blue",
-		},
+		variants = makePlastoColorMap("plasto_round_", "plasto_round_table"),
 	},
 	{
 		id = "big",
 		label = "Big Table",
 		iconDefId = "plasto_big_table",
 		defaultColor = "white",
-		variants = { white = "plasto_big_table" },
+		variants = makePlastoColorMap("plasto_big_", "plasto_big_table"),
 	},
 }
 
@@ -368,13 +331,55 @@ local TROPHY_MODELS: { TrophyModelSpec } = {
 		silverDefId = "silver_trophy",
 		bronzeDefId = "bronze_trophy",
 	},
-	{ label = "Classic Cup", hasMetals = false, goldDefId = "trophy_cup" },
-	{ label = "Fish Trophy", hasMetals = false, goldDefId = "trophy_fish" },
-	{ label = "Duck Trophy", hasMetals = false, goldDefId = "trophy_duck" },
-	{ label = "Globe Trophy", hasMetals = false, goldDefId = "trophy_globe" },
-	{ label = "Habbo Statue", hasMetals = false, goldDefId = "trophy_habbo" },
-	{ label = "Duo Trophy", hasMetals = false, goldDefId = "trophy_duo" },
-	{ label = "Football Trophy", hasMetals = false, goldDefId = "trophy_football" },
+	{
+		label = "Classic Cup",
+		hasMetals = true,
+		goldDefId = "trophy_cup",
+		silverDefId = "trophy_cup_silver",
+		bronzeDefId = "trophy_cup_bronze",
+	},
+	{
+		label = "Fish Trophy",
+		hasMetals = true,
+		goldDefId = "trophy_fish",
+		silverDefId = "trophy_fish_silver",
+		bronzeDefId = "trophy_fish_bronze",
+	},
+	{
+		label = "Duck Trophy",
+		hasMetals = true,
+		goldDefId = "trophy_duck",
+		silverDefId = "trophy_duck_silver",
+		bronzeDefId = "trophy_duck_bronze",
+	},
+	{
+		label = "Globe Trophy",
+		hasMetals = true,
+		goldDefId = "trophy_globe",
+		silverDefId = "trophy_globe_silver",
+		bronzeDefId = "trophy_globe_bronze",
+	},
+	{
+		label = "Habbo Statue",
+		hasMetals = true,
+		goldDefId = "trophy_habbo",
+		silverDefId = "trophy_habbo_silver",
+		bronzeDefId = "trophy_habbo_bronze",
+	},
+	{
+		label = "Duo Trophy",
+		hasMetals = true,
+		goldDefId = "trophy_duo",
+		silverDefId = "trophy_duo_silver",
+		bronzeDefId = "trophy_duo_bronze",
+	},
+	{
+		label = "Football Trophy",
+		hasMetals = true,
+		goldDefId = "trophy_football",
+		silverDefId = "trophy_football_silver",
+		bronzeDefId = "trophy_football_bronze",
+	},
 }
 
 local ITEMS_PER_PAGE = 15
@@ -611,7 +616,14 @@ local function makeThinBorderFrame(
 end
 
 local function applyScaledFurniPreview(img: ImageLabel, defId: string, maxW: number, maxH: number)
-	local candidates = { defId .. "_2_0", defId .. "_4_0", defId .. "_0_0", defId .. "_6_0" }
+	local def = FurniCatalog.get(defId)
+	local spriteBase = if def ~= nil then FurniCatalog.getSpriteId(def) else defId
+	local tintRGB = if def ~= nil then FurniCatalog.getTintRGB(def) else nil
+	local tintColor: Color3? = if tintRGB ~= nil
+		then Color3.fromRGB(tintRGB[1], tintRGB[2], tintRGB[3])
+		else nil
+
+	local candidates = { spriteBase .. "_2_0", spriteBase .. "_4_0", spriteBase .. "_0_0", spriteBase .. "_6_0" }
 	local chosenKey: string? = nil
 	for _, k in candidates do
 		if RealV7SpriteCache.getRect("furni", k) ~= nil then
@@ -623,7 +635,7 @@ local function applyScaledFurniPreview(img: ImageLabel, defId: string, maxW: num
 		img.Visible = false
 		return
 	end
-	local rect = RealV7SpriteCache.applySprite(img, "furni", chosenKey)
+	local rect = RealV7SpriteCache.applySprite(img, "furni", chosenKey, tintColor)
 	if rect ~= nil then
 		local sw, sh = rect.w, rect.h
 		local scale = math.min(1, (maxW - 4) / math.max(1, sw), (maxH - 4) / math.max(1, sh))
@@ -640,7 +652,14 @@ end
 
 local function applyCrispFurniIcon(img: ImageLabel, defId: string, boxSize: number)
 	img.ResampleMode = Enum.ResamplerMode.Pixelated
-	local rect = RealV7SpriteCache.applySprite(img, "furni_small", defId .. "_small")
+	local def = FurniCatalog.get(defId)
+	local spriteBase = if def ~= nil then FurniCatalog.getSpriteId(def) else defId
+	local tintRGB = if def ~= nil then FurniCatalog.getTintRGB(def) else nil
+	local tintColor: Color3? = if tintRGB ~= nil
+		then Color3.fromRGB(tintRGB[1], tintRGB[2], tintRGB[3])
+		else nil
+
+	local rect = RealV7SpriteCache.applySprite(img, "furni_small", spriteBase .. "_small", tintColor)
 	if rect ~= nil then
 		local sw = rect.w
 		local sh = rect.h

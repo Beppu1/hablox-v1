@@ -171,7 +171,8 @@ local function updatePreview(self: WardrobeState)
 			layer.img.Visible = true
 			layer.img.Size = UDim2.fromOffset(rect.w, rect.h)
 			layer.img.Position = UDim2.fromOffset(footX - rect.ax, footY - rect.ay)
-			layer.img.ImageTransparency = if part == "sd" then 0.84 else 0
+			-- Baked std_sd alpha is 51/255 (~20%); 0.20 ImageTransparency yields exact 16% (Human Class EX.ls pShadowSpr.blend = 16)
+			layer.img.ImageTransparency = if part == "sd" then 0.20 else 0
 			layer.img:SetAttribute("ZOffset", 6 + (zRank[part] or 1))
 		else
 			layer.img.Visible = false

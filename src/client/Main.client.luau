@@ -200,7 +200,7 @@ local function applySelfProfile(profile: any)
 		dst.ownedBadges = profile.ownedBadges
 	end
 	if consoleWindow ~= nil then
-		consoleWindow:setSelfProfile(dst.name, dst.figure, dst.gender, dst.motto)
+		consoleWindow:setSelfProfile(dst.name, dst.figure, dst.gender, dst.motto, localPlayer.UserId)
 	end
 	if hotelView ~= nil then
 		hotelView:setPlayerInfo(dst.name, dst.motto, nil, nil, nil)
@@ -301,6 +301,7 @@ local function enterHotelView(rooms: { any }?, selfProfile: any?)
 	handWindow:hide()
 	roomInfo.window:hide()
 	roomSettingsWindow:close()
+	tradeWindow:close()
 	chatBubbles:clear()
 	roomTransition:complete()
 	hotelView:setVisible(true)
@@ -621,7 +622,7 @@ consoleWindow = ConsoleWindow.new(windowManager, {
 		toolbar:showNotice("Motto updated!")
 	end,
 })
-consoleWindow:setSelfProfile(localPlayer.Name, nil, nil, nil)
+consoleWindow:setSelfProfile(localPlayer.Name, nil, nil, nil, localPlayer.UserId)
 
 tradeWindow = TradeWindow.new(windowManager, {
 	onAddItem = function(itemId: string)
@@ -1033,11 +1034,13 @@ net = ClientNet.new({
 	onTradeStateUpdated = function(packet: any)
 		tradeWindow:updateTradeState(packet)
 		if type(packet) == "table" then
-			if packet.state == "completed" then
+			local phase = tostring(packet.phase or packet.state or "")
+			local reason = packet.reason or packet.cancelReason
+			if phase == "completed" then
 				sfx:play("trade_complete")
 				toolbar:showNotice("Safe Trade completed! Items swapped cleanly.")
-			elseif packet.state == "cancelled" and packet.cancelReason ~= nil then
-				toolbar:showNotice("Trade cancelled (" .. tostring(packet.cancelReason) .. ").")
+			elseif phase == "cancelled" and reason ~= nil then
+				toolbar:showNotice("Trade cancelled (" .. tostring(reason) .. ").")
 			end
 		end
 	end,

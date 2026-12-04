@@ -87,16 +87,20 @@ function RoomSettingsWindow.new(
 		true,
 		ClassicTheme.Colors.TextDark
 	)
+	ownerNote:SetAttribute("ZOffset", 5)
 
 	-- 3 classic Habbo door access mode buttons with real hh_navigator.cst icons!
 	local function modeButton(name: string, label: string, x: number, iconKey: string): TextButton
 		local b = ClassicTheme.createButton(body, name, label, UDim2.fromOffset(96, 42), UDim2.fromOffset(x, 26))
 		b.TextSize = 10
 		b.TextYAlignment = Enum.TextYAlignment.Bottom
+		b:SetAttribute("ZOffset", 5)
 		local ic = Instance.new("ImageLabel")
 		ic.Size = UDim2.fromOffset(22, 22)
 		ic.Position = UDim2.fromOffset(37, 2)
 		ic.BackgroundTransparency = 1
+		ic.ResampleMode = Enum.ResamplerMode.Pixelated
+		ic:SetAttribute("ZOffset", 6)
 		RealV7SpriteCache.applySprite(ic, "ui_chrome", iconKey)
 		ic.Parent = b
 		return b
@@ -113,6 +117,7 @@ function RoomSettingsWindow.new(
 		UDim2.new(1, -92, 0, 24),
 		UDim2.fromOffset(6, 74)
 	)
+	passInput:SetAttribute("ZOffset", 5)
 	passInput.Visible = false
 
 	local applyAccessBtn = ClassicTheme.createButton(
@@ -124,8 +129,9 @@ function RoomSettingsWindow.new(
 		ClassicTheme.Colors.ButtonPrimary,
 		ClassicTheme.Colors.TextLight
 	)
+	applyAccessBtn:SetAttribute("ZOffset", 5)
 
-	ClassicTheme.createLabel(
+	local peopleHdr = ClassicTheme.createLabel(
 		body,
 		"PeopleHdr",
 		"Habbos in Room (Grant Rights / Kick / Ban):",
@@ -135,6 +141,7 @@ function RoomSettingsWindow.new(
 		true,
 		ClassicTheme.Colors.TextMuted
 	)
+	peopleHdr:SetAttribute("ZOffset", 5)
 
 	local peopleScroll = Instance.new("ScrollingFrame")
 	peopleScroll.Name = "PeopleList"
@@ -145,15 +152,25 @@ function RoomSettingsWindow.new(
 	peopleScroll.BorderColor3 = ClassicTheme.Colors.BorderDark
 	peopleScroll.ScrollBarThickness = 8
 	peopleScroll.CanvasSize = UDim2.fromOffset(0, 0)
+	peopleScroll:SetAttribute("ZOffset", 5)
 	peopleScroll.Parent = body
 
 	-- Doorbell Ringing Popup Window (verbatim 2005 external_texts: win_doorbell=Doorbell)
-	local doorbellWin = wm:createWindow("doorbell_alert", "Doorbell", 264, 126, 260, 150)
+	local selfRef: RoomSettingsState? = nil
+	local doorbellWin = wm:createWindow("doorbell_alert", "Doorbell", 264, 126, 260, 150, function()
+		if selfRef ~= nil and selfRef._pendingDoorbellUserId ~= nil then
+			local uid = selfRef._pendingDoorbellUserId
+			selfRef._pendingDoorbellUserId = nil
+			callbacks.onDoorbellRespond(uid, false)
+		end
+	end)
 	local dbBody = doorbellWin.body
 	local bellIcon = Instance.new("ImageLabel")
 	bellIcon.Size = UDim2.fromOffset(30, 30)
 	bellIcon.Position = UDim2.fromOffset(10, 12)
 	bellIcon.BackgroundTransparency = 1
+	bellIcon.ResampleMode = Enum.ResamplerMode.Pixelated
+	bellIcon:SetAttribute("ZOffset", 5)
 	RealV7SpriteCache.applySprite(bellIcon, "ui_chrome", "lock_doorbell")
 	bellIcon.Parent = dbBody
 
@@ -168,6 +185,7 @@ function RoomSettingsWindow.new(
 		ClassicTheme.Colors.TextDark
 	)
 	doorbellText.TextWrapped = true
+	doorbellText:SetAttribute("ZOffset", 5)
 
 	local letInBtn = ClassicTheme.createButton(
 		dbBody,
@@ -178,6 +196,7 @@ function RoomSettingsWindow.new(
 		ClassicTheme.Colors.GreenOk,
 		ClassicTheme.Colors.TextLight
 	)
+	letInBtn:SetAttribute("ZOffset", 5)
 	local ignoreBellBtn = ClassicTheme.createButton(
 		dbBody,
 		"IgnoreBell",
@@ -187,6 +206,7 @@ function RoomSettingsWindow.new(
 		ClassicTheme.Colors.RedFull,
 		ClassicTheme.Colors.TextLight
 	)
+	ignoreBellBtn:SetAttribute("ZOffset", 5)
 
 	-- Password Prompt Modal Window (real lock_password icon!)
 	local passwordWin = wm:createWindow("room_password", "Room Password Required", 268, 128, 280, 170)
@@ -195,10 +215,12 @@ function RoomSettingsWindow.new(
 	lockIcon.Size = UDim2.fromOffset(26, 26)
 	lockIcon.Position = UDim2.fromOffset(10, 10)
 	lockIcon.BackgroundTransparency = 1
+	lockIcon.ResampleMode = Enum.ResamplerMode.Pixelated
+	lockIcon:SetAttribute("ZOffset", 5)
 	RealV7SpriteCache.applySprite(lockIcon, "ui_chrome", "lock_password")
 	lockIcon.Parent = pwBody
 
-	ClassicTheme.createLabel(
+	local pwHint = ClassicTheme.createLabel(
 		pwBody,
 		"PwHint",
 		"Enter the password to enter:",
@@ -208,6 +230,7 @@ function RoomSettingsWindow.new(
 		true,
 		ClassicTheme.Colors.TextDark
 	)
+	pwHint:SetAttribute("ZOffset", 5)
 
 	local passPromptInput = ClassicTheme.createTextBox(
 		pwBody,
@@ -216,6 +239,7 @@ function RoomSettingsWindow.new(
 		UDim2.new(1, -20, 0, 26),
 		UDim2.fromOffset(10, 40)
 	)
+	passPromptInput:SetAttribute("ZOffset", 5)
 	local enterPassBtn = ClassicTheme.createButton(
 		pwBody,
 		"EnterPw",
@@ -224,6 +248,7 @@ function RoomSettingsWindow.new(
 		UDim2.fromOffset(10, 72),
 		ClassicTheme.Colors.GoldAccent
 	)
+	enterPassBtn:SetAttribute("ZOffset", 5)
 	local cancelPassBtn = ClassicTheme.createButton(
 		pwBody,
 		"CancelPw",
@@ -232,6 +257,7 @@ function RoomSettingsWindow.new(
 		UDim2.new(1, -100, 0, 72),
 		ClassicTheme.Colors.ButtonBg
 	)
+	cancelPassBtn:SetAttribute("ZOffset", 5)
 
 	local self: RoomSettingsState = {
 		_win = win,
@@ -251,6 +277,7 @@ function RoomSettingsWindow.new(
 		_passPromptInput = passPromptInput,
 		_isOwner = false,
 	}
+	selfRef = self
 	setmetatable(self :: any, RoomSettingsWindow)
 
 	openBtn.MouseButton1Click:Connect(function()
@@ -345,26 +372,31 @@ function RoomSettingsWindow.setRoomContext(
 				UDim2.fromOffset(4, y),
 				ClassicTheme.Colors.PanelBg
 			)
-			ClassicTheme.createLabel(
+			row:SetAttribute("ZOffset", 6)
+			local nameWidth = if isOwner and roomType ~= "public" then 96 else 256
+			local nameLbl = ClassicTheme.createLabel(
 				row,
 				"Name",
 				tostring(av.name or "Habbo") .. (if hasRight then " [R]" else ""),
-				UDim2.fromOffset(118, 22),
+				UDim2.fromOffset(nameWidth, 22),
 				UDim2.fromOffset(6, 4),
 				10,
 				hasRight,
 				ClassicTheme.Colors.TextDark
 			)
+			nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+			nameLbl:SetAttribute("ZOffset", 7)
 			if isOwner and roomType ~= "public" then
 				local rBtn = ClassicTheme.createButton(
 					row,
 					"Rights",
-					if hasRight then "Remove Rights" else "Give rights",
-					UDim2.fromOffset(74, 20),
-					UDim2.new(1, -172, 0, 5),
+					if hasRight then "Revoke" else "Rights",
+					UDim2.fromOffset(68, 20),
+					UDim2.new(1, -166, 0, 5),
 					if hasRight then ClassicTheme.Colors.ButtonBg else ClassicTheme.Colors.GoldAccent
 				)
 				rBtn.TextSize = 8
+				rBtn:SetAttribute("ZOffset", 7)
 				rBtn.MouseButton1Click:Connect(function()
 					self._callbacks.onUpdateRights(uid, not hasRight)
 				end)
@@ -379,6 +411,7 @@ function RoomSettingsWindow.setRoomContext(
 					ClassicTheme.Colors.TextLight
 				)
 				kickBtn.TextSize = 9
+				kickBtn:SetAttribute("ZOffset", 7)
 				kickBtn.MouseButton1Click:Connect(function()
 					self._callbacks.onKickUser(uid, false)
 				end)
@@ -386,13 +419,14 @@ function RoomSettingsWindow.setRoomContext(
 				local banBtn = ClassicTheme.createButton(
 					row,
 					"Ban",
-					"Kick & ban",
-					UDim2.fromOffset(52, 20),
+					"Ban",
+					UDim2.fromOffset(50, 20),
 					UDim2.new(1, -54, 0, 5),
 					ClassicTheme.Colors.RedFull,
 					ClassicTheme.Colors.TextLight
 				)
-				banBtn.TextSize = 8
+				banBtn.TextSize = 9
+				banBtn:SetAttribute("ZOffset", 7)
 				banBtn.MouseButton1Click:Connect(function()
 					self._callbacks.onKickUser(uid, true)
 				end)
@@ -401,7 +435,7 @@ function RoomSettingsWindow.setRoomContext(
 		end
 	end
 	if y == 4 then
-		ClassicTheme.createLabel(
+		local aloneLbl = ClassicTheme.createLabel(
 			self._peopleScroll,
 			"Alone",
 			"No other Habbos are currently in this room.",
@@ -411,6 +445,7 @@ function RoomSettingsWindow.setRoomContext(
 			false,
 			ClassicTheme.Colors.TextMuted
 		)
+		aloneLbl:SetAttribute("ZOffset", 6)
 	end
 	self._peopleScroll.CanvasSize = UDim2.fromOffset(0, math.max(y + 4, 40))
 end

@@ -44,7 +44,14 @@ export type ConsoleWindowInstance = {
 	open: (self: ConsoleWindowInstance) -> (),
 	close: (self: ConsoleWindowInstance) -> (),
 	isOpen: (self: ConsoleWindowInstance) -> boolean,
-	setSelfProfile: (self: ConsoleWindowInstance, name: string, figure: string?, gender: ("M" | "F")?, motto: string?) -> (),
+	setSelfProfile: (
+		self: ConsoleWindowInstance,
+		name: string,
+		figure: string?,
+		gender: ("M" | "F")?,
+		motto: string?,
+		userId: number?
+	) -> (),
 	updateSnapshot: (self: ConsoleWindowInstance, packet: any) -> (),
 	updateSearchResults: (self: ConsoleWindowInstance, packet: any) -> (),
 	receivePM: (self: ConsoleWindowInstance, packet: any) -> (),
@@ -102,6 +109,7 @@ type ConsoleWindowState = {
 	_reqBadge: TextLabel,
 	_msgBadge: TextLabel,
 	_lcdContent: Frame,
+	_selfUserId: number?,
 	_selfName: string,
 	_selfFigure: string,
 	_selfGender: "M" | "F",
@@ -1808,6 +1816,7 @@ function ConsoleWindow.new(
 		_reqBadge = reqBadge,
 		_msgBadge = msgBadge,
 		_lcdContent = lcdContent,
+		_selfUserId = nil,
 		_selfName = "Habbo",
 		_selfFigure = FigureCodec.DEFAULT_FIGURE_M,
 		_selfGender = "M",
@@ -1859,8 +1868,12 @@ function ConsoleWindow.setSelfProfile(
 	name: string,
 	figure: string?,
 	gender: ("M" | "F")?,
-	motto: string?
+	motto: string?,
+	userId: number?
 )
+	if userId ~= nil and userId ~= 0 then
+		self._selfUserId = userId
+	end
 	if name ~= "" then
 		self._selfName = name
 	end
@@ -1965,9 +1978,15 @@ function ConsoleWindow.receivePM(self: ConsoleWindowState, packet: any)
 	if type(packet) ~= "table" then
 		return
 	end
+	local fromUserId = tonumber(packet.fromUserId) or 0
+	-- FriendService echoes sent PMs to both sender and recipient; never pollute local user's Inbox
+	-- with unread messages from themselves (which would also make Reply target self -> NOT_FRIENDS).
+	if self._selfUserId ~= nil and fromUserId == self._selfUserId then
+		return
+	end
 	local msg: InboxMessage = {
 		id = self._nextMsgId,
-		fromUserId = tonumber(packet.fromUserId) or 0,
+		fromUserId = fromUserId,
 		fromName = tostring(packet.fromName or "Habbo"),
 		toUserId = tonumber(packet.toUserId) or 0,
 		text = tostring(packet.text or ""),

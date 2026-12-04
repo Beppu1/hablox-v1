@@ -113,11 +113,16 @@ function ChatBubbles.pushMessage(
 	local isShout = (mode == "SHOUT")
 	local bgRgb = if isWhisper then { 236, 236, 242 } else ChatLogic.computeBalloonRGB(shirtRgb)
 
-	local fullText = if isWhisper
-		then string.format("%s whispers: %s", speakerName, messageText)
-		else string.format("%s: %s", speakerName, messageText)
-	local measuredW = VolterText.measureText(fullText, isShout, 1)
-	local estWidth = math.clamp(measuredW + 22, 84, 460)
+	-- Primary source (hh_room/Balloon Manager.ls:92-97):
+	-- `tName & ":"` is ALWAYS bold (`struct.font.bold`), followed by mode-styled message text
+	-- (`CHAT`: regular, `SHOUT`: bold, `WHISPER`: muted italic). No ShirtPip over balloon_left!
+	local namePrefix = if isWhisper
+		then string.format("%s whispers: ", speakerName)
+		else string.format("%s: ", speakerName)
+	local nameW = VolterText.measureText(namePrefix, true, 1)
+	local bodyW = VolterText.measureText(messageText, isShout, 1)
+	local marginH = 7
+	local estWidth = math.clamp(nameW + bodyW + (marginH * 2) + 2, 84, 460)
 
 	local vpW = math.max(self._container.AbsoluteSize.X, 480)
 	local clampedX = math.clamp(math.floor(speakerScreenX - estWidth * 0.5), 10, math.max(10, vpW - estWidth - 10))
@@ -158,30 +163,40 @@ function ChatBubbles.pushMessage(
 	RealV7SpriteCache.applySprite(rightCap, "ui_chrome", "balloon_right", balloonTint)
 	rightCap.Parent = frame
 
-	-- Classic left speaker shirt-color indicator bar
-	local accentPip = Instance.new("Frame")
-	accentPip.Name = "ShirtPip"
-	accentPip.Size = UDim2.fromOffset(4, 15)
-	accentPip.Position = UDim2.fromOffset(2, 2)
-	accentPip.BackgroundColor3 = Color3.fromRGB(shirtRgb[1], shirtRgb[2], shirtRgb[3])
-	accentPip.BorderSizePixel = 0
-	accentPip.ZIndex = 500006
-	accentPip.Parent = frame
+	local textColor = if isWhisper then Color3.fromRGB(96, 96, 112) else Color3.fromRGB(0, 0, 0)
+	local clampedNameW = math.min(nameW + 1, math.max(24, estWidth - (marginH * 2)))
 
+	local nameLabel = Instance.new("TextLabel")
+	nameLabel.Name = "SpeakerName"
+	nameLabel.BackgroundTransparency = 1
+	nameLabel.Size = UDim2.fromOffset(clampedNameW, 19)
+	nameLabel.Position = UDim2.fromOffset(marginH, 0)
+	nameLabel.Font = ClassicTheme.FontBold
+	nameLabel.TextSize = 12
+	nameLabel.TextColor3 = textColor
+	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
+	nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+	nameLabel.Text = namePrefix
+	nameLabel.ZIndex = 500007
+	nameLabel.Parent = frame
+	VolterText.attach(nameLabel)
+
+	local bodyX = marginH + clampedNameW
+	local bodyAvailW = math.max(8, estWidth - bodyX - marginH)
 	local label = Instance.new("TextLabel")
 	label.Name = "Text"
 	label.BackgroundTransparency = 1
-	label.Size = UDim2.new(1, -12, 1, 0)
-	label.Position = UDim2.fromOffset(10, 0)
+	label.Size = UDim2.fromOffset(bodyAvailW, 19)
+	label.Position = UDim2.fromOffset(bodyX, 0)
 	label.Font = if isShout
 		then ClassicTheme.FontBold
 		elseif isWhisper then Enum.Font.SourceSansItalic
-		else Enum.Font.SourceSans
+		else ClassicTheme.FontMain
 	label.TextSize = if isShout then 13 else 12
-	label.TextColor3 = if isWhisper then Color3.fromRGB(96, 96, 112) else Color3.fromRGB(0, 0, 0)
+	label.TextColor3 = textColor
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextTruncate = Enum.TextTruncate.AtEnd
-	label.Text = fullText
+	label.Text = messageText
 	label.ZIndex = 500007
 	label.Parent = frame
 	VolterText.attach(label)

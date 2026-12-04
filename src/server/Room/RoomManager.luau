@@ -686,8 +686,8 @@ function RoomManager.new(
 	RoomManager.createRoomFromModel(
 		self,
 		"test_model_b",
-		"Compact Lounge (Model B)",
-		"Cozy 6x6 private hangout.",
+		"Classic L-Room (Model B)",
+		"Authentic 94-tile L-shaped private suite.",
 		0,
 		"Frank",
 		"model_b",
@@ -696,8 +696,8 @@ function RoomManager.new(
 	RoomManager.createRoomFromModel(
 		self,
 		"test_model_c",
-		"Corner Room (Model C)",
-		"Classic L-shaped private suite.",
+		"Cozy 6x6 (Model C)",
+		"Authentic 36-tile compact private hangout.",
 		0,
 		"Frank",
 		"model_c",
@@ -706,8 +706,8 @@ function RoomManager.new(
 	RoomManager.createRoomFromModel(
 		self,
 		"test_model_d",
-		"Split-Level Stairs (Model D)",
-		"Elevated entry landing with classic stairs.",
+		"Long Hall (Model D)",
+		"Authentic 84-tile classic corridor room.",
 		0,
 		"Frank",
 		"model_d",

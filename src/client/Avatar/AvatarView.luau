@@ -14,7 +14,6 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Constants = require(Shared.Config.Constants)
 local FigureCodec = require(Shared.Avatar.FigureCodec)
 local AvatarAnimator = require(Shared.Avatar.AvatarAnimator)
-local BadgeCatalog = require(Shared.Avatar.BadgeCatalog)
 local IsoCoord = require(Shared.Isometric.IsoCoord)
 local RealV7SpriteCache = require(script.Parent.Parent.Render.RealV7SpriteCache)
 
@@ -87,11 +86,6 @@ type AvatarViewState = {
 	_layers: { [string]: ImageLabel },
 	_zzzLabel: TextLabel,
 	_selectArrow: ImageLabel,
-	_namePlate: Frame,
-	_nameLabel: TextLabel,
-	_badgeIcon: ImageLabel,
-	_badgePip: Frame,
-	_badgeText: TextLabel,
 	_models: AvatarModels,
 	_palette: {
 		hair: Color3,
@@ -168,17 +162,6 @@ local LEG_M = { "001", "002" }
 local LEG_F = { "200", "201" }
 local SHOE_ALL = { "001", "002" }
 
-local REAL_BADGE_SPRITES: { [string]: string } = {
-	ADM = "badge_ADM",
-	HBA = "badge_HBA",
-	GLD = "badge_HBA",
-	NWB = "badge_NWB",
-	NEW = "badge_NWB",
-	SHA = "badge_SHA",
-	HC1 = "badge_HC1",
-	HC2 = "badge_HC2",
-}
-
 -- Authentic full-color Sulake hh_people_1/2.cst hand item models (rendered with zero muddy tinting!)
 local CARRY_MODEL_BY_ITEM: { [string]: string } = {
 	cola = "001",
@@ -226,40 +209,6 @@ local function decodeAppearance(figure: string, gender: "M" | "F")
 	return palette, models
 end
 
-local function refreshBadgeDisplay(self: AvatarViewState)
-	local show = self.badgeVisible and self.badgeCode ~= ""
-	if not show then
-		self._badgeIcon.Visible = false
-		self._badgePip.Visible = false
-		return
-	end
-
-	local realSpriteKey = REAL_BADGE_SPRITES[self.badgeCode]
-	if realSpriteKey ~= nil then
-		local rect = RealV7SpriteCache.applySprite(self._badgeIcon, "ui_chrome", realSpriteKey)
-		if rect ~= nil then
-			local scale = if rect.h > 22 then 22 / rect.h else 1
-			self._badgeIcon.Size = UDim2.fromOffset(math.round(rect.w * scale), math.round(rect.h * scale))
-			self._badgeIcon.Visible = true
-			self._badgePip.Visible = false
-			return
-		end
-	end
-
-	self._badgeIcon.Visible = false
-	self._badgePip.Visible = true
-	local def = BadgeCatalog.get(self.badgeCode)
-	if def ~= nil then
-		self._badgePip.BackgroundColor3 = colorFromRgb(def.bgRGB)
-		self._badgePip.BorderColor3 = colorFromRgb(def.borderRGB)
-		self._badgeText.Text = def.glyph
-	else
-		self._badgePip.BackgroundColor3 = Color3.fromRGB(240, 190, 48)
-		self._badgePip.BorderColor3 = Color3.fromRGB(92, 62, 12)
-		self._badgeText.Text = string.sub(self.badgeCode, 1, 2)
-	end
-end
-
 function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 	local root = Instance.new("Frame")
 	root.Name = "Avatar_" .. tostring(data.userId)
@@ -303,55 +252,6 @@ function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 	RealV7SpriteCache.applySprite(selectArrow, "ui_chrome", "puppet_hilite_0")
 	selectArrow.Parent = root
 
-	-- Compact classic nameplate (shown cleanly when selected, matching 2005 Habbo zero-clutter rooms)
-	local namePlate = Instance.new("Frame")
-	namePlate.Name = "NamePlate"
-	namePlate.BackgroundTransparency = 1
-	namePlate.BorderSizePixel = 0
-	namePlate.Size = UDim2.fromOffset(120, 22)
-	namePlate.Visible = false
-	namePlate.Parent = root
-
-	local badgeIcon = Instance.new("ImageLabel")
-	badgeIcon.Name = "RealBadge"
-	badgeIcon.BackgroundTransparency = 1
-	badgeIcon.BorderSizePixel = 0
-	badgeIcon.Position = UDim2.fromOffset(2, 0)
-	badgeIcon.Visible = false
-	badgeIcon.Parent = namePlate
-
-	local badgePip = Instance.new("Frame")
-	badgePip.Name = "BadgePip"
-	badgePip.Size = UDim2.fromOffset(20, 14)
-	badgePip.Position = UDim2.fromOffset(2, 2)
-	badgePip.BorderSizePixel = 1
-	badgePip.Visible = false
-	badgePip.Parent = namePlate
-
-	local badgeText = Instance.new("TextLabel")
-	badgeText.Name = "Glyph"
-	badgeText.BackgroundTransparency = 1
-	badgeText.Size = UDim2.fromScale(1, 1)
-	badgeText.Font = Enum.Font.GothamBold
-	badgeText.TextSize = 8
-	badgeText.TextColor3 = Color3.fromRGB(255, 255, 255)
-	badgeText.TextStrokeTransparency = 0.4
-	badgeText.Parent = badgePip
-
-	local nameLabel = Instance.new("TextLabel")
-	nameLabel.Name = "NameText"
-	nameLabel.BackgroundTransparency = 1
-	nameLabel.Size = UDim2.new(1, -24, 0, 14)
-	nameLabel.Position = UDim2.fromOffset(24, 2)
-	nameLabel.Font = Enum.Font.GothamBold
-	nameLabel.Text = data.name
-	nameLabel.TextSize = 10
-	nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-	nameLabel.TextStrokeTransparency = 0.15
-	nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-	nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-	nameLabel.Parent = namePlate
-
 	local gender: "M" | "F" = data.gender or "M"
 	local palette, models = decodeAppearance(data.figure, gender)
 	local initBodyDir = data.bodyDir or 2
@@ -390,11 +290,6 @@ function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 		_layers = layers,
 		_zzzLabel = zzzLabel,
 		_selectArrow = selectArrow,
-		_namePlate = namePlate,
-		_nameLabel = nameLabel,
-		_badgeIcon = badgeIcon,
-		_badgePip = badgePip,
-		_badgeText = badgeText,
 		_models = models,
 		_palette = palette,
 		_lastStageX = 0,
@@ -402,7 +297,6 @@ function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 	}
 
 	setmetatable(self :: any, AvatarView)
-	refreshBadgeDisplay(self)
 	return (self :: any) :: AvatarViewInstance
 end
 
@@ -497,7 +391,6 @@ function AvatarView.applyUpdate(self: AvatarViewState, packet: any)
 	if type(packet.ownedBadges) == "table" then
 		self.ownedBadges = packet.ownedBadges
 	end
-	refreshBadgeDisplay(self)
 
 	if type(packet.bodyDir) == "number" then
 		self.bodyDir = packet.bodyDir
@@ -791,15 +684,6 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 		)
 		self._selectArrow.ZIndex = baseZIndex + 17
 	end
-
-	-- Nameplate + real Habbo badge (cleanly visible when selected)
-	self._namePlate.Visible = self.selected
-	self._namePlate.Position = UDim2.fromOffset(-54, (headTopY - 46) * zoom)
-	self._namePlate.ZIndex = baseZIndex + 18
-	self._nameLabel.ZIndex = baseZIndex + 18
-	self._badgeIcon.ZIndex = baseZIndex + 18
-	self._badgePip.ZIndex = baseZIndex + 18
-	self._badgeText.ZIndex = baseZIndex + 19
 end
 
 function AvatarView.hitTestStage(self: AvatarViewState, stageX: number, stageY: number): boolean

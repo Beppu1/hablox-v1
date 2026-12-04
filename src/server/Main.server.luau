@@ -416,7 +416,8 @@ end)
 
 -- Milestone 4: Economy, Safe Trading, Console/Friends & Room Permissions remotes
 remoteEvents[names.RequestClaimDailyCredits].OnServerEvent:Connect(function(player: Player)
-	manager:handleClaimDailyCredits(player.UserId, os.clock())
+	-- Use synchronized Unix epoch time so 24h daily bonus cooldown persists across server restarts!
+	manager:handleClaimDailyCredits(player.UserId, os.time())
 end)
 
 remoteEvents[names.RequestRedeemVoucher].OnServerEvent:Connect(function(player: Player, rawCode: any)
@@ -512,7 +513,7 @@ for _, player in Players:GetPlayers() do
 end
 
 game:BindToClose(function()
-	manager:shutdownAll(os.clock())
+	manager:shutdownAll(os.time())
 	messagingBus:destroy()
 end)
 

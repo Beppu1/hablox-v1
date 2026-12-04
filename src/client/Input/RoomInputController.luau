@@ -40,6 +40,7 @@ export type InputCallbacks = {
 	onGhostConfirm: (mode: "place" | "move", itemId: string, x: number, y: number, dir: number, valid: boolean) -> (),
 	onGhostCancel: () -> (),
 	onGhostRotate: () -> (),
+	onEscapePressed: (() -> ())?,
 }
 
 export type InputControllerInstance = {
@@ -247,8 +248,20 @@ function RoomInputController.new(
 					end
 				elseif ghost ~= nil and input.KeyCode == Enum.KeyCode.R then
 					self._callbacks.onGhostRotate()
-				elseif ghost ~= nil and input.KeyCode == Enum.KeyCode.Escape then
-					self._callbacks.onGhostCancel()
+				elseif input.KeyCode == Enum.KeyCode.Escape then
+					if ghost ~= nil then
+						self._callbacks.onGhostCancel()
+					elseif self._callbacks.onEscapePressed ~= nil then
+						self._callbacks.onEscapePressed()
+					end
+				elseif input.KeyCode == Enum.KeyCode.Left then
+					self._camera:panBy(32, 0)
+				elseif input.KeyCode == Enum.KeyCode.Right then
+					self._camera:panBy(-32, 0)
+				elseif input.KeyCode == Enum.KeyCode.Up then
+					self._camera:panBy(0, 32)
+				elseif input.KeyCode == Enum.KeyCode.Down then
+					self._camera:panBy(0, -32)
 				end
 				return
 			end
@@ -298,6 +311,16 @@ function RoomInputController.new(
 				else
 					self._renderer:setHoverTile(nil, nil)
 				end
+			elseif input.UserInputType == Enum.UserInputType.MouseWheel and not gameProcessed then
+				local dz = input.Position.Z
+				local curZoom = self._camera.zoom
+				if (dz > 0 and curZoom < 2) or (dz < 0 and curZoom > 1) then
+					local nextZoom = self._renderer:toggleZoom()
+					self._callbacks.onZoomToggled(nextZoom)
+					if self._lastMousePos ~= nil then
+						updateHoverAt(self, self._lastMousePos.X, self._lastMousePos.Y)
+					end
+				end
 			elseif input.UserInputType == Enum.UserInputType.Touch and self._touchStartPos ~= nil and self._touchLastPos ~= nil then
 				local pos = Vector2.new(input.Position.X, input.Position.Y)
 				local totalDx = pos.X - self._touchStartPos.X
@@ -346,6 +369,9 @@ function RoomInputController.setEnabled(self: ControllerState, enabled: boolean)
 	if not enabled then
 		self._isDragging = false
 		self._lastDragPos = nil
+		self._touchStartPos = nil
+		self._touchLastPos = nil
+		self._touchPanned = false
 		self._renderer:setHoverTile(nil, nil)
 	end
 end

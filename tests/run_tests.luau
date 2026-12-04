@@ -3482,6 +3482,201 @@ t:suite("41. Milestone 3 Audit — Networking, Security & Rate-Limiting", functi
 		t:assertTrue(not Validator.validateLookUpdate("100011800127001290012100", "M"), "look rejects 24-digit string")
 		t:assertTrue(not Validator.validateLookUpdate("1000118001270012900121001", "X"), "look rejects invalid gender")
 	end)
+
+	t:test("PlayerProfileStore retries transient DataStore failures & enforces strict lock ownership", function()
+		local mem: { [string]: any } = {
+			Player_960 = {
+				schemaVersion = 1,
+				userId = 960,
+				name = "RetryHabbo",
+				figure = "1000118001270012900121001",
+				gender = "M",
+				motto = "Original Motto",
+				badgeCode = "NEW",
+				badgeVisible = true,
+				ownedBadges = { "NEW" },
+				credits = 420,
+				lastDailyClaimAt = 0,
+				redeemedVouchers = {},
+				inventory = {},
+				friends = {},
+				incomingFriendRequests = {},
+				ownedRoomIds = {},
+			},
+		}
+		local getAttempts = 0
+		local setAttempts = 0
+		local store = PlayerProfileStore.new("job_retry", {
+			getAsync = function(key: string): (boolean, any)
+				getAttempts += 1
+				if getAttempts < 3 then
+					return false, nil
+				end
+				return true, mem[key]
+			end,
+			setAsync = function(key: string, payload: any): boolean
+				setAttempts += 1
+				if setAttempts < 2 then
+					return false
+				end
+				mem[key] = payload
+				return true
+			end,
+			updateAsync = function(key: string, fn: (any) -> any): (boolean, any)
+				local nextVal = fn(mem[key])
+				mem[key] = nextVal
+				return true, nextVal
+			end,
+		})
+
+		local ok, prof = store:loadAndLock(960, {
+			name = "RetryHabbo",
+			figure = "1000118001270012900121001",
+			gender = "M",
+			ownedBadges = { "NEW" },
+			startingCredits = 200,
+		}, 10000)
+		t:assertTrue(ok and prof ~= nil, "recovered after 2 transient getAsync failures")
+		t:assertEqual(getAttempts, 3, "retried getAsync 3 times")
+		assert(prof ~= nil)
+		t:assertEqual(prof.credits, 420, "loaded real saved credits")
+
+		prof.credits = 555
+		t:assertTrue(store:saveProfile(prof, 10010), "recovered after transient setAsync failure")
+		t:assertEqual(setAttempts, 2, "retried setAsync twice")
+
+		-- After releaseLock, saveProfile must strictly refuse to write without holding the lock!
+		t:assertTrue(store:releaseLock(960), "released lock")
+		prof.credits = 999
+		t:assertTrue(not store:saveProfile(prof, 10020), "saveProfile strictly rejected when lock not held")
+		t:assertEqual(mem.Player_960.credits, 555, "DataStore preserved intact after unlocked save attempt")
+	end)
+
+	t:test("RoomManager prevents profile wipe on SessionLock conflict, caps rooms & persists ownedRoomIds + wallClock autosave", function()
+		local wallTime = 1700000000
+		local mem: { [string]: any } = {
+			Player_970 = {
+				schemaVersion = 1,
+				userId = 970,
+				name = "ProtectedHabbo",
+				figure = "1000118001270012900121001",
+				gender = "M",
+				motto = "VIP Veteran",
+				badgeCode = "HC1",
+				badgeVisible = true,
+				ownedBadges = { "NEW", "HC1" },
+				credits = 900,
+				lastDailyClaimAt = 0,
+				redeemedVouchers = {},
+				inventory = { { itemId = "throne_vip", defId = "throne" } },
+				friends = {},
+				incomingFriendRequests = {},
+				ownedRoomIds = {},
+			},
+			Lock_Player_970 = {
+				ownerJobId = "other_active_server",
+				acquiredAt = wallTime - 10,
+				heartbeatAt = wallTime - 10,
+			},
+		}
+		local backend = {
+			getAsync = function(key: string): (boolean, any)
+				return true, mem[key]
+			end,
+			setAsync = function(key: string, payload: any): boolean
+				mem[key] = payload
+				return true
+			end,
+			updateAsync = function(key: string, fn: (any) -> any): (boolean, any)
+				local nextVal = fn(mem[key])
+				mem[key] = nextVal
+				return true, nextVal
+			end,
+		}
+		local errors: { any } = {}
+		local mgr = RoomManager.new({
+			Constants = Constants,
+			RoomModels = RoomModels,
+			RoomStyles = RoomStyles,
+			IsoCoord = IsoCoord,
+			HeightmapParser = HeightmapParser,
+			OccupancyGrid = OccupancyGrid,
+			Pathfinder = Pathfinder,
+			FigureCodec = FigureCodec,
+			AvatarAnimator = AvatarAnimator,
+			BadgeCatalog = BadgeCatalog,
+			FurniCatalog = FurniCatalog,
+			FurniPlacement = FurniPlacement,
+			PacketSchemas = PacketSchemas,
+		}, {
+			sendToUser = function(_uid: number, ev: string, payload: any)
+				if ev == PacketSchemas.RemoteNames.SystemError then
+					table.insert(errors, payload)
+				end
+			end,
+			broadcastToUsers = function() end,
+		}, {
+			jobId = "server_b",
+			profileBackend = backend,
+			wallClock = function()
+				return wallTime
+			end,
+		})
+
+		-- Player 970 joins while locked on other_active_server -> degraded notice, ZERO profile overwrite & ZERO lock steal on leave!
+		mgr:onPlayerAdded(970, "ProtectedHabbo", true)
+		local gotDegraded = false
+		for _, e in errors do
+			if e.code == "PROFILE_LOAD_DEGRADED" then
+				gotDegraded = true
+			end
+		end
+		t:assertTrue(gotDegraded, "notified client of PROFILE_LOAD_DEGRADED on SessionLock conflict")
+		mgr:onPlayerRemoving(970)
+		t:assertEqual(mem.Player_970.credits, 900, "M3-P03: existing 900c DataStore profile NOT wiped on conflict logout")
+		t:assertEqual(mem.Lock_Player_970.ownerJobId, "other_active_server", "M3-P03: other server SessionLock NOT released")
+
+		-- Fresh player 971: creates rooms up to MAX_OWNED_ROOMS (25), 26th rejected, ownedRoomIds persisted & 60s tick autosaves!
+		mgr:onPlayerAdded(971, "BuilderHabbo", true)
+		local createdCount = 0
+		for i = 1, 26 do
+			local okR = mgr:handleCreateRoomRequest(971, "Room " .. tostring(i), "Desc", "model_a", 25, 100 + i * 20, { autoEnter = false })
+			if okR then
+				createdCount += 1
+			end
+		end
+		t:assertEqual(createdCount, 25, "M3-P04: caps owned Guest Rooms at 25 per player")
+		t:assertEqual(#mem.Player_971.ownedRoomIds, 25, "M3-P04: persisted all 25 ownedRoomIds to player profile")
+
+		-- Verify 60s heartbeat updates Lock_Player_971.heartbeatAt using wallClock
+		mgr:tick(10.0)
+		wallTime += 65
+		mgr:tick(75.0)
+		t:assertEqual(mem.Lock_Player_971.heartbeatAt, wallTime, "M3-P02/P05: 60s tick renewed SessionLock with wallClock")
+	end)
+
+	t:test("TeleportManager reacquires SessionLock when teleport dispatch fails", function()
+		local releasedCount = 0
+		local reacquiredCount = 0
+		local tm = TeleportManager.new("job_src", {
+			saveAndReleasePlayer = function()
+				releasedCount += 1
+				return true
+			end,
+			reacquirePlayerLock = function()
+				reacquiredCount += 1
+				return true
+			end,
+			teleportPlayerToServer = function()
+				return false
+			end,
+		})
+		local ok, err = tm:beginCrossServerTransfer(777, "room_dst", "acc_code", 5000)
+		t:assertTrue(not ok, "returns failure when TeleportService fails")
+		t:assertEqual(err, "TELEPORT_DISPATCH_FAILED", "reports TELEPORT_DISPATCH_FAILED")
+		t:assertEqual(releasedCount, 1, "released lock before dispatch")
+		t:assertEqual(reacquiredCount, 1, "M3-P07: reacquired SessionLock on dispatch failure")
+	end)
 end)
 
 local _, failed = t:summary()

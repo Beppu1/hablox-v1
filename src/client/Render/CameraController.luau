@@ -33,6 +33,7 @@ type CameraState = {
 	originY: number,
 	zoom: number,
 	_lastBounds: StageBounds?,
+	_lastViewport: Vector2?,
 }
 
 local CameraController = {}
@@ -44,9 +45,29 @@ function CameraController.new(): CameraControllerInstance
 		originY = 0,
 		zoom = 1,
 		_lastBounds = nil,
+		_lastViewport = nil,
 	}
 	setmetatable(self :: any, CameraController)
 	return (self :: any) :: CameraControllerInstance
+end
+
+local function clampOrigin(self: CameraState)
+	local b = self._lastBounds
+	local vp = self._lastViewport
+	if b == nil or vp == nil or vp.X <= 0 or vp.Y <= 0 then
+		return
+	end
+	local margin = 160
+	local minOX = math.round(margin - b.maxX * self.zoom)
+	local maxOX = math.round(vp.X - margin - b.minX * self.zoom)
+	local minOY = math.round(margin - b.maxY * self.zoom)
+	local maxOY = math.round((vp.Y - 54) - margin - b.minY * self.zoom)
+	if minOX <= maxOX then
+		self.originX = math.clamp(self.originX, minOX, maxOX)
+	end
+	if minOY <= maxOY then
+		self.originY = math.clamp(self.originY, minOY, maxOY)
+	end
 end
 
 function CameraController.centerOnBounds(
@@ -55,8 +76,9 @@ function CameraController.centerOnBounds(
 	viewportSize: Vector2
 )
 	self._lastBounds = bounds
-	-- Reserve 48px at bottom for classic toolbar & slight headroom for chat bubbles
-	local usableHeight = math.max(200, viewportSize.Y - 56)
+	self._lastViewport = viewportSize
+	-- Reserve exact 54px at bottom for classic `room_bar.window` (`alapalkki_bg`)
+	local usableHeight = math.max(200, viewportSize.Y - 54)
 	local targetCenterX = viewportSize.X * 0.5
 	local targetCenterY = usableHeight * 0.52
 	self.originX = math.round(targetCenterX - bounds.centerX * self.zoom)
@@ -64,6 +86,7 @@ function CameraController.centerOnBounds(
 end
 
 function CameraController.setZoom(self: CameraState, zoom: number, viewportSize: Vector2)
+	self._lastViewport = viewportSize
 	local clamped = if zoom >= 2 then 2 else 1
 	if clamped == self.zoom then
 		return
@@ -74,11 +97,13 @@ function CameraController.setZoom(self: CameraState, zoom: number, viewportSize:
 	self.zoom = clamped
 	self.originX = math.round(viewportSize.X * 0.5 - centerStageX * self.zoom)
 	self.originY = math.round(viewportSize.Y * 0.5 - centerStageY * self.zoom)
+	clampOrigin(self)
 end
 
 function CameraController.panBy(self: CameraState, dx: number, dy: number)
 	self.originX = math.round(self.originX + dx)
 	self.originY = math.round(self.originY + dy)
+	clampOrigin(self)
 end
 
 function CameraController.screenToStage(self: CameraState, screenX: number, screenY: number): (number, number)

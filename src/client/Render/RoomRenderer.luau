@@ -718,6 +718,16 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 	end
 	for userId, av in self._avatars do
 		local zIndex = sortResult.zIndexById["a:" .. tostring(userId)] or Constants.Z_BANDS.ENTITY_MIN
+		-- Authentic Wall Door Class.ls recessed doorway framing: avatars standing inside (doorX, doorY)
+		-- render between DoorOpen/DoorMask (+1/+2) and WallDoorCut (+40) until they step into the room!
+		if
+			self._doorX ~= nil
+			and self._doorY ~= nil
+			and av.renderX < (self._doorX + 0.55)
+			and math.abs(av.renderY - self._doorY) < 0.55
+		then
+			zIndex = DepthSortEngine.wallZIndex(self._doorX + 1, self._doorY) + 5
+		end
 		av:render(self._camera.zoom, zIndex)
 	end
 

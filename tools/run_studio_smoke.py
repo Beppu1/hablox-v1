@@ -1580,7 +1580,7 @@ assert(navWin:FindFirstChild("SearchBox", true) ~= nil, "Navigator Search sub-ta
 navWin:FindFirstChild("TabPublicSpaces", true).MouseButton1Click:_fire()
 -- Verify Volter (Goldfish) bitmap glyphs rendered on Navigator labels & Chat balloons!
 assert(navWin:FindFirstChild("_VolterGlyphs", true) ~= nil, "Volter (Goldfish) glyphs missing inside Hotel Navigator!")
-print("OK: 1:1 Authentic Habbo Shockwave Overhaul live checks (Hotel Navigator, 54px Bottom Bar, Volter Goldfish Font, CornerRibbon, HotelBlackBar, Spinning Arrow, Animated Top-Right Giant Hand, Catalogue, Console PDA, Badges, Wardrobe) verified!")
+print("OK: 1:1 Authentic Habbo Shockwave Overhaul live checks (Hotel Navigator, 54px Bottom Bar, Volter Goldfish Font, CornerRibbon, HotelBlackBar, Directional Arrow, Animated Top-Right Giant Hand, Catalogue, Console PDA, Badges, Wardrobe) verified!")
 
 -- Milestone 6 live checks: Area 22 (20 consecutive room changes memory/pool stability) + Area 24/25 (4K & Mobile resize + Touch tap-vs-pan)!
 do

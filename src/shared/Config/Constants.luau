@@ -118,8 +118,8 @@ Constants.Z_BANDS = table.freeze({
 	WALL_ITEM_MIN = 30000,
 	FLOOR_FLAT_MIN = 40000,
 	ENTITY_MIN = 50000,
-	ENTITY_STRIDE = 16, -- Sub-layer slots per sorted entity
-	OVERLAY_MIN = 500000, -- Hiliter, moving ghost, nameplates, speech bubbles
+	ENTITY_STRIDE = 32, -- Sub-layer slots per sorted entity (fits all 15 avatar layers + headroom without Z-bleed)
+	OVERLAY_MIN = 500000, -- Hiliter, moving ghost, select arrow, speech bubbles
 	UI_MIN = 600000, -- Floating Shockwave windows, toolbar, modals
 })
 

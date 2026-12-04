@@ -47,7 +47,6 @@ local FurniStand = require(script.Parent.UI.FurniStand)
 local RoomInfoWindow = require(script.Parent.UI.RoomInfoWindow)
 local RoomTransition = require(script.Parent.UI.RoomTransition)
 local ChatBubbles = require(script.Parent.UI.ChatBubbles)
-local TopHeaderBar = require(script.Parent.UI.TopHeaderBar)
 local Toolbar = require(script.Parent.UI.Toolbar)
 local SoundController = require(script.Parent.Audio.SoundController)
 
@@ -103,7 +102,11 @@ local renderer = RoomRenderer.new(viewport, camera)
 renderer:setVisible(false)
 local windowManager = WindowManager.new(viewport, 600000)
 local chatBubbles = ChatBubbles.new(viewport)
-local roomTransition = RoomTransition.new(viewport)
+local roomTransition = RoomTransition.new(viewport, function()
+	if net ~= nil then
+		net:sendLeaveRoom()
+	end
+end)
 local sfx = SoundController.new()
 local lastCreditsCount: number? = nil
 
@@ -121,7 +124,6 @@ local roomSettingsWindow: RoomSettingsWindow.RoomSettingsWindowInstance
 local infoStand: InfoStand.InfoStandInstance
 local furniStand: FurniStand.FurniStandInstance
 local roomInfo: RoomInfoWindow.RoomInfoInstance
-local topHeader: TopHeaderBar.TopHeaderBarInstance
 local toolbar: Toolbar.ToolbarInstance
 local inputController: RoomInputController.InputControllerInstance
 local helpWindow: WindowManager.WindowHandle
@@ -142,7 +144,7 @@ local function applySelfProfile(profile: any)
 			name = localPlayer.Name,
 			figure = "1004518001270642906121065",
 			gender = "M",
-			motto = "Checking into Hablox '05!",
+			motto = "",
 			badgeCode = "NEW",
 			badgeVisible = true,
 			ownedBadges = { "NEW", "HC1", "HC2", "GLD" },
@@ -245,7 +247,11 @@ local function updateHotelStatsFromRooms(rooms: { any })
 		total += (r.occupantCount or 0)
 	end
 	hotelView:setHotelStats(total, #rooms)
-	topHeader:setOnlineCount(total)
+end
+
+local function requestSwitchRoom(roomId: string, password: string?)
+	roomTransition:showLoading(roomId)
+	net:sendSwitchRoom(roomId, password)
 end
 
 local function positionNavigatorForHotelView()
@@ -269,8 +275,8 @@ local function enterHotelView(rooms: { any }?, selfProfile: any?)
 	roomInfo.window:hide()
 	roomSettingsWindow:close()
 	chatBubbles:clear()
+	roomTransition:complete()
 	hotelView:setVisible(true)
-	topHeader:setInRoom(false)
 	toolbar:setInRoom(false, nil)
 	if selfProfile ~= nil then
 		applySelfProfile(selfProfile)
@@ -297,27 +303,6 @@ local function refreshCurrentRoomInfo()
 		renderer:getAvatarCount()
 	)
 end
-
-topHeader = TopHeaderBar.new(viewport, {
-	onHotelView = function()
-		if currentRoomId ~= nil then
-			net:sendLeaveRoom()
-		else
-			net:sendSwitchRoom("pub_welcome_lounge")
-		end
-	end,
-	onToggleZoom = function(): number
-		local nextZoom = renderer:toggleZoom()
-		toolbar:setZoomLabel(nextZoom)
-		return nextZoom
-	end,
-	onToggleSound = function(): boolean
-		local muted = sfx:toggleMute()
-		toolbar:setSoundMuted(muted)
-		toolbar:showNotice(if muted then "Sound effects muted." else "Sound effects enabled.")
-		return muted
-	end,
-})
 
 -- Authentic 2005 Habbo Help & Call For Help window (external_texts.txt: win_help, win_callforhelp)
 helpWindow = windowManager:createWindow("help", "Habbo Help", 296, 256, 84, 86)
@@ -392,7 +377,7 @@ do
 	)
 	goWelcomeBtn.MouseButton1Click:Connect(function()
 		helpWindow:hide()
-		net:sendSwitchRoom("pub_welcome_lounge")
+		requestSwitchRoom("pub_welcome_lounge")
 	end)
 
 	local closeHelpBtn = ClassicTheme.createRealButton(
@@ -409,9 +394,6 @@ do
 end
 
 hotelView = HotelView.new(viewport, {
-	onEnterWelcomeLounge = function()
-		net:sendSwitchRoom("pub_welcome_lounge")
-	end,
 	onOpenNavigator = function()
 		if not navigator:isOpen() then
 			positionNavigatorForHotelView()
@@ -445,16 +427,16 @@ hotelView = HotelView.new(viewport, {
 		helpWindow:toggle()
 	end,
 })
-hotelView:setPlayerInfo(localPlayer.Name, "Checking into Hablox '05!", 200, 0, 0)
--- Authentic 2005 Shockwave loading screen displays before revealing Hotel View (auto-authenticates via Roblox)!
+hotelView:setPlayerInfo(localPlayer.Name, "", 200, 0, 0)
+-- Authentic 2005 Shockwave boot bar transitions into Hotel View (approved Roblox auto-authentication)
 local loadingScreen = LoadingScreen.new(viewport, localPlayer.Name, function()
 	if currentRoomId == nil then
+		hotelView:playEntryAnimation()
 		positionNavigatorForHotelView()
 		navigator:show()
 	end
 end)
 hotelView:setVisible(true)
-topHeader:setInRoom(false)
 
 local pendingModifyRoomId: string? = nil
 
@@ -464,7 +446,7 @@ local roomOMatic = RoomOMaticWindow.new(viewport, {
 		net:sendCreateRoom(name, description, modelId, maxUsers, options)
 	end,
 	onEnterRoom = function(roomId: string)
-		net:sendSwitchRoom(roomId)
+		requestSwitchRoom(roomId)
 	end,
 })
 
@@ -472,7 +454,7 @@ navigator = NavigatorWindow.new(windowManager, {
 	localUserId = localPlayer.UserId,
 	localUserName = localPlayer.Name,
 	onEnterRoom = function(roomId: string)
-		net:sendSwitchRoom(roomId)
+		requestSwitchRoom(roomId)
 	end,
 	onRefresh = function()
 		net:requestNavigatorList()
@@ -496,7 +478,7 @@ navigator = NavigatorWindow.new(windowManager, {
 			roomSettingsWindow:open()
 		else
 			pendingModifyRoomId = roomId
-			net:sendSwitchRoom(roomId)
+			requestSwitchRoom(roomId)
 			toolbar:showNotice("Opening room settings...")
 		end
 	end,
@@ -550,9 +532,6 @@ handWindow = HandWindow.new(viewport, {
 	end,
 	onOpenCatalog = function()
 		catalogWindow:show()
-	end,
-	onVisibilityChanged = function(isOpen: boolean)
-		topHeader:setHandOpen(isOpen)
 	end,
 })
 
@@ -648,7 +627,7 @@ roomSettingsWindow = RoomSettingsWindow.new(windowManager, {
 		net:sendDoorbellResponse(visitorUserId, approve)
 	end,
 	onSubmitRoomPassword = function(roomId: string, password: string)
-		net:sendSwitchRoom(roomId, password)
+		requestSwitchRoom(roomId, password)
 	end,
 })
 
@@ -723,7 +702,7 @@ toolbar = Toolbar.new(viewport, {
 		if currentRoomId ~= nil then
 			net:sendLeaveRoom()
 		else
-			net:sendSwitchRoom("pub_welcome_lounge")
+			requestSwitchRoom("pub_welcome_lounge")
 		end
 	end,
 	onToggleNavigator = function()
@@ -779,7 +758,6 @@ toolbar = Toolbar.new(viewport, {
 	end,
 	onToggleSound = function(): boolean
 		local muted = sfx:toggleMute()
-		topHeader:setSoundEnabled(not muted)
 		toolbar:showNotice(if muted then "Sound effects muted" else "Sound effects enabled")
 		return muted
 	end,
@@ -906,7 +884,6 @@ net = ClientNet.new({
 			applySelfProfile(selfData)
 		end
 		syncHotelConsoleCounts()
-		topHeader:setInRoom(true)
 		toolbar:setInRoom(true, snapshot.name, snapshot.ownerName)
 		navigator:hide()
 		refreshCurrentRoomInfo()
@@ -1090,6 +1067,7 @@ net = ClientNet.new({
 				sfx:play("drink_sip")
 				return
 			end
+			roomTransition:complete()
 			if string.sub(code, 1, 18) == "PASSWORD_REQUIRED:" then
 				local targetRoomId = string.sub(code, 19)
 				roomSettingsWindow:showPasswordPrompt(targetRoomId)

@@ -886,6 +886,87 @@ function RoomState.placeFurni(
 	return true, placed, nil
 end
 
+local function settleStackedFurniAbove(
+	self: RoomStateInternal,
+	vacatedTiles: { { x: number, y: number } },
+	ignoreItemId: string?
+)
+	local vacatedLookup: { [string]: boolean } = {}
+	for _, t in vacatedTiles do
+		vacatedLookup[tostring(t.x) .. "," .. tostring(t.y)] = true
+	end
+
+	local candidates: { { item: PlacedFurni, def: any, tiles: { { x: number, y: number } } } } = {}
+	for id, item in self.placedFurni do
+		if id ~= ignoreItemId then
+			local itemDef = self._deps.FurniCatalog.get(item.defId)
+			if itemDef ~= nil then
+				local fp = self._deps.FurniPlacement.getFootprintTiles(item.x, item.y, itemDef.width, itemDef.length, item.dir)
+				local touches = false
+				for _, ft in fp do
+					if vacatedLookup[tostring(ft.x) .. "," .. tostring(ft.y)] then
+						touches = true
+						break
+					end
+				end
+				if touches then
+					table.insert(candidates, { item = item, def = itemDef, tiles = fp })
+				end
+			end
+		end
+	end
+
+	if #candidates == 0 then
+		return
+	end
+
+	-- Process bottom-up so multi-tier stacks settle cleanly onto each other without floating
+	table.sort(candidates, function(a, b)
+		if math.abs(a.item.z - b.item.z) > 1e-4 then
+			return a.item.z < b.item.z
+		end
+		return a.item.itemId < b.item.itemId
+	end)
+
+	for _, entry in candidates do
+		local item = entry.item
+		local highestSupport = -math.huge
+		for _, ft in entry.tiles do
+			local floorH = self.heightmap:getHeight(ft.x, ft.y) or 0
+			local tileSupport = floorH
+			for otherId, other in self.placedFurni do
+				if otherId ~= item.itemId and other.z < item.z + 1e-3 then
+					local oDef = self._deps.FurniCatalog.get(other.defId)
+					if oDef ~= nil then
+						local oTop = other.z + oDef.stackHeight
+						if oTop <= item.z + 1e-3 then
+							local oFp = self._deps.FurniPlacement.getFootprintTiles(other.x, other.y, oDef.width, oDef.length, other.dir)
+							for _, oft in oFp do
+								if oft.x == ft.x and oft.y == ft.y then
+									if oTop > tileSupport then
+										tileSupport = oTop
+									end
+									break
+								end
+							end
+						end
+					end
+				end
+			end
+			if tileSupport > highestSupport then
+				highestSupport = tileSupport
+			end
+		end
+
+		if highestSupport > -math.huge and highestSupport < item.z - 1e-3 then
+			item.z = highestSupport
+			if self._callbacks.onFurniUpdated ~= nil then
+				self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(item))
+			end
+		end
+	end
+end
+
 function RoomState.moveFurni(
 	self: RoomStateInternal,
 	actorUserId: number,
@@ -922,10 +1003,12 @@ function RoomState.moveFurni(
 		return false, nil, reason
 	end
 
+	local oldTiles = self._deps.FurniPlacement.getFootprintTiles(existing.x, existing.y, def.width, def.length, existing.dir)
 	existing.x = x
 	existing.y = y
 	existing.z = resolvedZ
 	existing.dir = dir
+	settleStackedFurniAbove(self, oldTiles, itemId)
 	self.occupancy:rebuildFurniture(self.placedFurni)
 	refreshAvatarsAfterFurniChange(self)
 
@@ -948,8 +1031,14 @@ function RoomState.pickupFurni(
 		return false, nil, "FURNI_NOT_FOUND"
 	end
 
+	local oldDef = self._deps.FurniCatalog.get(existing.defId)
+	local oldTiles = if oldDef ~= nil
+		then self._deps.FurniPlacement.getFootprintTiles(existing.x, existing.y, oldDef.width, oldDef.length, existing.dir)
+		else { { x = existing.x, y = existing.y } }
+
 	self.placedFurni[itemId] = nil
 	self.furniCount = math.max(0, self.furniCount - 1)
+	settleStackedFurniAbove(self, oldTiles, nil)
 	self.occupancy:rebuildFurniture(self.placedFurni)
 	refreshAvatarsAfterFurniChange(self)
 
@@ -1351,6 +1440,16 @@ function RoomState.toggleFurniState(
 		return false, nil, "NO_ROOM_RIGHTS"
 	end
 
+	-- Authentic 2005 Habbo / Kepler GateInteractor rule: cannot close a gate while an avatar stands on it!
+	if def.interactionType == "gate" and existing.state == 1 then
+		local fp = self._deps.FurniPlacement.getFootprintTiles(existing.x, existing.y, def.width, def.length, existing.dir)
+		for _, ft in fp do
+			if self.occupancy:getOccupantCount(ft.x, ft.y) > 0 then
+				return false, nil, "GATE_OCCUPIED"
+			end
+		end
+	end
+
 	if def.interactionType == "dice" then
 		existing.state = math.random(1, 6)
 	else
@@ -1745,7 +1844,9 @@ local function stepRollers(self: RoomStateInternal, nowSec: number)
 						movedItems[item.itemId] = true
 						anyFurniMoved = true
 						if self._callbacks.onFurniUpdated ~= nil then
-							self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(item))
+							local pkt = cloneFurniPacket(item)
+							pkt.isRollerSlide = true
+							self._callbacks.onFurniUpdated(self.roomId, pkt)
 						end
 					end
 				end

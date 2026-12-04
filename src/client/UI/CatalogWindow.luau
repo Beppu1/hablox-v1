@@ -129,6 +129,8 @@ type CatalogState = {
 	_catPagesHydrated: boolean,
 	_hydrateCatPages: () -> (),
 	_syncScrollThumbAndBridge: () -> (),
+	_noCreditsDialog: Frame,
+	_noCreditsMsg: TextLabel,
 }
 
 local CatalogWindow = {}
@@ -2056,6 +2058,55 @@ function CatalogWindow.new(
 
 	local buyBtn = makeCatalogBuyBtn(priceBar, "BuyBtn", 56, UDim2.fromOffset(97, 8), 8)
 
+	-- Authentic 2005 `habbo_orderinfo_nocredits.window` inline alert when player tries to buy without enough Credits
+	local noCreditsDialog = makeThinBorderFrame(
+		contentRect,
+		"NoCreditsPopup",
+		UDim2.fromOffset(252, 106),
+		UDim2.fromOffset(26, 142),
+		Color3.fromRGB(239, 239, 239),
+		40
+	)
+	noCreditsDialog.Visible = false
+	makeVolterLabel(
+		noCreditsDialog,
+		"NoCreditsTitle",
+		"Not enough Credits!",
+		236,
+		16,
+		8,
+		10,
+		true,
+		Color3.fromRGB(0, 0, 0),
+		Enum.TextXAlignment.Center,
+		Enum.TextYAlignment.Center,
+		false,
+		41
+	)
+	local noCreditsMsg = makeVolterLabel(
+		noCreditsDialog,
+		"NoCreditsMsg",
+		"You don't have enough Habbo Credits for this item.",
+		232,
+		34,
+		10,
+		30,
+		false,
+		Color3.fromRGB(0, 0, 0),
+		Enum.TextXAlignment.Center,
+		Enum.TextYAlignment.Top,
+		true,
+		41
+	)
+	local noCreditsOkBtn = makeCatalogBuyBtn(noCreditsDialog, "NoCreditsOkBtn", 60, UDim2.fromOffset(96, 76), 42)
+	local okLbl = noCreditsOkBtn:FindFirstChild("Label")
+	if okLbl ~= nil and okLbl:IsA("TextLabel") then
+		okLbl.Text = "OK"
+	end
+	noCreditsOkBtn.MouseButton1Click:Connect(function()
+		noCreditsDialog.Visible = false
+	end)
+
 	-- =========================================================================
 	-- 9. STATE & INTERACTION WIRING
 	-- =========================================================================
@@ -2123,6 +2174,8 @@ function CatalogWindow.new(
 		_catPagesHydrated = false,
 		_hydrateCatPages = function() end,
 		_syncScrollThumbAndBridge = function() end,
+		_noCreditsDialog = noCreditsDialog,
+		_noCreditsMsg = noCreditsMsg,
 	}
 
 	local self = setmetatable(selfObj, CatalogWindow) :: any
@@ -2223,8 +2276,27 @@ function CatalogWindow.new(
 		end
 	end)
 
+	local function checkCanAfford(itemName: string, price: number): boolean
+		if price > 0 and self._credits < price then
+			self._noCreditsMsg.Text = string.format(
+				"%s costs %s, but you have %s.\nOpen your Purse to claim Daily Credits!",
+				itemName,
+				formatCredits(price),
+				formatCredits(self._credits)
+			)
+			self._noCreditsDialog.Visible = true
+			return false
+		end
+		self._noCreditsDialog.Visible = false
+		return true
+	end
+
 	buyBtn.MouseButton1Click:Connect(function()
 		if self._selectedDefId ~= nil then
+			local def = FurniCatalog.get(self._selectedDefId)
+			if def ~= nil and not checkCanAfford(def.name, def.priceCredits) then
+				return
+			end
 			self._callbacks.onAcquireFurni(self._selectedDefId)
 		end
 	end)
@@ -2281,11 +2353,17 @@ function CatalogWindow.new(
 	buyWallBtn.MouseButton1Click:Connect(function()
 		local pat = RoomStyles.WallPatterns[self._wallPatIdx]
 		local col = pat.colors[self._wallColIdx] or pat.colors[1]
+		if not checkCanAfford("Wallpaper", 3) then
+			return
+		end
 		self._callbacks.onApplyWall(col.styleId)
 	end)
 	buyFloorBtn.MouseButton1Click:Connect(function()
 		local pat = RoomStyles.FloorPatterns[self._floorPatIdx]
 		local col = pat.colors[self._floorColIdx] or pat.colors[1]
+		if not checkCanAfford("Flooring", 2) then
+			return
+		end
 		self._callbacks.onApplyFloor(col.styleId)
 	end)
 
@@ -2312,6 +2390,10 @@ function CatalogWindow.new(
 	plastoBuyBtn.MouseButton1Click:Connect(function()
 		local spec = PLASTO_SHAPES[self._plastoShapeIdx]
 		local defId = spec.variants[self._plastoColorId] or spec.iconDefId
+		local def = FurniCatalog.get(defId)
+		if def ~= nil and not checkCanAfford(def.name, def.priceCredits) then
+			return
+		end
 		self._callbacks.onAcquireFurni(defId)
 	end)
 
@@ -2341,6 +2423,10 @@ function CatalogWindow.new(
 			elseif self._trophyMetal == "bronze" and m.bronzeDefId ~= nil then
 				defId = m.bronzeDefId
 			end
+		end
+		local def = FurniCatalog.get(defId)
+		if def ~= nil and not checkCanAfford(def.name, def.priceCredits) then
+			return
 		end
 		self._callbacks.onAcquireFurni(defId)
 	end)
@@ -2544,6 +2630,7 @@ function CatalogWindow._selectTab(self: any, tab: string)
 	self._activeTab = tab
 	self._activePage = 1
 	self._selectedDefId = nil
+	self._noCreditsDialog.Visible = false
 
 	for i, name in TABS do
 		local btn = self._tabButtons[name]
@@ -2623,7 +2710,7 @@ function CatalogWindow.hide(self: any)
 end
 
 function CatalogWindow.destroy(self: any)
-	self.window:destroy()
+	self.window.root:Destroy()
 end
 
 return CatalogWindow

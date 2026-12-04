@@ -28,6 +28,7 @@ export type FurniViewInstance = {
 	updateData: (self: FurniViewInstance, data: any) -> (),
 	update: (self: FurniViewInstance, nowSec: number, dt: number) -> (),
 	setSelected: (self: FurniViewInstance, selected: boolean) -> (),
+	setMoveGhosted: (self: FurniViewInstance, ghosted: boolean) -> (),
 	setGhostValid: (self: FurniViewInstance, valid: boolean) -> (),
 	setVisible: (self: FurniViewInstance, visible: boolean) -> (),
 	getBounds3D: (self: FurniViewInstance) -> (number, number, number, number, number, number),
@@ -63,6 +64,7 @@ type FurniViewState = {
 	state: number,
 	_def: FurniCatalog.FurniDef,
 	_isGhost: boolean,
+	_moveGhosted: boolean,
 	_ghostValid: boolean,
 	_selected: boolean,
 	_visible: boolean,
@@ -113,6 +115,7 @@ local SHIMMER_COOL_IDS: { [string]: boolean } = {
 	holo_boy = true,
 	holo_girl = true,
 	scifi_rocket = true,
+	scifi_port = true,
 }
 
 local DICE_ROLL_IDS: { [string]: boolean } = {
@@ -189,7 +192,7 @@ local function refreshSprite(self: FurniViewState)
 
 	local rect = RealV7SpriteCache.applySprite(self._sprite, "furni", key, tint)
 	self._rect = rect
-	self._sprite.ImageTransparency = if self._isGhost then 0.42 else 0
+	self._sprite.ImageTransparency = if self._isGhost then 0.42 elseif self._moveGhosted then 0.65 else 0
 
 	-- Crisp visual readout for single-frame dice/score furni (hockey_scoreboard & spin_bottle)
 	local needsStateBadge = (not self._isGhost)
@@ -263,6 +266,7 @@ function FurniView.new(parent: Frame, data: any, isGhost: boolean?): FurniViewIn
 		state = data.state or 0,
 		_def = def,
 		_isGhost = isGhost == true,
+		_moveGhosted = false,
 		_ghostValid = true,
 		_selected = false,
 		_visible = true,
@@ -307,8 +311,9 @@ function FurniView.updateData(self: FurniViewState, data: any)
 	self.z = nextZ
 	if moved then
 		local manhattan = math.abs(nextX - prevX) + math.abs(nextY - prevY)
-		if (not self._isGhost) and manhattan > 0.01 and manhattan <= 1.1 then
-			-- Smooth 0.85s classic Habbo Roller glide interpolation between adjacent tiles!
+		-- Authentic Active Object Class.ls:22 (`pSlideTimePerTile = 500`): ONLY roller slides glide (0.50s,
+		-- synchronized with WALK_TICK_SEC); manual Move snaps crisply to the destination tile!
+		if (not self._isGhost) and data.isRollerSlide == true and manhattan > 0.01 and manhattan <= 1.1 then
 			self._slide = {
 				fromX = prevX,
 				fromY = prevY,
@@ -317,7 +322,7 @@ function FurniView.updateData(self: FurniViewState, data: any)
 				toY = nextY,
 				toZ = nextZ,
 				elapsed = 0,
-				duration = 0.85,
+				duration = 0.50,
 			}
 		else
 			self._slide = nil
@@ -405,6 +410,13 @@ function FurniView.setSelected(self: FurniViewState, selected: boolean)
 	if self._selected ~= selected then
 		self._selected = selected
 		self._dirtySprite = true
+	end
+end
+
+function FurniView.setMoveGhosted(self: FurniViewState, ghosted: boolean)
+	if self._moveGhosted ~= ghosted then
+		self._moveGhosted = ghosted
+		self._sprite.ImageTransparency = if self._isGhost then 0.42 elseif self._moveGhosted then 0.65 else 0
 	end
 end
 

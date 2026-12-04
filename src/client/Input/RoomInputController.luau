@@ -84,7 +84,7 @@ local function resolveWalkableFurniTile(
 		return nil, nil
 	end
 	local def = inspect.def
-	local isOpenGate = def.isGate and (inspect.state or 0) == 1
+	local isOpenGate = (def.interactionType == "gate") and (inspect.state or 0) == 1
 	if not (def.canSit or def.canLay or def.isRug or def.canWalk or isOpenGate) then
 		return nil, nil
 	end

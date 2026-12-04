@@ -562,20 +562,22 @@ handWindow = HandWindow.new(viewport, {
 	end,
 })
 
+local pendingCatalogNotice: string? = nil
+
 catalogWindow = CatalogWindow.new(windowManager, {
 	onAcquireFurni = function(defId: string)
+		pendingCatalogNotice = "Added to your Hand! Open 'Hand' to place it in a Guest Room."
 		net:sendCatalogAcquire(defId)
-		toolbar:showNotice("Added to your Hand! Open 'Hand' to place it in a Guest Room.")
 	end,
 	onApplyWall = function(wallId: string)
-		net:sendCatalogAcquire(RoomStyles.makeWallHandDefId(wallId))
 		local wpDef = RoomStyles.WallStyles[wallId]
-		toolbar:showNotice("Bought " .. (if wpDef ~= nil then wpDef.name else ("wallpaper #" .. wallId)) .. "! Open 'Hand' and click it in your Guest Room to apply.")
+		pendingCatalogNotice = "Bought " .. (if wpDef ~= nil then wpDef.name else ("wallpaper #" .. wallId)) .. "! Open 'Hand' and click it in your Guest Room to apply."
+		net:sendCatalogAcquire(RoomStyles.makeWallHandDefId(wallId))
 	end,
 	onApplyFloor = function(floorId: string)
-		net:sendCatalogAcquire(RoomStyles.makeFloorHandDefId(floorId))
 		local flDef = RoomStyles.FloorStyles[floorId]
-		toolbar:showNotice("Bought " .. (if flDef ~= nil then flDef.name else ("floor #" .. floorId)) .. "! Open 'Hand' and click it in your Guest Room to apply.")
+		pendingCatalogNotice = "Bought " .. (if flDef ~= nil then flDef.name else ("floor #" .. floorId)) .. "! Open 'Hand' and click it in your Guest Room to apply."
+		net:sendCatalogAcquire(RoomStyles.makeFloorHandDefId(floorId))
 	end,
 })
 
@@ -975,6 +977,10 @@ net = ClientNet.new({
 		if type(packet) == "table" and type(packet.items) == "table" then
 			handWindow:setItems(packet.items)
 			tradeWindow:setHandItems(packet.items)
+			if pendingCatalogNotice ~= nil then
+				toolbar:showNotice(pendingCatalogNotice)
+				pendingCatalogNotice = nil
+			end
 		end
 	end,
 	onFurniPlaced = function(packet: any)
@@ -1090,6 +1096,7 @@ net = ClientNet.new({
 				return
 			end
 			roomTransition:complete()
+			pendingCatalogNotice = nil
 			if string.sub(code, 1, 18) == "PASSWORD_REQUIRED:" then
 				local targetRoomId = string.sub(code, 19)
 				roomSettingsWindow:showPasswordPrompt(targetRoomId)

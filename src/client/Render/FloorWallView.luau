@@ -131,7 +131,7 @@ function FloorWallView.new(_pool: any, stageFrame: Frame): FloorWallViewInstance
 	hover.Parent = floorLayer
 
 	local footprintLabels: { ImageLabel } = {}
-	for i = 1, 6 do
+	for i = 1, 16 do
 		local fp = Instance.new("ImageLabel")
 		fp.Name = "FootprintHighlight_" .. tostring(i)
 		fp.BackgroundTransparency = 1
@@ -376,12 +376,14 @@ local function rebuildVisuals(self: FloorWallViewState)
 					wallLeftColor
 				)
 				if dropLevels >= 2 then
+					local hiEndKey = if dropLevels >= 3 then "wall_end_left_tall" else "wall_end_left"
+					local hiOffsetY = if dropLevels >= 3 then (dropLevels - 1) * 32 else dropLevels * 32
 					placeArchSprite(
 						self._wallLayer,
 						string.format("WallEndLHi_%d_%d", wall.x, wall.y),
-						"wall_end_left",
+						hiEndKey,
 						wall.stageX,
-						wall.stageY - dropLevels * 32,
+						wall.stageY - hiOffsetY,
 						zoom,
 						zIdx + 5,
 						wallLeftColor
@@ -446,12 +448,14 @@ local function rebuildVisuals(self: FloorWallViewState)
 					wallRightColor
 				)
 				if dropLevels >= 2 then
+					local hiEndKey = if dropLevels >= 3 then "wall_end_right_tall" else "wall_end_right"
+					local hiOffsetY = if dropLevels >= 3 then (dropLevels - 1) * 32 else dropLevels * 32
 					placeArchSprite(
 						self._wallLayer,
 						string.format("WallEndRHi_%d_%d", wall.x, wall.y),
-						"wall_end_right",
+						hiEndKey,
 						wall.stageX,
-						wall.stageY - dropLevels * 32,
+						wall.stageY - hiOffsetY,
 						zoom,
 						zIdx + 5,
 						wallRightColor

@@ -156,6 +156,8 @@ type RoomStateInternal = {
 	placedFurni: { [string]: PlacedFurni },
 	furniCount: number,
 	permissions: RoomPermissions.RoomPermissionsInstance,
+	_nextRollerTickAt: number,
+	_teleCloseAt: { [string]: number },
 	_deps: SharedDeps,
 	_callbacks: RoomEventCallbacks,
 }
@@ -277,6 +279,8 @@ function RoomState.new(
 		placedFurni = {},
 		furniCount = 0,
 		permissions = RoomPermissions.new(config.ownerUserId, config.roomType),
+		_nextRollerTickAt = 0,
+		_teleCloseAt = {},
 		_deps = deps,
 		_callbacks = callbacks or {},
 	}
@@ -1015,6 +1019,154 @@ local function dispenseHandItemToAvatar(
 	})
 end
 
+local ROLLER_TICK_SEC = 1.8
+local TELEPORT_DOOR_CLOSE_SEC = 0.8
+
+local function rollerStepDelta(dir: number): (number, number)
+	local d = dir % 8
+	if d == 0 then
+		return 0, -1
+	elseif d == 2 then
+		return 1, 0
+	elseif d == 4 then
+		return 0, 1
+	elseif d == 6 then
+		return -1, 0
+	end
+	return 0, 0
+end
+
+local function findTeleporterPartner(self: RoomStateInternal, source: PlacedFurni): PlacedFurni?
+	local fallback: PlacedFurni? = nil
+	for _, other in self.placedFurni do
+		if other.itemId ~= source.itemId then
+			local oDef = self._deps.FurniCatalog.get(other.defId)
+			if oDef ~= nil and oDef.interactionType == "teleport" then
+				if other.defId == source.defId then
+					return other
+				end
+				if fallback == nil then
+					fallback = other
+				end
+			end
+		end
+	end
+	return fallback
+end
+
+local function findTeleporterExitTile(
+	self: RoomStateInternal,
+	partner: PlacedFurni,
+	partnerDef: any,
+	userId: number
+): (number?, number?)
+	local rotW, rotH = self._deps.IsoCoord.rotateFootprint(partnerDef.width, partnerDef.length, partner.dir)
+	local d = partner.dir % 8
+	local frontCandidates: { { x: number, y: number } } = {}
+	if d == 2 then
+		for dy = 0, rotH - 1 do
+			table.insert(frontCandidates, { x = partner.x + rotW, y = partner.y + dy })
+		end
+	elseif d == 4 then
+		for dx = 0, rotW - 1 do
+			table.insert(frontCandidates, { x = partner.x + dx, y = partner.y + rotH })
+		end
+	elseif d == 6 then
+		for dy = 0, rotH - 1 do
+			table.insert(frontCandidates, { x = partner.x - 1, y = partner.y + dy })
+		end
+	else
+		for dx = 0, rotW - 1 do
+			table.insert(frontCandidates, { x = partner.x + dx, y = partner.y - 1 })
+		end
+	end
+
+	for _, t in frontCandidates do
+		if self.occupancy:isWalkable(t.x, t.y, true, userId) and not self.occupancy:hasOtherOccupant(t.x, t.y, userId) then
+			return t.x, t.y
+		end
+	end
+
+	-- Fallback to any adjacent walkable tile around partner teleporter
+	for tx = partner.x - 1, partner.x + rotW do
+		for ty = partner.y - 1, partner.y + rotH do
+			local inside = (tx >= partner.x and tx < partner.x + rotW and ty >= partner.y and ty < partner.y + rotH)
+			if not inside and self.occupancy:isWalkable(tx, ty, true, userId) and not self.occupancy:hasOtherOccupant(tx, ty, userId) then
+				return tx, ty
+			end
+		end
+	end
+	return nil, nil
+end
+
+local function activateTeleporterForAvatar(
+	self: RoomStateInternal,
+	avatar: ServerAvatar,
+	source: PlacedFurni,
+	nowSec: number
+)
+	local partner = findTeleporterPartner(self, source)
+	if partner == nil then
+		-- Solo decorative teleporter: cleanly toggle door open/closed!
+		source.state = (source.state + 1) % 2
+		if self._callbacks.onFurniUpdated ~= nil then
+			self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(source))
+		end
+		return
+	end
+
+	local partnerDef = self._deps.FurniCatalog.get(partner.defId)
+	if partnerDef == nil then
+		return
+	end
+
+	local exitX, exitY = findTeleporterExitTile(self, partner, partnerDef, avatar.userId)
+	if exitX == nil or exitY == nil then
+		source.state = (source.state + 1) % 2
+		if self._callbacks.onFurniUpdated ~= nil then
+			self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(source))
+		end
+		return
+	end
+
+	-- Open both paired teleporter doors and schedule crisp automatic close
+	source.state = 1
+	partner.state = 1
+	self._teleCloseAt[source.itemId] = nowSec + TELEPORT_DOOR_CLOSE_SEC
+	self._teleCloseAt[partner.itemId] = nowSec + TELEPORT_DOOR_CLOSE_SEC
+	if self._callbacks.onFurniUpdated ~= nil then
+		self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(source))
+		self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(partner))
+	end
+
+	-- Transport avatar cleanly out in front of the paired teleporter!
+	self.occupancy:moveOccupant(avatar.x, avatar.y, exitX, exitY, avatar.userId)
+	avatar.x = exitX
+	avatar.y = exitY
+	avatar.z = self.occupancy:getEffectiveZ(exitX, exitY) or partner.z
+	avatar.bodyDir = partner.dir
+	avatar.headDir = partner.dir
+	avatar.isMoving = false
+	avatar.path = {}
+	avatar.pathIndex = 0
+	avatar.pendingGoalX = nil
+	avatar.pendingGoalY = nil
+	avatar.action = "std"
+	avatar.danceStyle = 0
+
+	if self._callbacks.onAvatarStop ~= nil then
+		self._callbacks.onAvatarStop(self.roomId, {
+			userId = avatar.userId,
+			x = avatar.x,
+			y = avatar.y,
+			z = avatar.z,
+			bodyDir = avatar.bodyDir,
+			headDir = avatar.headDir,
+			action = avatar.action,
+		})
+	end
+end
+
 function RoomState.toggleFurniState(
 	self: RoomStateInternal,
 	actorUserId: number,
@@ -1026,8 +1178,50 @@ function RoomState.toggleFurniState(
 		return false, nil, "FURNI_NOT_FOUND"
 	end
 	local def = self._deps.FurniCatalog.get(existing.defId)
-	if def == nil or def.interactionType == "none" then
+	if def == nil or def.interactionType == "none" or def.interactionType == "roller" then
 		return false, nil, "NOT_INTERACTIVE"
+	end
+
+	-- Authentic Habbo Teleporters (Wardrobe, Phonebox, Port-a-Loo, Imperial Teleport, Sci-Fi Port):
+	-- Walk up to the teleporter front, open both doors, and transport the avatar to its paired partner!
+	if def.interactionType == "teleport" then
+		local avatar = self.avatars[actorUserId]
+		if avatar == nil then
+			-- Allow system/seed calls without an avatar to toggle door state cleanly
+			existing.state = (existing.state + 1) % math.max(2, def.stateCount)
+			if self._callbacks.onFurniUpdated ~= nil then
+				self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(existing))
+			end
+			return true, existing, nil
+		end
+		local now = nowSec or os.clock()
+		local tx, ty, alreadyThere = findDispenserStandTile(self, existing, def, avatar)
+		if tx == nil or ty == nil then
+			return false, nil, "UNREACHABLE"
+		end
+		if alreadyThere then
+			avatar.pendingInteract = nil
+			avatar.pendingGoalX = nil
+			avatar.pendingGoalY = nil
+			if avatar.isMoving then
+				avatar.path = {}
+				avatar.pathIndex = 0
+			end
+			activateTeleporterForAvatar(self, avatar, existing, now)
+			return true, existing, nil
+		end
+		local started = RoomState.requestWalk(self, actorUserId, tx, ty, now)
+		if started then
+			avatar.pendingInteract = {
+				itemId = existing.itemId,
+				targetX = tx,
+				targetY = ty,
+				furniX = existing.x,
+				furniY = existing.y,
+			}
+			return true, existing, nil
+		end
+		return false, nil, "UNREACHABLE"
 	end
 
 	-- Authentic Habbo Drink / Treat Dispensers (Cola Machine, Samovar, Ice Cream Machine, Minibars, Fridge, Mocchamaster):
@@ -1184,11 +1378,12 @@ local function emitStop(self: RoomStateInternal, avatar: ServerAvatar, nowSec: n
 	avatar.pendingGoalX = nil
 	avatar.pendingGoalY = nil
 
-	-- Check if avatar just arrived in front of a drink machine they double-clicked / used!
+	-- Check if avatar just arrived in front of a drink dispenser or teleporter they double-clicked / used!
 	local pending = avatar.pendingInteract
 	avatar.pendingInteract = nil
 	local arrivedDispenser: PlacedFurni? = nil
 	local arrivedDef: any = nil
+	local arrivedTeleporter: PlacedFurni? = nil
 	if pending ~= nil and avatar.x == pending.targetX and avatar.y == pending.targetY then
 		local furni = self.placedFurni[pending.itemId]
 		local def = if furni ~= nil then self._deps.FurniCatalog.get(furni.defId) else nil
@@ -1200,7 +1395,15 @@ local function emitStop(self: RoomStateInternal, avatar: ServerAvatar, nowSec: n
 				avatar.bodyDir = faceDir
 				avatar.headDir = faceDir
 			end
+		elseif furni ~= nil and def ~= nil and def.interactionType == "teleport" then
+			arrivedTeleporter = furni
 		end
+	end
+
+	-- If avatar just arrived at a teleporter, activate it immediately!
+	if arrivedTeleporter ~= nil then
+		activateTeleporterForAvatar(self, avatar, arrivedTeleporter, nowSec)
+		return
 	end
 
 	-- Classic Habbo behavior: arriving on a chair/sofa auto-sits facing seat dir; arriving on a bed auto-lays!
@@ -1402,6 +1605,135 @@ function RoomState.requestWalk(
 	return true
 end
 
+local function stepRollers(self: RoomStateInternal, nowSec: number)
+	local rollers: { PlacedFurni } = {}
+	for _, f in self.placedFurni do
+		local fDef = self._deps.FurniCatalog.get(f.defId)
+		if fDef ~= nil and fDef.interactionType == "roller" then
+			table.insert(rollers, f)
+		end
+	end
+	if #rollers == 0 then
+		return
+	end
+
+	local movedAvatars: { [number]: boolean } = {}
+	local movedItems: { [string]: boolean } = {}
+	local anyFurniMoved = false
+	local walkTick = self._deps.Constants.WALK_TICK_SEC
+
+	-- Phase 1: Slide stacked furniture resting on top of rollers FIRST and rebuild occupancy
+	-- so an avatar riding behind a sliding item glides seamlessly onto the freed roller tile!
+	for _, roller in rollers do
+		local rollerDef = self._deps.FurniCatalog.get(roller.defId)
+		if rollerDef == nil then
+			continue
+		end
+		local dx, dy = rollerStepDelta(roller.dir)
+		if dx == 0 and dy == 0 then
+			continue
+		end
+		local nx = roller.x + dx
+		local ny = roller.y + dy
+		local rollerTopZ = roller.z + rollerDef.stackHeight
+
+		for _, item in self.placedFurni do
+			if
+				item.itemId ~= roller.itemId
+				and not movedItems[item.itemId]
+				and item.x == roller.x
+				and item.y == roller.y
+				and item.z >= rollerTopZ - 0.05
+			then
+				local itemDef = self._deps.FurniCatalog.get(item.defId)
+				if itemDef ~= nil and itemDef.interactionType ~= "roller" then
+					local ok, resolvedZ = self._deps.FurniPlacement.validatePlacement(
+						self.heightmap,
+						self.placedFurni,
+						self.avatars,
+						itemDef,
+						nx,
+						ny,
+						item.dir,
+						self.doorX,
+						self.doorY,
+						item.itemId
+					)
+					if ok then
+						item.x = nx
+						item.y = ny
+						item.z = resolvedZ
+						movedItems[item.itemId] = true
+						anyFurniMoved = true
+						if self._callbacks.onFurniUpdated ~= nil then
+							self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(item))
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if anyFurniMoved then
+		self.occupancy:rebuildFurniture(self.placedFurni)
+		refreshAvatarsAfterFurniChange(self)
+	end
+
+	-- Phase 2: Slide standing/sitting non-moving avatars riding rollers!
+	for _, roller in rollers do
+		local dx, dy = rollerStepDelta(roller.dir)
+		if dx == 0 and dy == 0 then
+			continue
+		end
+		local nx = roller.x + dx
+		local ny = roller.y + dy
+
+		for _, avatar in self.avatars do
+			if
+				not avatar.isBot
+				and not avatar.isMoving
+				and not movedAvatars[avatar.userId]
+				and avatar.x == roller.x
+				and avatar.y == roller.y
+			then
+				if
+					self.occupancy:isWalkable(nx, ny, true, avatar.userId)
+					and not self.occupancy:hasOtherOccupant(nx, ny, avatar.userId)
+				then
+					local fromX, fromY, fromZ = avatar.x, avatar.y, avatar.z
+					local toZ = self.occupancy:getEffectiveZ(nx, ny) or fromZ
+					self.occupancy:moveOccupant(fromX, fromY, nx, ny, avatar.userId)
+					avatar.x = nx
+					avatar.y = ny
+					avatar.z = toZ
+					avatar.isMoving = true
+					avatar.path = {}
+					avatar.pathIndex = 0
+					avatar.pendingGoalX = nil
+					avatar.pendingGoalY = nil
+					avatar.nextStepAt = nowSec + walkTick
+					movedAvatars[avatar.userId] = true
+
+					if self._callbacks.onAvatarStep ~= nil then
+						self._callbacks.onAvatarStep(self.roomId, {
+							userId = avatar.userId,
+							fromX = fromX,
+							fromY = fromY,
+							fromZ = fromZ,
+							toX = nx,
+							toY = ny,
+							toZ = toZ,
+							bodyDir = avatar.bodyDir,
+							headDir = avatar.headDir,
+							durationMs = self._deps.Constants.WALK_TICK_MS,
+						})
+					end
+				end
+			end
+		end
+	end
+end
+
 function RoomState.stepSimulation(self: RoomStateInternal, nowSec: number)
 	local sipInterval = self._deps.Constants.DRINK_SIP_INTERVAL_SEC
 	for _, avatar in self.avatars do
@@ -1417,6 +1749,37 @@ function RoomState.stepSimulation(self: RoomStateInternal, nowSec: number)
 				drink = true,
 			})
 		end
+	end
+
+	-- Auto-close recently opened teleporter doors cleanly
+	local toClose: { string }? = nil
+	for itemId, closeAt in self._teleCloseAt do
+		if nowSec >= closeAt then
+			if toClose == nil then
+				toClose = {}
+			end
+			table.insert(toClose :: { string }, itemId)
+		end
+	end
+	if toClose ~= nil then
+		for _, itemId in toClose do
+			self._teleCloseAt[itemId] = nil
+			local f = self.placedFurni[itemId]
+			if f ~= nil and f.state ~= 0 then
+				f.state = 0
+				if self._callbacks.onFurniUpdated ~= nil then
+					self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(f))
+				end
+			end
+		end
+	end
+
+	-- Authentic Habbo Roller tick (~1.8s cycle sliding avatars & stacked furni along roller direction)
+	if self._nextRollerTickAt == 0 then
+		self._nextRollerTickAt = nowSec + ROLLER_TICK_SEC
+	elseif nowSec >= self._nextRollerTickAt then
+		self._nextRollerTickAt = nowSec + ROLLER_TICK_SEC
+		stepRollers(self, nowSec)
 	end
 end
 

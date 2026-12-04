@@ -145,10 +145,17 @@ local function resolveHandSpriteKey(defId: string): string
 end
 
 local function applyFurniOnPalm(slot: SlotWidget, defId: string)
-	-- 1. Primary: Official 1:1 Sulake hh_furni_small.cst hand icon (ALL 188 icons are <= 32x33px!)
-	-- Rendered at EXACT 1:1 native pixel dimensions (ZERO fractional scaling / ZERO pixel distortion!)
-	local smallKey = defId .. "_small"
-	local rect = RealV7SpriteCache.applySprite(slot.sprite, "furni_small", smallKey)
+	-- 1. Primary: Official 1:1 Sulake hh_furni_small.cst hand icon (ALL icons <= 32x33px!)
+	-- Rendered at EXACT 1:1 native pixel dimensions with Shockwave Ink-41 color tinting!
+	local def = FurniCatalog.get(defId)
+	local spriteBase = if def ~= nil then FurniCatalog.getSpriteId(def) else defId
+	local tintRGB = if def ~= nil then FurniCatalog.getTintRGB(def) else nil
+	local tintColor: Color3? = if tintRGB ~= nil
+		then Color3.fromRGB(tintRGB[1], tintRGB[2], tintRGB[3])
+		else nil
+
+	local smallKey = spriteBase .. "_small"
+	local rect = RealV7SpriteCache.applySprite(slot.sprite, "furni_small", smallKey, tintColor)
 	if rect ~= nil then
 		local sw = rect.w
 		local sh = rect.h
@@ -162,8 +169,8 @@ local function applyFurniOnPalm(slot: SlotWidget, defId: string)
 	end
 
 	-- 2. Fallback: full room sprite (only for any future custom item without a _small icon)
-	local key = resolveHandSpriteKey(defId)
-	local fbRect = RealV7SpriteCache.applySprite(slot.sprite, "furni", key)
+	local key = resolveHandSpriteKey(spriteBase)
+	local fbRect = RealV7SpriteCache.applySprite(slot.sprite, "furni", key, tintColor)
 	if fbRect ~= nil then
 		local maxW = 36
 		local maxH = 34

@@ -377,8 +377,12 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 	self._stateLabel.Visible = false
 
 	-- Render EXACT 1:1 authentic Sulake hh_furni_small.cst pixel-art icon centered cleanly on top
-	-- of the isometric gray `info_plate`.
-	local smallRect = RealV7SpriteCache.applySprite(self._furniSprite, "furni_small", def.defId .. "_small")
+	-- of the isometric gray `info_plate` (honoring Shockwave Ink-41 color variants via spriteId + tintRGB).
+	local spriteBase = def.spriteId or def.defId
+	local tintColor: Color3? = if def.tintRGB ~= nil
+		then Color3.fromRGB(def.tintRGB[1], def.tintRGB[2], def.tintRGB[3])
+		else nil
+	local smallRect = RealV7SpriteCache.applySprite(self._furniSprite, "furni_small", spriteBase .. "_small", tintColor)
 	if smallRect ~= nil then
 		local sw = smallRect.w
 		local sh = smallRect.h
@@ -388,8 +392,8 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 		self._furniSprite.Position = UDim2.fromOffset(px, py)
 		self._furniSprite.Visible = true
 	else
-		local key = resolvePreviewSpriteKey(def.defId, data.dir, data.state)
-		local rect = RealV7SpriteCache.applySprite(self._furniSprite, "furni", key)
+		local key = resolvePreviewSpriteKey(spriteBase, data.dir, data.state)
+		local rect = RealV7SpriteCache.applySprite(self._furniSprite, "furni", key, tintColor)
 		if rect ~= nil then
 			local maxW = 52
 			local maxH = 44
@@ -417,7 +421,8 @@ function FurniStand.showFurni(self: StandState, data: any, canModify: boolean)
 		def.interactionType == "dispenser"
 		or def.interactionType == "dice"
 		or def.interactionType == "gate"
-		or (def.interactionType ~= "none" and def.stateCount > 1)
+		or def.interactionType == "teleport"
+		or (def.interactionType ~= "none" and def.interactionType ~= "roller" and def.stateCount > 1)
 	)
 
 	-- If the furni does NOT belong to you (`canModify == false`), show ZERO buttons at all!

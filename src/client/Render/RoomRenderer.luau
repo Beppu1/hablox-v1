@@ -91,6 +91,7 @@ type RendererState = {
 	_stairTiles: { [string]: number },
 	_doorX: number?,
 	_doorY: number?,
+	_doorSide: ("left" | "right")?,
 	_hoverX: number?,
 	_hoverY: number?,
 	_selectedUserId: number?,
@@ -132,6 +133,7 @@ function RoomRenderer.new(viewport: Frame, camera: any): RoomRendererInstance
 		_stairTiles = {},
 		_doorX = nil,
 		_doorY = nil,
+		_doorSide = nil,
 		_hoverX = nil,
 		_hoverY = nil,
 		_selectedUserId = nil,
@@ -180,6 +182,7 @@ function RoomRenderer.clearRoom(self: RendererState)
 	table.clear(self._stairTiles)
 	self._doorX = nil
 	self._doorY = nil
+	self._doorSide = nil
 	self._hoverX = nil
 	self._hoverY = nil
 	self._selectedUserId = nil
@@ -205,6 +208,13 @@ function RoomRenderer.loadRoom(self: RendererState, snapshot: any)
 	end
 	self._doorX = snapshot.doorX
 	self._doorY = snapshot.doorY
+	self._doorSide = nil
+	for _, w in ipairs(geom.walls) do
+		if w.isDoorCutout and (w.side == "left" or w.side == "right") then
+			self._doorSide = w.side
+			break
+		end
+	end
 	self._wallId = snapshot.wallId or "201"
 	self._floorId = snapshot.floorId or "203"
 
@@ -538,7 +548,9 @@ function RoomRenderer.pickAvatarAtScreen(self: RendererState, screenX: number, s
 	local bestDepth = -math.huge
 	for uid, av in self._avatars do
 		if av:hitTestStage(stageX, stageY) then
-			local depth = av.renderX + av.renderY + av.renderZ * 0.05
+			-- Match exact rendered DepthSortEngine painter's order (falling back to full-weight x + y + z)
+			local rz = self._depthSorter:getZIndex("a:" .. tostring(uid))
+			local depth = if rz ~= nil then rz else (av.renderX + av.renderY + av.renderZ)
 			if depth > bestDepth then
 				bestDepth = depth
 				bestId = uid
@@ -740,15 +752,21 @@ function RoomRenderer.updateAndRender(self: RendererState, nowSec: number, dt: n
 	end
 	for userId, av in self._avatars do
 		local zIndex = sortResult.zIndexById["a:" .. tostring(userId)] or Constants.Z_BANDS.ENTITY_MIN
-		-- Authentic Wall Door Class.ls recessed doorway framing: avatars standing inside (doorX, doorY)
+		-- Authentic Wall Door Class.ls recessed doorway framing: avatars standing strictly inside (doorX, doorY)
 		-- render between DoorOpen/DoorMask (+1/+2) and WallDoorCut (+40) until they step into the room!
+		-- Bounded tightly around (doorX, doorY) so multi-wing rooms (model_q/r) never clip other floor tiles!
 		if
 			self._doorX ~= nil
 			and self._doorY ~= nil
-			and av.renderX < (self._doorX + 0.55)
+			and self._doorSide ~= nil
+			and math.abs(av.renderX - self._doorX) < 0.55
 			and math.abs(av.renderY - self._doorY) < 0.55
 		then
-			zIndex = DepthSortEngine.wallZIndex(self._doorX + 1, self._doorY) + 5
+			if self._doorSide == "right" then
+				zIndex = DepthSortEngine.wallZIndex(self._doorX, self._doorY + 1) + 5
+			else
+				zIndex = DepthSortEngine.wallZIndex(self._doorX + 1, self._doorY) + 5
+			end
 		end
 		av:render(self._camera.zoom, zIndex)
 	end

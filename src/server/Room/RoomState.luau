@@ -42,6 +42,8 @@ export type ServerAvatar = {
 	danceStyle: number,
 	carryItem: string,
 	nextSipAt: number,
+	lastActiveAt: number,
+	isSleeping: boolean,
 	pendingInteract: PendingFurniInteract?,
 	isBot: boolean,
 	isMoving: boolean,
@@ -112,6 +114,7 @@ export type AvatarJoinProfile = {
 export type RoomEventCallbacks = {
 	onAvatarStep: ((roomId: string, packet: any) -> ())?,
 	onAvatarStop: ((roomId: string, packet: any) -> ())?,
+	onAvatarDoorExit: ((roomId: string, userId: number) -> ())?,
 	onAvatarUpdated: ((roomId: string, packet: any) -> ())?,
 	onFurniPlaced: ((roomId: string, packet: any) -> ())?,
 	onFurniUpdated: ((roomId: string, packet: any) -> ())?,
@@ -349,6 +352,7 @@ function RoomState.buildAvatarSnapshot(_self: RoomStateInternal, avatar: ServerA
 		action = avatar.action,
 		danceStyle = avatar.danceStyle,
 		carryItem = avatar.carryItem,
+		isSleeping = avatar.isSleeping,
 		isBot = avatar.isBot,
 		isMoving = avatar.isMoving,
 		targetX = targetX,
@@ -431,6 +435,8 @@ function RoomState.addAvatar(self: RoomStateInternal, profile: AvatarJoinProfile
 		danceStyle = 0,
 		carryItem = "",
 		nextSipAt = 0,
+		lastActiveAt = 0,
+		isSleeping = false,
 		pendingInteract = nil,
 		isBot = false,
 		isMoving = false,
@@ -474,6 +480,8 @@ function RoomState.spawnNpcBot(self: RoomStateInternal, bot: NpcBotSpec): boolea
 		danceStyle = 0,
 		carryItem = bot.carryItem or "",
 		nextSipAt = 0,
+		lastActiveAt = 0,
+		isSleeping = false,
 		pendingInteract = nil,
 		isBot = true,
 		isMoving = false,
@@ -506,6 +514,19 @@ end
 local function emitUpdated(self: RoomStateInternal, payload: any)
 	if self._callbacks.onAvatarUpdated ~= nil then
 		self._callbacks.onAvatarUpdated(self.roomId, payload)
+	end
+end
+
+local IDLE_SLEEP_SEC = 300.0 -- Classic 2005 Habbo 5-minute sleep timer (Kepler sleep.timer.seconds = 300)
+
+local function markAvatarActive(self: RoomStateInternal, avatar: ServerAvatar, nowSec: number?)
+	avatar.lastActiveAt = if nowSec ~= nil then nowSec else 0
+	if avatar.isSleeping then
+		avatar.isSleeping = false
+		emitUpdated(self, {
+			userId = avatar.userId,
+			isSleeping = false,
+		})
 	end
 end
 
@@ -584,6 +605,7 @@ function RoomState.triggerAvatarAction(
 	end
 
 	if actionType == "wave" then
+		markAvatarActive(self, avatar, nil)
 		-- Kepler RoomEntity.java:586: waving stops active dancing
 		local stoppedDance = (avatar.action == "dance")
 		if stoppedDance then
@@ -598,9 +620,11 @@ function RoomState.triggerAvatarAction(
 		})
 		return true
 	elseif actionType == "sit" then
-		if avatar.isMoving then
+		-- Cannot sit while moving or laying in a bed
+		if avatar.isMoving or avatar.action == "lay" then
 			return false
 		end
+		markAvatarActive(self, avatar, nil)
 		local cardinalDir = math.floor(avatar.bodyDir / 2) * 2
 		avatar.bodyDir = cardinalDir
 		avatar.headDir = cardinalDir
@@ -619,6 +643,12 @@ function RoomState.triggerAvatarAction(
 		if avatar.isMoving then
 			return false
 		end
+		-- Classic 2005 Habbo: cannot stand up inside a chair or bed tile (must walk off)
+		local inter = self.occupancy:getTileInteraction(avatar.x, avatar.y)
+		if inter ~= nil and (inter.kind == "seat" or inter.kind == "lay") then
+			return false
+		end
+		markAvatarActive(self, avatar, nil)
 		avatar.action = "std"
 		avatar.danceStyle = 0
 		emitUpdated(self, {
@@ -632,6 +662,7 @@ function RoomState.triggerAvatarAction(
 		if avatar.isMoving or avatar.action == "sit" or avatar.action == "lay" then
 			return false
 		end
+		markAvatarActive(self, avatar, nil)
 		local style = math.clamp(math.floor(param or 1), 1, 4)
 		avatar.action = "dance"
 		avatar.danceStyle = style
@@ -735,6 +766,7 @@ function RoomState.emitAvatarSpeak(
 	if speaker == nil then
 		return
 	end
+	markAvatarActive(self, speaker, nowSec)
 	local durMs = if type(speakDurationMs) == "number" and speakDurationMs > 0 then speakDurationMs else 1600
 	emitUpdated(self, {
 		userId = userId,
@@ -1642,6 +1674,11 @@ local function emitStop(self: RoomStateInternal, avatar: ServerAvatar, nowSec: n
 			self._callbacks.onFurniUpdated(self.roomId, cloneFurniPacket(arrivedDispenser))
 		end
 	end
+
+	-- Authentic 2005 Habbo (Kepler RoomEntity.java:217-229): walking onto the doorway tile exits the room cleanly!
+	if not avatar.isBot and avatar.x == self.doorX and avatar.y == self.doorY and self._callbacks.onAvatarDoorExit ~= nil then
+		self._callbacks.onAvatarDoorExit(self.roomId, avatar.userId)
+	end
 end
 
 local function advanceOneStep(self: RoomStateInternal, avatar: ServerAvatar, nowSec: number)
@@ -1748,6 +1785,7 @@ function RoomState.requestWalk(
 	if avatar == nil then
 		return false
 	end
+	markAvatarActive(self, avatar, nowSec)
 	-- Any new walk request supersedes a prior pending furni walk-up interaction
 	avatar.pendingInteract = nil
 	if goalX == avatar.x and goalY == avatar.y then
@@ -1936,6 +1974,26 @@ function RoomState.stepSimulation(self: RoomStateInternal, nowSec: number)
 	for _, avatar in self.avatars do
 		if avatar.isMoving and nowSec >= avatar.nextStepAt then
 			advanceOneStep(self, avatar, nowSec)
+			if self.avatars[avatar.userId] == nil then
+				continue
+			end
+		end
+		-- Kepler / 2005 Habbo server-synced 5-minute idle sleep (works while standing OR sitting!)
+		if not avatar.isBot then
+			if avatar.isMoving or avatar.action == "dance" or avatar.action == "lay" then
+				avatar.lastActiveAt = nowSec
+				if avatar.isSleeping then
+					avatar.isSleeping = false
+					emitUpdated(self, { userId = avatar.userId, isSleeping = false })
+				end
+			else
+				if avatar.lastActiveAt == 0 then
+					avatar.lastActiveAt = nowSec
+				elseif not avatar.isSleeping and (nowSec - avatar.lastActiveAt) >= IDLE_SLEEP_SEC then
+					avatar.isSleeping = true
+					emitUpdated(self, { userId = avatar.userId, isSleeping = true })
+				end
+			end
 		end
 		-- Kepler StatusTask.processHeadRotation: reset head look back to body direction after 6 seconds
 		if avatar.headLookResetAt > 0 and nowSec >= avatar.headLookResetAt then

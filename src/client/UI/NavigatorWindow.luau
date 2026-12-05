@@ -973,7 +973,7 @@ local function createSplitRoomRow(
 	row.Parent = parent
 
 	local roomLabel = room.name or room.roomId
-	if showOwnerInLabel and room.ownerName ~= nil and room.ownerName ~= "" then
+	if showOwnerInLabel and room.showOwner ~= false and room.ownerName ~= nil and room.ownerName ~= "" then
 		roomLabel = roomLabel .. " (" .. room.ownerName .. ")"
 	end
 	local nameLbl = ClassicTheme.createLabel(

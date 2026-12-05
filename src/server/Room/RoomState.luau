@@ -1104,7 +1104,12 @@ local function findDispenserStandTile(
 	local rotW, rotH = self._deps.IsoCoord.rotateFootprint(def.width, def.length, furni.dir)
 	local frontCandidates: { { x: number, y: number } } = {}
 	local d = furni.dir % 8
-	if d == 2 then
+	if d == 0 then
+		-- The classic north-facing Samovar is approached from its positive-Y side, matching the V7 dispenser interaction.
+		for dx = 0, rotW - 1 do
+			table.insert(frontCandidates, { x = furni.x + dx, y = furni.y + rotH })
+		end
+	elseif d == 2 then
 		for dy = 0, rotH - 1 do
 			table.insert(frontCandidates, { x = furni.x + rotW, y = furni.y + dy })
 		end

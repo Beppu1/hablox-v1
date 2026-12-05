@@ -852,8 +852,8 @@ inputController = RoomInputController.new(renderer, camera, {
 		if me ~= nil and me.x == x and me.y == y then
 			net:sendLeaveRoom()
 		else
+			-- Classic 2005 Habbo (RoomEntity.java:217-229): walking onto the doorway automatically exits to Hotel View
 			net:sendWalk(x, y)
-			toolbar:showNotice("Click the doorway again while standing on it to exit to Hotel View.")
 		end
 	end,
 	onEmptyClicked = function()

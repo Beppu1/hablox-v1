@@ -100,6 +100,40 @@ local function placeArchSprite(
 	return img
 end
 
+local function placeArchSpriteMirrored(
+	parent: Instance,
+	name: string,
+	spriteKey: string,
+	stageX: number,
+	stageY: number,
+	zoom: number,
+	zIndex: number,
+	tint: Color3?,
+	transparency: number?
+): ImageLabel?
+	local rect = RealV7SpriteCache.getRect("room_arch", spriteKey)
+	if rect == nil then
+		return nil
+	end
+	local img = Instance.new("ImageLabel")
+	img.Name = name
+	img.BackgroundTransparency = 1
+	img.BorderSizePixel = 0
+	img.ZIndex = zIndex
+	if transparency ~= nil then
+		img.ImageTransparency = transparency
+	end
+	RealV7SpriteCache.applyAtlasRect(img, "room_arch", rect.x + rect.w, rect.y, -rect.w, rect.h, tint)
+	local mirroredAx = rect.w - rect.ax
+	img.Position = UDim2.fromOffset(
+		math.round((stageX - mirroredAx) * zoom),
+		math.round((stageY - rect.ay) * zoom)
+	)
+	img.Size = UDim2.fromOffset(math.round(rect.w * zoom), math.round(rect.h * zoom))
+	img.Parent = parent
+	return img
+end
+
 function FloorWallView.new(_pool: any, stageFrame: Frame): FloorWallViewInstance
 	local wallLayer = Instance.new("Frame")
 	wallLayer.Name = "WallLayer"
@@ -397,45 +431,80 @@ local function rebuildVisuals(self: FloorWallViewState)
 				end
 			end
 		elseif wall.side == "right" then
-			local key = if dropLevels >= 1 then rightTallKey else rightNormalKey
-			placeArchSprite(
-				self._wallLayer,
-				string.format("WallR_%d_%d", wall.x, wall.y),
-				key,
-				wall.stageX,
-				wall.stageY,
-				zoom,
-				zIdx,
-				wallRightColor
-			)
-			if dropLevels >= 2 then
-				local topY = wall.stageY - 133 - dropLevels * 32
-				local clipH = (dropLevels - 1) * 32 + 40
-				local clip = Instance.new("Frame")
-				clip.Name = string.format("WallRHiClip_%d_%d", wall.x, wall.y)
-				clip.BackgroundTransparency = 1
-				clip.BorderSizePixel = 0
-				clip.ClipsDescendants = true
-				clip.Position = UDim2.fromOffset(math.round(wall.stageX * zoom), math.round(topY * zoom))
-				clip.Size = UDim2.fromOffset(math.round(32 * zoom), math.round(clipH * zoom))
-				clip.ZIndex = zIdx + 1
-				clip.Parent = self._wallLayer
+			if wall.isDoorCutout then
+				-- Authentic recessed right-wall doorway cutout (horizontally mirrored from left-wall door assets)
+				placeArchSpriteMirrored(
+					self._wallLayer,
+					string.format("DoorOpenR_%d_%d", wall.x, wall.y),
+					"door_left_open",
+					wall.stageX,
+					wall.stageY,
+					zoom,
+					zIdx + 1,
+					nil
+				)
+				placeArchSpriteMirrored(
+					self._wallLayer,
+					string.format("DoorMaskR_%d_%d", wall.x, wall.y),
+					"door_left_mask",
+					wall.stageX,
+					wall.stageY,
+					zoom,
+					zIdx + 2,
+					nil,
+					0.80
+				)
+				placeArchSpriteMirrored(
+					self._wallLayer,
+					string.format("WallDoorCutR_%d_%d", wall.x, wall.y),
+					leftDoorKey,
+					wall.stageX,
+					wall.stageY,
+					zoom,
+					zIdx + 40,
+					wallRightColor
+				)
+			else
+				local key = if dropLevels >= 1 then rightTallKey else rightNormalKey
+				placeArchSprite(
+					self._wallLayer,
+					string.format("WallR_%d_%d", wall.x, wall.y),
+					key,
+					wall.stageX,
+					wall.stageY,
+					zoom,
+					zIdx,
+					wallRightColor
+				)
+				if dropLevels >= 2 then
+					local topY = wall.stageY - 133 - dropLevels * 32
+					local clipH = (dropLevels - 1) * 32 + 40
+					local clip = Instance.new("Frame")
+					clip.Name = string.format("WallRHiClip_%d_%d", wall.x, wall.y)
+					clip.BackgroundTransparency = 1
+					clip.BorderSizePixel = 0
+					clip.ClipsDescendants = true
+					clip.Position = UDim2.fromOffset(math.round(wall.stageX * zoom), math.round(topY * zoom))
+					clip.Size = UDim2.fromOffset(math.round(32 * zoom), math.round(clipH * zoom))
+					clip.ZIndex = zIdx + 1
+					clip.Parent = self._wallLayer
 
-				local hi = Instance.new("ImageLabel")
-				hi.Name = string.format("WallRHi_%d_%d", wall.x, wall.y)
-				hi.BackgroundTransparency = 1
-				hi.BorderSizePixel = 0
-				hi.ScaleType = Enum.ScaleType.Stretch
-				hi.ResampleMode = Enum.ResamplerMode.Pixelated
-				hi.ZIndex = zIdx + 1
-				local hiKey = if dropLevels >= 3 then rightTallKey else rightNormalKey
-				local hRect = RealV7SpriteCache.applySprite(hi, "room_arch", hiKey, wallRightColor)
-				if hRect ~= nil then
-					hi.Position = UDim2.fromOffset(0, 0)
-					hi.Size = UDim2.fromOffset(math.round(hRect.w * zoom), math.round(hRect.h * zoom))
-					hi.Parent = clip
-				else
-					clip:Destroy()
+					local hi = Instance.new("ImageLabel")
+					hi.Name = string.format("WallRHi_%d_%d", wall.x, wall.y)
+					hi.BackgroundTransparency = 1
+					hi.BorderSizePixel = 0
+					hi.ScaleType = Enum.ScaleType.Stretch
+					hi.ResampleMode = Enum.ResamplerMode.Pixelated
+					hi.ZIndex = zIdx + 1
+					local hiKey = if dropLevels >= 3 then rightTallKey else rightNormalKey
+					local hRect = RealV7SpriteCache.applySprite(hi, "room_arch", hiKey, wallRightColor)
+					if hRect ~= nil then
+						hi.Position = UDim2.fromOffset(0, 0)
+						hi.Size = UDim2.fromOffset(math.round(hRect.w * zoom), math.round(hRect.h * zoom))
+						hi.Parent = clip
+					else
+						clip:Destroy()
+					end
 				end
 			end
 

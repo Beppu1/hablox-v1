@@ -35,6 +35,7 @@ export type AvatarStateData = {
 	action: string,
 	danceStyle: number?,
 	carryItem: string?,
+	isSleeping: boolean?,
 	isMoving: boolean,
 }
 
@@ -242,6 +243,9 @@ function AvatarView.new(stage: Frame, data: AvatarStateData): AvatarViewInstance
 	local animator = AvatarAnimator.new(initBodyDir)
 	animator:setDirections(initBodyDir, initHeadDir)
 	animator:setPosture(initPosture, data.danceStyle or 0)
+	if data.isSleeping == true then
+		animator:setSleeping(true)
+	end
 
 	local self: AvatarViewState = {
 		userId = data.userId,
@@ -416,6 +420,9 @@ function AvatarView.applyUpdate(self: AvatarViewState, packet: any)
 	if type(packet.gesture) == "string" and packet.gesture ~= "" then
 		self._animator:triggerGesture(packet.gesture :: AvatarAnimator.Gesture, 5.0) -- Kepler RoomEntity.java: 5 seconds
 	end
+	if type(packet.isSleeping) == "boolean" then
+		self._animator:setSleeping(packet.isSleeping)
+	end
 end
 
 function AvatarView.setSelected(self: AvatarViewState, isSelected: boolean)
@@ -491,13 +498,16 @@ local function resolveAvatarSpriteKey(
 	local headDir = frame.headDir % 8
 
 	if part == "sd" then
-		-- Human Class EX.ls:449: no ground shadow sprite while laying on a bed
+		-- Human Class EX.ls:449,532-538: no ground shadow while laying; sitting uses pFlipList[sitDir] (0->0, 2->2, 4->2 mirrored, 6->0 mirrored)
 		if frame.posture == "lay" then
 			return nil
 		end
-		local sdAct = if frame.posture == "sit" then "sit" else "std"
-		local sdDir = if sdAct == "sit" and (bodyDir == 2 or bodyDir == 6) then 2 else 0
-		return string.format("%s_sd_001_%d_0", sdAct, sdDir)
+		if frame.posture == "sit" then
+			local sitDir = (math.floor(bodyDir / 2) * 2) % 8
+			local sdFlipDir = Constants.FLIP_DIRECTION_MAP[sitDir] or 0
+			return string.format("sit_sd_001_%d_0", sdFlipDir)
+		end
+		return "std_sd_001_0_0"
 	end
 
 	if part == "ri" then
@@ -630,12 +640,13 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 	local frame = self._animator:getSnapshot()
 	local danceOffX, danceOffY = computeDanceOffset(frame)
 	local footX = sx + danceOffX
-	-- Canonical V7 Human Class EX reg-Y offset (-10): centers avatar shadow & shoes dead-center on tile diamond (sx, sy)!
-	local footY = sy + Constants.AVATAR_STD_REG_Y_OFFSET + danceOffY
+	-- Canonical V7 Human Class EX reg-Y offset (-10 std/sit, -8 lay): Human Class EX.ls:172
+	local regYOff = if frame.posture == "lay" then Constants.AVATAR_LAY_REG_Y_OFFSET else Constants.AVATAR_STD_REG_Y_OFFSET
+	local footY = sy + regYOff + danceOffY
 
 	self._root.Position = UDim2.fromOffset(math.round(footX * zoom), math.round(footY * zoom))
 
-	-- Authentic V7 Shockwave part z-ordering from AvatarAnimator.getV7LayerOrder
+	-- Authentic V7 Shockwave part z-ordering from AvatarAnimator.getV7LayerOrder (Human Class EX.ls:642-715)
 	local upperAction: AvatarAnimator.UpperAction = "none"
 	if self.carryItem ~= "" and frame.posture ~= "lay" then
 		upperAction = if self._drinkTimer > 0 then "drk" else "crr"
@@ -645,13 +656,13 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 	local order = AvatarAnimator.getV7LayerOrder(frame.bodyDir, frame.posture, upperAction)
 	local zRank: { [string]: number } = { sd = 0 }
 	for idx, key in order do
-		zRank[key] = idx -- Strictly 1..15 (< ENTITY_STRIDE = 32, zero cross-entity Z-bleed!)
+		zRank[key] = idx -- Strictly 1..15 (< ENTITY_STRIDE = 32, zero cross-entity Z-bleed & exact `ri` depth!)
 	end
-	-- Keep held hand item directly paired with the right hand/sleeve depth (so facing away hides behind body!)
-	zRank.ri = math.max(zRank.rh or 14, zRank.rs or 14) + 1
 
 	local bodyDir = frame.bodyDir % 8
 	local flipLay = (frame.posture == "lay") and (bodyDir == 0 or bodyDir == 4 or bodyDir == 5 or bodyDir == 6)
+	local sitCardinal = (math.floor(bodyDir / 2) * 2) % 8
+	local flipSitSd = (frame.posture == "sit") and (Constants.IS_MIRRORED_DIRECTION[sitCardinal] == true)
 
 	for _, part in PART_KEYS do
 		local img = self._layers[part]
@@ -663,7 +674,8 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 			local rect = RealV7SpriteCache.getRect("avatars", spriteKey)
 			if rect ~= nil then
 				local extraY = if part == "ey" then frame.eyeYFix else 0
-				if flipLay then
+				local mirrorPart = flipLay or (part == "sd" and flipSitSd)
+				if mirrorPart then
 					RealV7SpriteCache.applyAtlasRect(img, "avatars", rect.x + rect.w, rect.y, -rect.w, rect.h, tint)
 					local mirroredAx = rect.w - rect.ax
 					img.Position = UDim2.fromOffset(
@@ -725,7 +737,19 @@ function AvatarView.render(self: AvatarViewState, zoom: number, baseZIndex: numb
 end
 
 function AvatarView.hitTestStage(self: AvatarViewState, stageX: number, stageY: number): boolean
-	-- Tight avatar body/head silhouette so clicking adjacent foreground floor tiles always walks there!
+	-- Posture-aware silhouette hitbox so laying/seated avatars match their exact visual bounds
+	-- without blocking clicks on adjacent floor tiles or avatars behind them!
+	if self.action == "lay" then
+		return stageX >= (self._lastStageX - 32)
+			and stageX <= (self._lastStageX + 32)
+			and stageY >= (self._lastStageY - 48)
+			and stageY <= (self._lastStageY + 8)
+	elseif self.action == "sit" then
+		return stageX >= (self._lastStageX - 16)
+			and stageX <= (self._lastStageX + 16)
+			and stageY >= (self._lastStageY - 74)
+			and stageY <= (self._lastStageY + 4)
+	end
 	return stageX >= (self._lastStageX - 14)
 		and stageX <= (self._lastStageX + 14)
 		and stageY >= (self._lastStageY - 88)
@@ -737,7 +761,8 @@ function AvatarView.getShirtRgb(self: AvatarViewState): { number }
 end
 
 function AvatarView.getStageHeadPosition(self: AvatarViewState): (number, number)
-	return self._lastStageX, self._lastStageY - 94
+	local headOffY = if self.action == "lay" then -48 elseif self.action == "sit" then -76 else -94
+	return self._lastStageX, self._lastStageY + headOffY
 end
 
 function AvatarView.destroy(self: AvatarViewState)

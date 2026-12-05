@@ -52,12 +52,14 @@ type AnimatorState = {
 	_blinkDuration: number,
 	_idleSeconds: number,
 	_idleSleepThreshold: number,
+	_forcedSleep: boolean?,
 }
 
 export type AvatarAnimatorInstance = {
 	setPosture: (self: AvatarAnimatorInstance, posture: Posture, danceStyle: number?) -> (),
 	setDirections: (self: AvatarAnimatorInstance, bodyDir: number, headDir: number?) -> (),
 	setHeadLookTarget: (self: AvatarAnimatorInstance, targetDir: number) -> number,
+	setSleeping: (self: AvatarAnimatorInstance, sleeping: boolean) -> (),
 	triggerWave: (self: AvatarAnimatorInstance, durationSec: number?) -> (),
 	triggerSpeak: (self: AvatarAnimatorInstance, durationSec: number?) -> (),
 	triggerGesture: (self: AvatarAnimatorInstance, gesture: Gesture, durationSec: number?) -> (),
@@ -114,25 +116,64 @@ function AvatarAnimator.getV7LayerOrder(
 		order[6], order[7] = "lg", "sh"
 	end
 
-	-- V7 arrangeParts: left arm moves forward when facing straight toward camera (dir == 3)
-	if dir == 3 then
-		-- Remove li, lh, ls from indices 2..4 and place after ch (index 8)
-		order = { "sd", "bd", order[6], order[7], "ch", "li", "lh", "ls", "hd", "fc", "ey", "hr", "ri", "rh", "rs" }
+	-- V7 arrangeParts (Human Class EX.ls:665-715):
+	-- First strip ri, rh, rs and place them by exact V7 direction/action rules, then place li, lh, ls.
+	-- 1. Strip ri, rh, rs from base order (indices 13..15)
+	local base: { string } = {}
+	for i = 1, #order do
+		local p = order[i]
+		if p ~= "ri" and p ~= "rh" and p ~= "rs" then
+			table.insert(base, p)
+		end
 	end
 
-	-- V7 arrangeParts: right arm moves behind body when facing away (dir == 7) or drinking at dir 0/6
-	if dir == 7 or (upperAction == "drk" and (dir == 0 or dir == 6)) then
-		local filtered: { string } = { "sd", "ri", "rh", "rs" }
-		for i = 2, #order do
-			local p = order[i]
-			if p ~= "ri" and p ~= "rh" and p ~= "rs" then
-				table.insert(filtered, p)
+	-- 2. Re-insert ri, rh, rs per Human Class EX.ls:671-688
+	if upperAction == "drk" and (dir == 0 or dir == 6) then
+		-- Only `ri` moves behind body (right after `sd`), while `rh` & `rs` stay at the end (in front)!
+		table.insert(base, 2, "ri")
+		table.insert(base, "rh")
+		table.insert(base, "rs")
+	elseif dir == 7 then
+		-- Facing away: ri, rh, rs move behind body right after `sd` (ri < rh < rs)
+		table.insert(base, 2, "ri")
+		table.insert(base, 3, "rh")
+		table.insert(base, 4, "rs")
+	elseif dir == 3 and posture == "dance" then
+		-- Facing camera while dancing: ri, rh, rs tuck behind head/face/hair (before `hd`)
+		local hdIdx = #base + 1
+		for i = 1, #base do
+			if base[i] == "hd" then
+				hdIdx = i
+				break
 			end
 		end
-		order = filtered
+		table.insert(base, hdIdx, "ri")
+		table.insert(base, hdIdx + 1, "rh")
+		table.insert(base, hdIdx + 2, "rs")
+	else
+		table.insert(base, "ri")
+		table.insert(base, "rh")
+		table.insert(base, "rs")
 	end
 
-	return order
+	-- 3. Left arm (li, lh, ls) moves in front of torso (after `ch`) when facing straight toward camera (dir == 3)
+	if dir == 3 then
+		local out: { string } = {}
+		for i = 1, #base do
+			local p = base[i]
+			if p ~= "li" and p ~= "lh" and p ~= "ls" then
+				table.insert(out, p)
+				if p == "ch" then
+					table.insert(out, "li")
+					table.insert(out, "lh")
+					table.insert(out, "ls")
+				end
+			end
+		end
+		return out
+	end
+
+	return base
 end
 
 function AvatarAnimator.new(initialDir: number?): AvatarAnimatorInstance
@@ -153,6 +194,7 @@ function AvatarAnimator.new(initialDir: number?): AvatarAnimatorInstance
 		_blinkDuration = 0,
 		_idleSeconds = 0,
 		_idleSleepThreshold = 300.0, -- Classic 2005 Habbo 5-minute sleep timer (Kepler sleep.timer.seconds = 300)
+		_forcedSleep = nil,
 	}
 	setmetatable(self :: any, AvatarAnimator)
 	return (self :: any) :: AvatarAnimatorInstance
@@ -160,6 +202,16 @@ end
 
 function AvatarAnimator.resetIdle(self: AnimatorState)
 	self._idleSeconds = 0
+	self._forcedSleep = false
+end
+
+function AvatarAnimator.setSleeping(self: AnimatorState, sleeping: boolean)
+	self._forcedSleep = sleeping
+	if sleeping then
+		self._idleSeconds = self._idleSleepThreshold
+	else
+		self._idleSeconds = 0
+	end
 end
 
 function AvatarAnimator.setPosture(self: AnimatorState, posture: Posture, danceStyle: number?)
@@ -172,6 +224,7 @@ function AvatarAnimator.setPosture(self: AnimatorState, posture: Posture, danceS
 			self.headDir = self.bodyDir
 		end
 		self._idleSeconds = 0
+		self._forcedSleep = false
 	end
 end
 
@@ -199,17 +252,20 @@ function AvatarAnimator.triggerWave(self: AnimatorState, durationSec: number?)
 	self.upperAction = "wav"
 	self._waveRemaining = math.max(0.5, durationSec or 2.0) -- Kepler WaveTask.java: 2 seconds
 	self._idleSeconds = 0
+	self._forcedSleep = false
 end
 
 function AvatarAnimator.triggerSpeak(self: AnimatorState, durationSec: number?)
 	self._speakRemaining = math.max(0.4, durationSec or 1.4)
 	self._idleSeconds = 0
+	self._forcedSleep = false
 end
 
 function AvatarAnimator.triggerGesture(self: AnimatorState, gesture: Gesture, durationSec: number?)
 	self.gesture = gesture
 	self._gestureRemaining = if gesture == "none" then 0 else math.max(0.5, durationSec or 5.0) -- Kepler RoomEntity.java: 5 seconds
 	self._idleSeconds = 0
+	self._forcedSleep = false
 end
 
 function AvatarAnimator.getSnapshot(self: AnimatorState): AnimatorFrameOutput
@@ -217,6 +273,9 @@ function AvatarAnimator.getSnapshot(self: AnimatorState): AnimatorFrameOutput
 	local speakFrame = if isSpeaking then (self._animCounter % 2) else 0
 	local eyeYFix = if isSpeaking and self.posture ~= "lay" and speakFrame == 0 then -1 else 0
 	local isWaving = self._waveRemaining > 0 and self.upperAction == "wav"
+	local canSleepPosture = (self.posture == "std" or self.posture == "sit")
+	local isIdleSleep = canSleepPosture
+		and ((self._forcedSleep == true) or (self._idleSeconds >= self._idleSleepThreshold))
 	return {
 		posture = self.posture,
 		danceStyle = self.danceStyle,
@@ -229,7 +288,7 @@ function AvatarAnimator.getSnapshot(self: AnimatorState): AnimatorFrameOutput
 		eyeYFix = eyeYFix,
 		isBlinking = self._blinkDuration > 0,
 		gesture = self.gesture,
-		isIdleSleep = self._idleSeconds >= self._idleSleepThreshold and self.posture == "std",
+		isIdleSleep = isIdleSleep,
 		bodyDir = self.bodyDir,
 		headDir = self.headDir,
 	}
@@ -275,11 +334,12 @@ function AvatarAnimator.step(self: AnimatorState, dt: number): AnimatorFrameOutp
 		end
 	end
 
-	-- Idle Zzz tracker (only accrues while standing still)
-	if self.posture == "std" and self._speakRemaining == 0 and self._waveRemaining == 0 then
+	-- Idle sleep tracker (accrues while standing or sitting quietly — classic 2005 Habbo / Kepler)
+	if (self.posture == "std" or self.posture == "sit") and self._speakRemaining == 0 and self._waveRemaining == 0 then
 		self._idleSeconds += safeDt
 	else
 		self._idleSeconds = 0
+		self._forcedSleep = false
 	end
 
 	return AvatarAnimator.getSnapshot(self)

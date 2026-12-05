@@ -830,6 +830,9 @@ function RoomManager.createRoomFromModel(
 					self._transport.broadcastToUsers(recipients, remotes.AvatarStop, packet)
 				end
 			end,
+			onAvatarDoorExit = function(_rId: string, userId: number)
+				RoomManager.leaveRoom(self, userId)
+			end,
 			onAvatarUpdated = function(rId: string, packet: any)
 				local recipients = getRoomUserIds(self, rId, nil)
 				if #recipients > 0 then

@@ -91,12 +91,14 @@ function CameraController.setZoom(self: CameraState, zoom: number, viewportSize:
 	if clamped == self.zoom then
 		return
 	end
-	-- Keep viewport center anchored to the same stage point when zooming
-	local centerStageX = (viewportSize.X * 0.5 - self.originX) / self.zoom
-	local centerStageY = (viewportSize.Y * 0.5 - self.originY) / self.zoom
+	-- Keep usable room viewport center (above 54px room_bar.window) anchored when zooming 1x <-> 2x
+	local anchorX = viewportSize.X * 0.5
+	local anchorY = math.max(200, viewportSize.Y - 54) * 0.52
+	local centerStageX = (anchorX - self.originX) / self.zoom
+	local centerStageY = (anchorY - self.originY) / self.zoom
 	self.zoom = clamped
-	self.originX = math.round(viewportSize.X * 0.5 - centerStageX * self.zoom)
-	self.originY = math.round(viewportSize.Y * 0.5 - centerStageY * self.zoom)
+	self.originX = math.round(anchorX - centerStageX * self.zoom)
+	self.originY = math.round(anchorY - centerStageY * self.zoom)
 	clampOrigin(self)
 end
 

@@ -1589,16 +1589,30 @@ t:suite("22. Milestone 5 Historical Fidelity & Content", function()
 			end,
 		})
 
-		local expectedPublicIds = { "pub_welcome_lounge", "pub_cafe_ole", "pub_sun_terrace", "pub_club_massiva", "pub_theatredrome" }
-		for _, rid in expectedPublicIds do
+		local expectedPublicRooms = {
+			{ roomId = "pub_welcome_lounge", modelId = "public_welcome_lounge", furniCount = 10 },
+			{ roomId = "pub_cafe_ole", modelId = "public_cafe", furniCount = 10 },
+			{ roomId = "pub_sun_terrace", modelId = "public_terrace", furniCount = 7 },
+			{ roomId = "pub_club_massiva", modelId = "public_club_massiva", furniCount = 8 },
+			{ roomId = "pub_theatredrome", modelId = "public_theatredrome", furniCount = 11 },
+		}
+		for _, expected in expectedPublicRooms do
+			local rid = expected.roomId
 			local room = mgr:getRoom(rid)
 			assert(room ~= nil, "public space exists: " .. rid)
 			local snap = room:buildRoomSnapshot({})
-			t:assertTrue(#snap.furni >= 6, rid .. " seeded with >= 6 classic furni items")
+			t:assertEqual(#snap.furni, expected.furniCount, rid .. " production seed furnishings all place successfully")
+
+			local model = RoomModels.get(expected.modelId)
+			assert(model ~= nil, "public room model exists: " .. expected.modelId)
+			local heightmap = HeightmapParser.parse(model.heightmap)
+			local grid = OccupancyGrid.new(heightmap, model.doorX, model.doorY)
 			local foundBot = false
 			for _, av in snap.avatars do
 				if av.isBot then
 					foundBot = true
+					local path = Pathfinder.findPath(grid, model.doorX, model.doorY, av.x, av.y)
+					t:assertTrue(path ~= nil and #path > 0, string.format("%s bot %s spawns on a reachable dry tile", rid, av.name))
 				end
 			end
 			t:assertTrue(foundBot, rid .. " has its classic NPC bot spawned")
@@ -2321,7 +2335,7 @@ t:suite("32. Hotel View Directions, Room Models, Stairs & Pathfinding", function
 		end
 	end)
 
-	t:test("All 25 room models have authentic reachability, clean stairs & zero steep cliffs", function()
+	t:test("All 25 room models keep dry routes reachable; Lido water and Model N island stay special", function()
 		for _, modelId in RoomModels.OrderedIds do
 			local m = RoomModels.get(modelId)
 			t:assertNotNil(m, "model exists: " .. modelId)
@@ -2336,9 +2350,16 @@ t:suite("32. Hotel View Directions, Room Models, Stairs & Pathfinding", function
 					end
 					-- Authentic Habbo model_n intentionally features a central 6x6 teleporter island (x=8..13, y=8..13) separated by a 1-tile void moat
 					local isModelNIsland = (modelId == "model_n" and tile.x >= 8 and tile.x <= 13 and tile.y >= 8 and tile.y <= 13)
+					-- `public_terrace` uses the later Kepler `pool_a` comparison map. Its separated z=1..3 basin
+					-- is intentionally outside dry walking reach; this implementation does not yet support swimming.
+					local isLidoBasinTile = (modelId == "public_terrace" and tile.z <= 3)
 					if not tile.isDoor and not isModelNIsland then
 						local p = Pathfinder.findPath(grid, m.doorX, m.doorY, tile.x, tile.y)
-						t:assertTrue(p ~= nil and #p > 0, string.format("%s tile (%d,%d) unreachable from door!", modelId, tile.x, tile.y))
+						if isLidoBasinTile then
+							t:assertTrue(p == nil, string.format("%s basin tile (%d,%d) should remain outside the dry path", modelId, tile.x, tile.y))
+						else
+							t:assertTrue(p ~= nil and #p > 0, string.format("%s dry tile (%d,%d) unreachable from door!", modelId, tile.x, tile.y))
+						end
 					end
 				end
 				if geom.maxZ > 0 then
